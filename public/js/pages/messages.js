@@ -1,0 +1,80 @@
+import { get, post } from '../api.js';
+import { state, go, refreshCounters } from '../state.js';
+import { icon, esc, avatar, pageHeader, empty, actions, modal, timeAgo, fmtTime, fmtDate, debounce, toast, ROLE_RU, skeleton } from '../ui.js';
+
+export async function render({ root, alive }) {
+  const { threads } = await get('/api/messages/threads');
+  if (!alive()) return;
+  root.innerHTML = `<div class="page">${pageHeader({ title: 'Сообщения', right: `<button class="btn primary sm" data-act="new">${icon('plus', 16)} Написать</button>` })}
+    <div class="card tight">${threads.length ? threads.map(t => `<a class="li" href="#/messages/${t.peer.id}" style="color:inherit">${avatar(t.peer, 'lg')}
+      <div class="grow" style="min-width:0"><div class="row between"><b class="ellipsis">${esc(t.peer.full_name)}</b><span class="tiny dim nowrap">${timeAgo(t.last.created_at)}</span></div>
+      <div class="row between"><span class="ellipsis small ${t.unread ? '' : 'muted'}" style="${t.unread ? 'font-weight:600' : ''}">${t.last.mine ? 'Вы: ' : ''}${esc(t.last.body)}</span>${t.unread ? `<span class="badge-dot">${t.unread}</span>` : ''}</div></div></a>`).join('')
+      : empty('message-square', 'Диалогов пока нет', `<button class="btn primary" data-act="new">${icon('plus', 16)} Начать диалог</button>`)}</div></div>`;
+  actions(root, { new: () => pickUser() });
+}
+
+export function pickUser() {
+  const m = modal({
+    title: 'Новое сообщение',
+    html: `<div class="inp mb12">${icon('search', 18)}<input type="search" id="uq" placeholder="Имя, логин или должность" autocomplete="off"></div><div id="ul">${skeleton(3, 56)}</div>`,
+    onMount: ({ body, close }) => {
+      const list = body.querySelector('#ul');
+      const load = async (q = '') => {
+        const { users } = await get(`/api/users?q=${encodeURIComponent(q)}`);
+        const rows = users.filter(u => u.id !== state.me.id);
+        list.innerHTML = rows.length ? rows.map(u => `<button class="li" data-u="${u.id}" style="width:100%;background:none;border:0;border-bottom:1px solid var(--line);color:inherit;text-align:left">${avatar(u)}<span class="grow"><b style="display:block">${esc(u.full_name)}</b><span class="tiny muted">${ROLE_RU[u.role]}${u.position ? ' · ' + esc(u.position) : ''}</span></span></button>`).join('') : empty('search', 'Никого не найдено');
+      };
+      body.querySelector('#uq').addEventListener('input', debounce((e) => load(e.target.value), 250));
+      list.addEventListener('click', (e) => { const b = e.target.closest('[data-u]'); if (b) { close(); go(`#/messages/${b.dataset.u}`); } });
+      load();
+    },
+  });
+}
+
+export async function chat({ root, params, alive }) {
+  const peerId = Number(params.id);
+  if (peerId === state.me.id) return go('#/messages');
+  const r = await get(`/api/messages/with/${peerId}`);
+  if (!alive()) return;
+  let msgs = r.messages, last = msgs.length ? msgs[msgs.length - 1].id : 0, readUpto = r.read_upto || 0;
+  const rc = (id) => { const read = id <= readUpto; return `<span class="rc ${read ? 'read' : ''}" data-rc="${id}" title="${read ? 'Прочитано' : 'Доставлено'}">${icon(read ? 'check-check' : 'check', 13)}</span>`; };
+  const bubble = (m, prev) => {
+    const newDay = !prev || fmtDate(prev.created_at) !== fmtDate(m.created_at);
+    return `${newDay ? `<div class="center tiny dim" style="margin:6px 0">${fmtDate(m.created_at)}</div>` : ''}<div class="bubble ${m.mine ? 'me' : 'they'}">${esc(m.body)}<time>${fmtTime(m.created_at)}${m.mine ? rc(m.id) : ''}</time></div>`;
+  };
+  root.innerHTML = `<div class="page">
+    <div class="phead"><a class="iconbtn" href="#/messages" aria-label="Назад">${icon('arrow-left', 20)}</a><a class="row grow" href="#/u/${r.peer.id}" style="color:inherit;min-width:0">${avatar(r.peer)}<div style="min-width:0"><b class="ellipsis" style="display:block">${esc(r.peer.full_name)}</b><span class="tiny muted">${ROLE_RU[r.peer.role]}</span></div></a></div>
+    <div class="chat" id="chat" aria-live="polite">${msgs.length ? msgs.map((m, i) => bubble(m, msgs[i - 1])).join('') : `<div class="empty">${icon('message-square', 36)}<div>Напишите первое сообщение</div></div>`}</div>
+    <form class="composer" id="cf" autocomplete="off"><div class="inp area" style="padding:4px 14px;align-items:center"><textarea name="body" rows="1" placeholder="Сообщение" maxlength="2000" aria-label="Сообщение" style="min-height:36px;max-height:120px;resize:none;padding-top:6px"></textarea></div><button class="btn primary icon" type="submit" aria-label="Отправить">${icon('send', 18)}</button></form></div>`;
+  const box = root.querySelector('#chat'), form = root.querySelector('#cf'), ta = form.body;
+  const scroll = () => window.scrollTo({ top: document.body.scrollHeight });
+  scroll();
+  const append = (list) => {
+    if (!list.length) return;
+    const wasEmpty = !msgs.length; if (wasEmpty) box.innerHTML = '';
+    list.forEach((m) => { box.insertAdjacentHTML('beforeend', bubble(m, msgs[msgs.length - 1])); msgs.push(m); last = m.id; });
+    scroll();
+  };
+  ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(120, ta.scrollHeight) + 'px'; });
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const body = ta.value.trim(); if (!body) return;
+    ta.value = ''; ta.style.height = 'auto';
+    try { const s = await post('/api/messages', { to: peerId, body }); append([s.message]); }
+    catch (err) { ta.value = body; toast(err.message, 'err'); }
+  });
+  const poll = setInterval(async () => {
+    if (!alive()) return clearInterval(poll);
+    if (document.hidden) return;
+    try {
+      const n = await get(`/api/messages/with/${peerId}?after=${last}`);
+      append(n.messages.filter(m => !m.mine));
+      if (n.read_upto > readUpto) {
+        readUpto = n.read_upto;
+        box.querySelectorAll('[data-rc]').forEach((el) => { if (Number(el.dataset.rc) <= readUpto && !el.classList.contains('read')) { el.classList.add('read'); el.title = 'Прочитано'; el.innerHTML = icon('check-check', 13); } });
+      }
+      refreshCounters();
+    } catch { /* */ }
+  }, 5000);
+}

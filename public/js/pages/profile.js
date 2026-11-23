@@ -1,0 +1,330 @@
+import { get, post, patch, del, uploadRaw } from '../api.js';
+import { state, go, loadMeta } from '../state.js';
+import {
+  icon, esc, avatar, progress, field, readForm, clearErrors, showFieldError, bindClearOnInput, toast, modal, confirmDialog, actions, withLoading, empty,
+  pageHeader, prepareImage, fmtDate, timeAgo, today, ROLE_RU, AWARD_RU, AWARD_ICON, AWARD_ONE, pctColor, skeleton,
+} from '../ui.js';
+import {
+  personalFormHTML, bindPersonalForm, validatePersonal, serviceFieldsHTML, openAwardForm, openAwardViewer, awardThumb,
+} from '../components.js';
+import { refreshShellUser } from '../app.js';
+import { awardArt, ring } from '../fx.js';
+import { mountDocs } from './activity.js';
+import { mountNpa, mountCourses } from './prep.js';
+
+const RAIL = [
+  ['npa', 'НПА', 'scale', 'r-npa'], ['plan', 'ПЛАН', 'folder-check', 'r-plan'], ['notes', 'ЗАМЕТКИ', 'notebook-pen', 'r-notes'],
+  ['courses', 'КУРСЫ', 'graduation-cap', 'r-courses'], ['favs', 'ИЗБРАННОЕ', 'star', 'r-favs'], ['docs', 'ДОКУМЕНТЫ', 'file-text', 'r-docs'],
+];
+const PANEL_TITLE = { npa: 'Нормативные правовые акты', plan: 'Личный план', notes: 'Заметки', courses: 'Курсы', favs: 'Избранное', docs: 'Документы' };
+const BUCKET_COLORS = { medal: '#f2b84b', prize: '#f6c765', badge: '#7fb4ff', certificate: '#cfe0ff' };
+
+const lockedCard = (what, mine) => `<div class="card locked">${icon('lock', 30)}<div>${mine ? `Раздел «${what}» скрыт от других пользователей` : `Пользователь скрыл раздел «${what}»`}</div></div>`;
+
+// =====================================================================================
+// Профиль: мой / чужой
+// =====================================================================================
+export const renderMe = (ctx) => drawProfile(ctx, state.me.id, ctx.params.panel || null);
+export async function renderOther(ctx) {
+  const id = Number(ctx.params.id);
+  if (id === state.me.id && !ctx.query.preview) return go('#/profile');
+  return drawProfile(ctx, id, null, { preview: id === state.me.id });
+}
+
+async function drawProfile(ctx, id, panel, { preview = false } = {}) {
+  const { root } = ctx;
+  const isMe = id === state.me.id && !preview;
+  if (panel && !PANEL_TITLE[panel]) return go('#/profile');
+  const data = await get(`/api/users/${id}${preview ? '?public=1' : ''}`);
+  if (!ctx.alive()) return;
+  const u = data.user;
+  if (isMe) { state.me = { ...state.me, ...u }; }
+
+  const tabs = [['education', 'Образование'], ['medical', 'Медицина'], ['biometrics', 'Биометрия']];
+  let tab = sessionStorage.getItem('arlan_proftab') || 'education';
+
+  const rail = isMe ? `<nav class="rail" aria-label="Разделы профиля">${RAIL.map(([k, l, ic, cls]) => `<a href="#/profile/${k}" class="${cls} ${panel === k ? 'on' : ''}" aria-label="${l}">${icon(ic, 26)}<span>${l}</span></a>`).join('')}</nav>` : '';
+
+  const heroPhoto = u.avatar_url ? `<div class="photo" style="background-image:url('${esc(u.avatar_url)}')"></div>` : `<div class="photo empty-photo">${icon('user-round', 110)}</div>`;
+  const hero = `<div class="hero">${heroPhoto}
+    <div class="txt"><div class="tiny" style="color:var(--gold);letter-spacing:.12em;font-weight:700">Ф.И.О.</div>
+      <div class="cap">${esc(u.full_name)}</div>
+      <div class="rank">${esc(u.rank || ROLE_RU[u.role])}</div>
+      ${u.position ? `<div class="small muted mt8">${esc(u.position)}</div>` : ''}
+      ${u.department ? `<div class="tiny muted">${esc(u.department)}</div>` : ''}
+      <div class="row wrap mt8"><span class="chip ${u.role === 'leader' ? 'gold' : u.role === 'veteran' ? 'green' : 'blue'}">${ROLE_RU[u.role]}</span>${['employee', 'leader'].includes(u.role) ? (u.verified ? `<span class="chip green" title="Статус подтверждён кадровой службой">${icon('badge-check', 13)} Подтверждён</span>` : '<span class="chip red">Не подтверждён</span>') : ''}</div></div>
+    ${isMe ? `<button class="btn sm icon cam" data-act="avatar" aria-label="Сменить фото">${icon('camera', 18)}</button><input type="file" accept="image/*" class="sr" id="avf" tabindex="-1">` : ''}</div>`;
+
+  const visIcon = (k) => (isMe && !u.visibility[k] ? ` ${icon('lock', 11)}` : '');
+  const segHTML = () => `<div class="seg mt12" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-act="tab" data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}${visIcon(k)}</button>`).join('')}</div>`;
+
+  const kv = (k, v, full) => `<div class="${full ? 'full' : ''}"><div class="k">${k}</div><div class="v">${v ? esc(v) : '<span class="dim">—</span>'}</div></div>`;
+  const panelBody = () => {
+    const p = u.profile;
+    if (tab === 'education') {
+      if (u.hidden.includes('education')) return lockedCard('Образование', false);
+      return `<div class="card mt8"><div class="info-grid">${kv('Образование', p.education)}${kv('Специальность', p.specialty)}${kv('Квалификация / степень', p.qualification)}${kv('Опыт работы', p.experience)}
+        ${kv('Доп. образование, курсы', p.extra_education, true)}${u.hidden.includes('service') ? '' : kv('Подразделение', u.department) + kv('На службе с', p.service_start ? fmtDate(p.service_start) : '')}
+        ${p.prev_service ? kv('Последнее место службы', p.prev_service, true) : ''}${p.awards_text ? kv('Награды (кратко)', p.awards_text, true) : ''}${p.bio ? kv('О себе', p.bio, true) : ''}${p.hobbies ? kv('Увлечения', p.hobbies, true) : ''}</div>
+        ${isMe ? `<a class="btn sm mt12" href="#/profile/edit">${icon('pencil', 15)} Редактировать</a>` : ''}</div>`;
+    }
+    if (tab === 'medical') {
+      if (u.hidden.includes('medical')) return lockedCard('Медицина', false);
+      const st = p.med_status;
+      return `<div class="card mt8"><div class="info-grid">${kv('Заключение ВВК', st)}${kv('Дата прохождения', p.med_date ? fmtDate(p.med_date) : '')}${kv('Аллергии', p.allergies)}${kv('Группа крови', p.blood)}${kv('Примечания', p.med_notes, true)}</div>
+        ${isMe ? `<button class="btn sm mt12" data-act="edit-med">${icon('pencil', 15)} Редактировать</button><div class="tiny dim mt8">${u.visibility.medical ? 'Раздел открыт другим пользователям.' : 'Раздел виден только вам.'}</div>` : ''}</div>`;
+    }
+    if (u.hidden.includes('biometrics')) return lockedCard('Биометрия', false);
+    const h = Number(p.height), w = Number(p.weight);
+    const bmi = h && w ? (w / ((h / 100) ** 2)).toFixed(1) : '';
+    return `<div class="card mt8"><div class="info-grid">${kv('Рост', p.height ? `${p.height} см` : '')}${kv('Вес', p.weight ? `${p.weight} кг` : '')}${kv('Индекс массы тела', bmi)}${kv('Группа крови', p.blood)}${kv('Спортивный разряд / звание', p.sport_rank, true)}</div>
+      ${isMe ? `<a class="btn sm mt12" href="#/profile/edit">${icon('pencil', 15)} Редактировать</a>` : ''}</div>`;
+  };
+
+  const counts = data.awards.counts;
+  const awardsSection = !data.awards.visible ? lockedCard('Награды и достижения', false) : `
+    <div class="card tight"><div class="buckets">${['medal', 'prize', 'badge', 'certificate'].map(t => `<a class="bucket ${counts[t] ? '' : 'zero'}" href="#/awards?type=${t}&user=${u.id}">
+        <span class="cnt">${counts[t]}</span><span class="bic">${awardArt(t)}</span><span>${AWARD_RU[t]}</span></a>`).join('')}</div></div>
+    ${data.awards.latest.length ? `<div class="award-strip mt12">${data.awards.latest.map(a => `<button class="mini" data-act="open-award" data-id="${a.id}" style="background:none;border:0;color:inherit;padding:0">${awardThumb(a)}<div class="ellipsis mt8" style="max-width:92px">${esc(a.title)}</div></button>`).join('')}</div>` : (isMe ? `<div class="empty">${icon('medal', 34)}<div>Добавьте награды — их увидят другие пользователи</div></div>` : '')}`;
+
+  const sk = data.skills;
+  const bar = (label, pct, color, tick) => `<a class="bar" href="#/skills?user=${u.id}"><div class="top"><span class="tick ${tick}">${icon('check', 20)}</span><span>${label}</span><span class="pct">${pct == null ? '—' : pct}${pct == null ? '' : '<small>%</small>'}</span></div>${progress(pct ?? 0, color)}</a>`;
+  const barsSection = !data.skills_visible ? lockedCard('Показатели', false) : `<div class="bars">
+    ${bar('Профессиональные навыки', sk.professional, 'green', '')}${bar('Служебные показатели', sk.service.pct, '', 'y')}${bar('Доп. навыки', sk.extra.pct, 'gold', 'y')}</div>`;
+
+  const tips = [];
+  if (isMe && sk) {
+    const cats = [['спортивные нормативы', sk.sport.pct, '#/prep/sport'], ['тесты', sk.tests.pct, '#/prep/tests'], ['стрельбу', sk.shooting.pct, '#/prep/shooting']].sort((a, b) => a[1] - b[1]);
+    tips.push(`Слабее всего показатель «${cats[0][0]}» — ${cats[0][1]}%. <a href="${cats[0][2]}">Пройти сейчас</a>`);
+    if (!Object.values(counts).some(Boolean)) tips.push('Добавьте награды и достижения, чтобы профиль выглядел полнее.');
+    if ((data.completeness ?? 100) < 80) tips.push(`Профиль заполнен на ${data.completeness}% — <a href="#/profile/edit">дополните данные</a>.`);
+    if (sk.extra.skills.length === 0) tips.push('Укажите дополнительные навыки (языки, вождение и др.) в «Отчёте».');
+  }
+  const analytics = isMe && sk ? `<div class="panel-title"><span>Аналитика / Советы</span></div>
+    <div class="card advice"><div class="row between"><ul class="tips grow">${tips.slice(0, 3).map(t => `<li>${t}</li>`).join('') || '<li>Отличные результаты! Так держать.</li>'}</ul>
+      <div class="mini" aria-hidden="true">${[sk.sport.pct, sk.tests.pct, sk.shooting.pct, sk.interview.pct ?? 0, sk.extra.pct].map(v => `<i style="height:${Math.max(6, v * .48)}px"></i>`).join('')}</div></div>
+      <a class="btn primary block" href="#/skills">Посмотреть отчет ${icon('chevron-right', 18)}</a></div>` : '';
+
+  const actionsRow = isMe ? '' : `<div class="row wrap mt12">
+    <a class="btn primary grow" href="#/messages/${u.id}">${icon('message-square', 18)} Написать</a>
+    <button class="btn" data-act="bookmark">${icon('star', 18)} <span id="bm">${data.bookmarked ? 'В избранном' : 'В избранное'}</span></button>
+    <button class="btn icon" data-act="share" aria-label="Скопировать ссылку">${icon('share-2', 18)}</button></div>
+    ${u.show_contacts && (u.email || u.phone) ? `<div class="card tight mt12"><div class="info-grid">${u.phone ? kv('Телефон', u.phone) : ''}${u.email ? kv('E-mail', u.email) : ''}</div></div>` : ''}`;
+
+  const awardsTotal = Object.values(counts).reduce((a, b) => a + b, 0);
+  const statRow = (data.awards.visible || data.skills_visible) ? `<div class="stat-row">
+    <div class="s g"><b>${data.skills_visible ? sk.level.toFixed(1) : '—'}</b><span>Уровень</span></div>
+    <div class="s"><b>${data.awards.visible ? awardsTotal : '—'}</b><span>Наград</span></div>
+    <div class="s"><b>${data.skills_visible ? sk.professional + '%' : '—'}</b><span>Навыки</span></div></div>` : '';
+  const compl = isMe && data.completeness < 100 ? `<div class="card compl mt12"><div class="row between"><b>Профиль заполнен на ${data.completeness}%</b><a class="small" href="#/profile/edit">Заполнить</a></div>${progress(data.completeness, data.completeness >= 80 ? 'green' : 'gold')}
+    <div class="row wrap mt8" style="gap:6px">${(data.missing || []).slice(0, 8).map(m => `<a class="chip" href="${esc(m.link)}">${icon('plus', 12)} ${esc(m.label)}</a>`).join('')}</div></div>` : '';
+  const overview = `${hero}${statRow}${compl}${actionsRow}${segHTML()}<div id="tabbody">${panelBody()}</div>`;
+  const right = `<div class="panel-title"><span>Награды / Достижения</span>${isMe ? `<button class="btn sm" data-act="add-award" aria-label="Добавить награду">${icon('plus', 16)}<span class="hide-m">Добавить</span></button>` : ''}</div>${awardsSection}
+    <div class="panel-title"><span>Показатели</span></div>${barsSection}`;
+
+  const head = panel
+    ? pageHeader({ title: PANEL_TITLE[panel], back: '#/profile' })
+    : `<div class="phead"><a class="iconbtn" href="${isMe ? '#/' : preview ? '#/settings' : '#/people'}" aria-label="Назад">${icon('arrow-left', 20)}</a><div class="titles"><h1>Профиль</h1></div><button class="iconbtn" data-act="print" aria-label="Личное дело (печать / PDF)" title="Личное дело (печать / PDF)">${icon('printer', 20)}</button>${isMe ? `<a class="iconbtn" href="#/settings" aria-label="Настройки">${icon('settings', 22)}</a>` : ''}</div>`;
+
+  root.innerHTML = `<div class="page">${head}
+    ${preview ? `<div class="alert info mb12">${icon('eye', 18)}<span class="grow">Режим просмотра: так ваш профиль видят другие пользователи.</span><a class="btn sm" href="#/settings">Настройки</a></div>` : ''}
+    <div class="prof ${isMe ? '' : 'norail'}">${rail}<div class="prof-main">
+      ${panel ? `<div id="panel">${skeleton(3)}</div>` : `<div class="prof-body"><div class="lcol">${overview}</div><div class="rcol">${right}${analytics}</div></div>`}
+    </div></div></div>`;
+
+  const refresh = () => drawProfile(ctx, id, panel, { preview });
+  const h = {
+    tab: (el) => { tab = el.dataset.tab; sessionStorage.setItem('arlan_proftab', tab); root.querySelectorAll('[data-act=tab]').forEach(b => b.classList.toggle('on', b === el)); root.querySelector('#tabbody').innerHTML = panelBody(); },
+    avatar: () => {
+      if (!u.avatar_url) return root.querySelector('#avf').click();
+      modal({ title: 'Фото профиля', html: `<div class="col"><button class="btn block" data-pick>${icon('camera', 18)} Загрузить новое фото</button><button class="btn danger block" data-rm>${icon('trash-2', 18)} Удалить фото</button></div>`,
+        onMount: ({ body, close }) => {
+          body.querySelector('[data-pick]').addEventListener('click', () => { close(); root.querySelector('#avf').click(); });
+          body.querySelector('[data-rm]').addEventListener('click', async () => {
+            try { await post('/api/me/avatar', { file_id: null }); state.me.avatar_url = null; refreshShellUser(); close(); toast('Фото удалено', 'ok'); refresh(); } catch (e) { toast(e.message, 'err'); }
+          });
+        } });
+    },
+    'add-award': () => openAwardForm({ onSaved: refresh }),
+    'open-award': (el) => { const a = data.awards.latest.find(x => x.id === Number(el.dataset.id)); if (a) openAwardViewer(a, { canEdit: isMe, onChange: refresh }); },
+    share: async () => { try { await navigator.clipboard.writeText(`${location.origin}/#/u/${u.id}`); toast('Ссылка на профиль скопирована', 'ok'); } catch { toast(`${location.origin}/#/u/${u.id}`); } },
+    bookmark: async () => { const r = await post('/api/bookmarks', { kind: 'user', ref: String(u.id) }); root.querySelector('#bm').textContent = r.bookmarked ? 'В избранном' : 'В избранное'; },
+    'edit-med': () => openMedForm(u.profile, refresh),
+    print: () => printDossier(u, data),
+  };
+  actions(root, h);
+  const avf = root.querySelector('#avf');
+  if (avf) avf.addEventListener('change', async () => {
+    const f = avf.files[0]; if (!f) return;
+    try {
+      const img = await prepareImage(f, 900);
+      const up = await uploadRaw(img, 'avatar');
+      const r = await post('/api/me/avatar', { file_id: up.id });
+      state.me.avatar_url = r.avatar_url; refreshShellUser(); toast('Фото обновлено', 'ok'); refresh();
+    } catch (e) { toast(e.message, 'err'); }
+  });
+
+  if (panel) mountPanel(ctx, root.querySelector('#panel'), panel);
+}
+
+// ---- Личное дело: версия для печати / сохранения в PDF ----
+async function printDossier(u, data) {
+  const w = window.open('', '_blank');
+  if (!w) { toast('Разрешите всплывающие окна, чтобы распечатать личное дело', 'err'); return; }
+  w.document.write('<p style="font-family:sans-serif;padding:24px">Формируем личное дело…</p>');
+  let awards = [];
+  try { if (data.awards.visible) awards = (await get(`/api/awards?user=${u.id}`)).awards; } catch { /* */ }
+  const p = u.profile, sk = data.skills, o = location.origin;
+  const row = (k, v) => (v ? `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>` : '');
+  const dt = (s) => (s ? fmtDate(s) : '');
+  const html = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Личное дело — ${esc(u.full_name)}</title><style>
+    *{box-sizing:border-box} body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:0;padding:28px 34px;font-size:12.5px;line-height:1.45}
+    header{display:flex;align-items:center;gap:16px;border-bottom:3px solid #0b2a63;padding-bottom:12px;margin-bottom:16px}
+    h1{font-size:20px;margin:0;color:#0b2a63;letter-spacing:.04em} .org{color:#555;font-size:12px} h2{font-size:14px;color:#0b2a63;border-bottom:1px solid #c9d3e6;padding-bottom:4px;margin:18px 0 8px}
+    .top{display:flex;gap:18px} .photo{width:120px;height:150px;object-fit:cover;border:1px solid #aab;border-radius:4px;flex:none} .nophoto{width:120px;height:150px;border:1px dashed #aab;display:flex;align-items:center;justify-content:center;color:#889;font-size:11px}
+    .name{font-size:18px;font-weight:bold} table{border-collapse:collapse;width:100%} th{text-align:left;color:#444;font-weight:normal;width:38%;padding:3px 8px 3px 0;vertical-align:top} td{padding:3px 0}
+    .grid th,.grid td{border:1px solid #c9d3e6;padding:5px 7px;width:auto} .grid th{background:#eef2f9;font-weight:bold}
+    footer{margin-top:22px;color:#666;font-size:11px;border-top:1px solid #c9d3e6;padding-top:8px;display:flex;justify-content:space-between}
+    @page{size:A4;margin:14mm} @media print{body{padding:0}}</style></head><body>
+    <header><div><h1>ЛИЧНОЕ ДЕЛО</h1><div class="org">${esc(state.config.org || 'ARLAN — цифровой кабинет')}</div></div></header>
+    <div class="top">${u.avatar_url ? `<img class="photo" src="${o}${esc(u.avatar_url)}" alt="">` : '<div class="nophoto">фото</div>'}
+      <div style="flex:1"><div class="name">${esc(u.full_name)}</div><table>${row('Статус', ROLE_RU[u.role] + (['employee', 'leader'].includes(u.role) ? (u.verified ? ' (подтверждён)' : ' (не подтверждён)') : ''))}${row('Звание', u.rank)}${row('Должность', u.position)}${row('Подразделение', u.department)}
+        ${row('Дата рождения', dt(p.birth_date))}${row('Место рождения', p.birth_place)}${row('На службе с', dt(p.service_start))}${row('Годы службы', p.service_years)}${u.show_contacts ? row('Телефон', u.phone) + row('E-mail', u.email) : ''}</table></div></div>
+    ${u.hidden.includes('education') ? '' : `<h2>Образование и опыт</h2><table>${row('Образование', p.education)}${row('Специальность', p.specialty)}${row('Квалификация / степень', p.qualification)}${row('Доп. образование', p.extra_education)}${row('Опыт работы', p.experience)}${row('Последнее место службы', p.prev_service)}</table>`}
+    ${u.hidden.includes('biometrics') ? '' : `<h2>Физические данные</h2><table>${row('Рост', p.height ? p.height + ' см' : '')}${row('Вес', p.weight ? p.weight + ' кг' : '')}${row('Группа крови', p.blood)}${row('Спортивный разряд', p.sport_rank)}</table>`}
+    ${sk ? `<h2>Профессиональные показатели</h2><table class="grid"><tr><th>Уровень</th><th>Проф. навыки</th><th>Спорт</th><th>Тесты</th><th>Стрельба</th><th>Собеседование</th><th>Служебные</th></tr>
+      <tr><td>${sk.level.toFixed(1)} / 10</td><td>${sk.professional}%</td><td>${sk.sport.pct}%</td><td>${sk.tests.pct}%</td><td>${sk.shooting.pct}%</td><td>${sk.interview.pct ?? '—'}${sk.interview.pct == null ? '' : '%'}</td><td>${sk.service.pct ?? '—'}${sk.service.pct == null ? '' : '%'}</td></tr></table>
+      <table class="grid" style="margin-top:8px"><tr><th>Норматив</th><th>Результат</th><th>Оценка</th></tr>${[...sk.sport.items, ...sk.shooting.items].map(i => `<tr><td>${esc(i.title)}</td><td>${esc(i.display || '—')}</td><td>${esc(i.grade || 'не сдавал(а)')}</td></tr>`).join('')}</table>` : ''}
+    ${data.awards.visible ? `<h2>Награды и достижения (${awards.length})</h2>${awards.length ? `<table class="grid"><tr><th>Вид</th><th>Наименование</th><th>Кем выдано</th><th>Дата</th></tr>${awards.map(a => `<tr><td>${esc(AWARD_ONE[a.type])}</td><td>${esc(a.title)}</td><td>${esc(a.issuer || '')}</td><td>${dt(a.date)}</td></tr>`).join('')}</table>` : '<p>Нет сведений.</p>'}` : ''}
+    <footer><span>Сформировано ${new Date().toLocaleString('ru-RU')} в системе ARLAN</span><span>${esc(state.me.full_name)}</span></footer></body></html>`;
+  w.document.open(); w.document.write(html); w.document.close();
+  const go = () => { w.focus(); w.print(); };
+  const imgs = [...w.document.images];
+  Promise.all(imgs.map(i => (i.complete ? 1 : new Promise(r => { i.onload = i.onerror = r; })))).then(() => setTimeout(go, 150));
+}
+
+function openMedForm(p, onSaved) {
+  modal({
+    title: 'Медицина',
+    html: `<form class="form" novalidate>${field({ name: 'med_status', label: 'Заключение ВВК', options: ['Годен к службе', 'Годен с ограничениями', 'Не годен', 'Не проходил(а)'], value: p.med_status || '' })}
+      ${field({ name: 'med_date', label: 'Дата прохождения', type: 'date', value: p.med_date || '', max: today() })}
+      ${field({ name: 'allergies', label: 'Аллергии', value: p.allergies || '' })}
+      ${field({ name: 'med_notes', label: 'Примечания', area: true, value: p.med_notes || '', rows: 3 })}</form>`,
+    buttons: [{ label: 'Отмена', cls: 'ghost' }, { label: 'Сохранить', cls: 'primary', onClick: async ({ body }) => { await patch('/api/me', readForm(body)); toast('Сохранено', 'ok'); onSaved(); } }],
+    onMount: ({ body }) => bindClearOnInput(body),
+  });
+}
+
+// =====================================================================================
+// Панели боковой рейки
+// =====================================================================================
+async function mountPanel(ctx, el, panel) {
+  if (panel === 'npa') return mountNpa(el);
+  if (panel === 'courses') return mountCourses(el);
+  if (panel === 'docs') return mountDocs(el, true);
+  if (panel === 'plan') return mountPlan(el);
+  if (panel === 'notes') return mountNotes(el);
+  if (panel === 'favs') return mountFavs(el);
+}
+
+async function mountPlan(el) {
+  const draw = async () => {
+    const { items } = await get('/api/plan');
+    const done = items.filter(i => i.done).length;
+    el.innerHTML = `<div class="card"><div class="row between small muted mb8"><span>Выполнено ${done} из ${items.length}</span><b style="color:var(--text)">${items.length ? Math.round(done / items.length * 100) : 0}%</b></div>${progress(items.length ? done / items.length * 100 : 0, 'green')}</div>
+      <form class="card mt12 form" id="pf" novalidate><div class="grid2" style="grid-template-columns:1fr 150px">${field({ name: 'title', placeholder: 'Новая цель или шаг плана', maxlength: 160 })}${field({ name: 'due', type: 'date', value: '' })}</div><button class="btn primary" type="submit">${icon('plus', 18)} Добавить</button></form>
+      <div class="card mt12 tight">${items.length ? items.map(i => `<div class="li"><button class="tcheck task ${i.done ? 'done' : ''}" style="padding:0;width:26px;height:26px;border-radius:8px;border:1.5px solid var(--line2);background:${i.done ? 'var(--green)' : 'rgba(255,255,255,.04)'};color:${i.done ? '#04261a' : 'transparent'};display:grid;place-items:center" data-act="toggle" data-id="${i.id}" data-done="${i.done ? 0 : 1}" aria-label="Отметить">${icon('check', 16)}</button>
+        <div class="grow"><div style="${i.done ? 'text-decoration:line-through;color:var(--muted)' : ''}">${esc(i.title)}</div>${i.due ? `<div class="tiny ${!i.done && i.due < today() ? 'grade-bad' : 'muted'}">до ${fmtDate(i.due)}</div>` : ''}</div>
+        <button class="btn sm icon danger" data-act="del" data-id="${i.id}" aria-label="Удалить">${icon('trash-2', 16)}</button></div>`).join('') : empty('folder-check', 'План пуст. Добавьте первую цель.')}</div>`;
+    const f = el.querySelector('#pf'); bindClearOnInput(f);
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault(); clearErrors(f);
+      const v = readForm(f);
+      if (v.title.trim().length < 2) return showFieldError(f, 'title', 'Опишите цель');
+      try { await post('/api/plan', { title: v.title, due: v.due }); draw(); } catch (err) { toast(err.message, 'err'); }
+    });
+  };
+  actions(el, {
+    toggle: async (b) => { await patch(`/api/plan/${b.dataset.id}`, { done: b.dataset.done === '1' }); draw(); },
+    del: async (b) => { await del(`/api/plan/${b.dataset.id}`); draw(); },
+  });
+  draw();
+}
+
+async function mountNotes(el) {
+  let notes = [];
+  const draw = async () => {
+    notes = (await get('/api/notes')).notes;
+    el.innerHTML = `<button class="btn primary block" data-act="new">${icon('plus', 18)} Новая заметка</button>
+      <div class="mt12">${notes.length ? `<div class="notes-grid">${notes.map(n => `<button class="note ${n.color}" data-act="edit" data-id="${n.id}"><div class="nt">${esc(n.title || 'Без названия')}</div><div class="nb">${esc(n.body)}</div><div class="tiny dim mt8">${timeAgo(n.updated_at)}</div></button>`).join('')}</div>` : `<div class="card">${empty('notebook-pen', 'Заметок пока нет')}</div>`}</div>`;
+  };
+  const edit = (n) => {
+    let color = n?.color || 'orange';
+    modal({
+      title: n ? 'Заметка' : 'Новая заметка',
+      html: `<form class="form" novalidate>${field({ name: 'title', placeholder: 'Заголовок', value: n?.title || '', maxlength: 120 })}${field({ name: 'body', placeholder: 'Текст заметки', value: n?.body || '', area: true, rows: 7, maxlength: 5000 })}
+        <div class="color-pick" id="cp">${['orange', 'blue', 'green', 'purple', 'gold'].map(c => `<button type="button" class="${c} ${c === color ? 'on' : ''}" data-c="${c}" aria-label="${c}"></button>`).join('')}</div></form>`,
+      buttons: [
+        ...(n ? [{ label: icon('trash-2', 16), cls: 'danger', onClick: async () => { await del(`/api/notes/${n.id}`); draw(); } }] : []),
+        { label: 'Отмена', cls: 'ghost' },
+        { label: 'Сохранить', cls: 'primary', onClick: async ({ body }) => {
+          const v = readForm(body);
+          if (!v.title.trim() && !v.body.trim()) { toast('Заметка пустая', 'err'); return false; }
+          if (n) await patch(`/api/notes/${n.id}`, { ...v, color }); else await post('/api/notes', { ...v, color });
+          draw();
+        } },
+      ],
+      onMount: ({ body }) => body.querySelector('#cp').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (!b) return; color = b.dataset.c; body.querySelectorAll('#cp button').forEach(x => x.classList.toggle('on', x === b)); }),
+    });
+  };
+  actions(el, { new: () => edit(null), edit: (b) => edit(notes.find(n => n.id === Number(b.dataset.id))) });
+  draw();
+}
+
+async function mountFavs(el) {
+  const draw = async () => {
+    const { items } = await get('/api/bookmarks');
+    const ic = { user: 'user', npa: 'scale', course: 'graduation-cap' }, lab = { user: 'Профиль', npa: 'НПА', course: 'Курс' };
+    el.innerHTML = `<div class="card tight">${items.length ? items.map(b => `<div class="li"><span class="tile-ic" style="width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:rgba(47,123,255,.15);color:#6aaeff;flex:none">${icon(ic[b.kind], 22)}</span>
+      <a class="grow" href="${esc(b.link)}" style="color:inherit"><div style="font-weight:600">${esc(b.title)}</div><div class="tiny muted">${lab[b.kind]}</div></a>
+      <button class="btn sm icon" data-act="rm" data-kind="${b.kind}" data-ref="${esc(b.ref)}" aria-label="Убрать">${icon('x', 16)}</button></div>`).join('') : empty('star', 'Здесь появятся сохранённые профили, курсы и документы НПА')}</div>`;
+  };
+  actions(el, { rm: async (b) => { await post('/api/bookmarks', { kind: b.dataset.kind, ref: b.dataset.ref }); draw(); } });
+  draw();
+}
+
+// =====================================================================================
+// Редактирование профиля
+// =====================================================================================
+export async function edit(ctx) {
+  const { root } = ctx;
+  const [meta, me, deps] = await Promise.all([loadMeta(), get(`/api/users/${state.me.id}`), get('/api/departments')]);
+  const lockDept = ['employee', 'leader'].includes(me.user.role) && me.user.verified;
+  const u = me.user;
+  const vals = { ...u.profile, phone: u.phone || '', email: u.email || '', iin: u.iin || '', position: u.position || '', rank: u.rank, department: u.department };
+  root.innerHTML = `<div class="page">${pageHeader({ title: 'Редактировать профиль', back: '#/profile' })}
+    <form class="form card" id="ef" novalidate><div class="alert err hidden" data-err></div>
+      ${personalFormHTML(vals, meta, { edit: true })}
+      <div class="wiz-section">${icon('shield-check', 18)} Служба</div>
+      ${serviceFieldsHTML(u.role, vals, meta, deps.departments, { strict: deps.strict, lockDept })}
+      <div class="wiz-section">${icon('user', 18)} О себе</div>
+      ${field({ name: 'bio', placeholder: 'Коротко о себе, специализации, интересах', value: vals.bio || '', area: true, rows: 4, maxlength: 1500 })}
+      <div class="wiz-foot row"><a class="btn ghost grow" href="#/profile">Отмена</a><button class="btn primary grow" type="submit">Сохранить</button></div>
+    </form></div>`;
+  const form = root.querySelector('#ef');
+  bindPersonalForm(form);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const v = validatePersonal(form, { needIin: false });
+    if (!v) { toast('Проверьте выделенные поля', 'err'); return; }
+    const { iin, ...payload } = readForm(form);
+    if (lockDept) delete payload.department;
+    await withLoading(form.querySelector('button[type=submit]'), async () => {
+      try {
+        const r = await patch('/api/me', payload);
+        state.me = { ...state.me, ...r.user }; refreshShellUser();
+        toast('Профиль сохранён', 'ok'); go('#/profile');
+      } catch (err) { if (!(err.field && showFieldError(form, err.field, err.message))) toast(err.message, 'err'); }
+    });
+  });
+}

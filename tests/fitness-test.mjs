@@ -1,0 +1,502 @@
+// AI-тренер: тесты чистой логики на синтетических последовательностях landmarks.
+// Важно: это проверка конечных автоматов, математики и управления ресурсами. Точность распознавания настоящих движений
+// камерой так не проверить — см. ручной чек-лист в docs/AI_FITNESS.md.
+import { createAnalyzer } from '../public/js/fitness/analyzers/index.js';
+import { calculateAngle, distance, normalizedDistance, calculateBodyAlignment, calculateRangeOfMotion, inclinationFromVertical, elevationAngle, median } from '../public/js/fitness/math.js';
+import { LandmarkSmoother } from '../public/js/fitness/smoothing.js';
+import { Pose, LM, toFrame, checkLandmarkVisibility } from '../public/js/fitness/pose.js';
+import { CameraManager, CameraError, explainCameraError } from '../public/js/fitness/camera.js';
+import { WorkoutSession } from '../public/js/fitness/session.js';
+import { Coach, numberWord, remainingPhrase } from '../public/js/fitness/voice.js';
+import { DetectionLoop } from '../public/js/fitness/loop.js';
+import * as localFace from '../public/js/fitness/face.js';
+import { TrainerController } from '../public/js/fitness/controller.js';
+import { checkReadiness } from '../public/js/fitness/readiness.js';
+import { videoRect, project } from '../public/js/fitness/draw.js';
+import { computeStats } from '../public/js/fitness/stats.js';
+import { resolveConfig, EXERCISES } from '../public/js/fitness/config.js';
+import { pushupPose, squatPose, pullupPose, dipPose, absPose, cycleValues, play, frameAt, emptyFrame, noise, FPS, blank } from './fitness/synth.mjs';
+
+let fails = 0, n = 0;
+const ok = (c, m) => { n++; console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) { fails++; process.exitCode = 1; } };
+const near = (a, b, eps = 1e-6) => typeof a === 'number' && Math.abs(a - b) <= eps;
+const mk = (id, opts) => createAnalyzer(id, opts);
+const rep = (id, fn, a, b, opts = {}, mkopts = {}) => { const an = mk(id, mkopts); const r = play(an, cycleValues(a, b, opts), fn); return { an, r: r.last, t: r.t }; };
+
+// ============== математика ==============
+ok(near(calculateAngle({ x: 1, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 1 }), 90), 'angle: прямой угол');
+ok(near(calculateAngle({ x: 1, y: 0 }, { x: 0, y: 0 }, { x: -1, y: 0 }), 180), 'angle: развёрнутый угол');
+ok(calculateAngle({ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 1, y: 1 }) === null, 'angle: совпадающие точки → null (нет деления на ноль)');
+ok(calculateAngle({ x: NaN, y: 0 }, { x: 0, y: 0 }, { x: 1, y: 1 }) === null && calculateAngle(null, { x: 0, y: 0 }, { x: 1, y: 1 }) === null, 'angle: NaN и пустые данные → null');
+ok(near(calculateAngle({ x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, true), 90), 'angle: 3D');
+ok(distance({ x: 0, y: 0 }, { x: 3, y: 4 }) === 5 && distance({ x: 0, y: 0 }, null) === null, 'distance');
+ok(near(normalizedDistance({ x: 0, y: 0 }, { x: 3, y: 4 }, 10), 0.5) && normalizedDistance({ x: 0, y: 0 }, { x: 1, y: 1 }, 0) === null, 'normalizedDistance: масштаб 0 → null');
+ok(near(inclinationFromVertical({ x: 0, y: 0 }, { x: 0, y: 5 }), 0) && near(inclinationFromVertical({ x: 0, y: 0 }, { x: 5, y: 0 }), 90), 'inclinationFromVertical');
+ok(near(elevationAngle({ x: 0, y: 1 }, { x: 1, y: 0 }), 45), 'elevationAngle: плечо выше таза → +');
+const al = calculateBodyAlignment({ x: 0.7, y: 0.5 }, { x: 0.45, y: 0.5 }, { x: 0.2, y: 0.5 });
+ok(near(al.angle, 180, 1e-4) && near(al.deviation, 0, 1e-6), 'bodyAlignment: прямая линия');
+ok(calculateBodyAlignment({ x: 0.7, y: 0.5 }, { x: 0.45, y: 0.6 }, { x: 0.2, y: 0.5 }).deviation > 0.1, 'bodyAlignment: таз ниже линии → провисание (>0)');
+ok(calculateBodyAlignment({ x: 0.7, y: 0.5 }, { x: 0.45, y: 0.4 }, { x: 0.2, y: 0.5 }).deviation < -0.1, 'bodyAlignment: таз выше линии → «домик» (<0)');
+const rom = calculateRangeOfMotion([170, NaN, 90, 120, undefined]);
+ok(rom.min === 90 && rom.max === 170 && rom.range === 80 && rom.n === 3 && calculateRangeOfMotion([]).n === 0, 'rangeOfMotion игнорирует NaN');
+ok(median([3, 1, 2]) === 2 && median([]) === null, 'median');
+{ // инвариантность к соотношению сторон: кадр 16:9, координаты x сжаты в 16/9 раза
+  const f = pushupPose(90); const wide = JSON.parse(JSON.stringify(f)); wide.aspect = 16 / 9; wide.lm.forEach(p => { p.x = p.x / (16 / 9); });
+  const a1 = new Pose(f).angle2d(LM.L_SHOULDER, LM.L_ELBOW, LM.L_WRIST), a2 = new Pose(wide).angle2d(LM.L_SHOULDER, LM.L_ELBOW, LM.L_WRIST);
+  ok(near(a1, 90, 0.5) && near(a1, a2, 1e-6), 'углы не зависят от соотношения сторон кадра (aspect)');
+}
+{ // 3D-путь: мировые координаты (метры) — угол не зависит от ракурса
+  const f = pushupPose(90); f.world = f.lm.map(p => ({ x: p.x * 2 - 1, y: p.y * 2 - 1, z: 0, v: p.v }));
+  ok(near(new Pose(f).angle(LM.L_SHOULDER, LM.L_ELBOW, LM.L_WRIST), 90, 0.5), 'angle берёт world-координаты, если они есть');
+  const an = mk('pushups'); const fr = cycleValues(170, 85).map(e => { const p = pushupPose(e); p.world = p.lm.map(q => ({ x: q.x, y: q.y, z: 0, v: q.v })); return p; });
+  let last; fr.forEach((p, i) => { p.t = i * 1000 / FPS; last = an.update(p); }); ok(last.reps === 1, 'подсчёт работает и на world-координатах');
+}
+ok(checkLandmarkVisibility(new Pose(pushupPose(90)), [LM.L_SHOULDER, LM.R_HIP]).ok && !checkLandmarkVisibility(new Pose(blank()), [LM.L_SHOULDER]).ok, 'checkLandmarkVisibility');
+ok(toFrame({ landmarks: [] }, 0).lm === null && toFrame({ landmarks: [Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0.9, presence: 0.4 }))], worldLandmarks: [] }, 5, 1.5).lm[0].v === 0.4, 'toFrame: v = min(visibility, presence)');
+
+// ============== сглаживание ==============
+{
+  const sm = new LandmarkSmoother(); let jitterOut = [], raw = [];
+  for (let i = 0; i < 90; i++) { const f = pushupPose(170); f.lm[LM.L_ELBOW].x += noise(i, 0.012); f.t = i * 33; raw.push(f.lm[LM.L_ELBOW].x); jitterOut.push(sm.smooth(f).lm[LM.L_ELBOW].x); }
+  const sd = (a) => { const m = a.reduce((s, v) => s + v, 0) / a.length; return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / a.length); };
+  ok(sd(jitterOut.slice(20)) < sd(raw.slice(20)) * 0.7, 'сглаживание уменьшает дрожание landmarks');
+  const s2 = new LandmarkSmoother(); let out; for (let i = 0; i < 20; i++) { const f = pushupPose(170); f.t = i * 33; out = s2.smooth(f); }
+  const base = out.lm[LM.L_WRIST].x; const spike = pushupPose(170); spike.lm[LM.L_WRIST].x = 0.05; spike.t = 20 * 33; out = s2.smooth(spike);
+  ok(near(out.lm[LM.L_WRIST].x, base, 1e-6) && out.lm[LM.L_WRIST].outlier, 'нереалистичный скачок отсекается как выброс');
+  let x; for (let i = 21; i < 26; i++) { const f = pushupPose(170); f.lm[LM.L_WRIST].x = 0.05; f.t = i * 33; x = s2.smooth(f).lm[LM.L_WRIST].x; }
+  ok(x < base - 0.02, 'устойчивое смещение (>3 кадров) принимается, а не игнорируется навсегда');
+}
+
+// ============== отжимания (сценарии 1–3) ==============
+{
+  const { an, r } = rep('pushups', pushupPose, 170, 85);
+  ok(r.reps === 1 && r.attempts === 0, '1. Полное отжимание → ровно +1');
+  ok(an.repLog.length === 1 && an.repLog[0].range >= 60, '   журнал повторения содержит амплитуду');
+  const seq = []; for (let i = 0; i < 3; i++) seq.push(...cycleValues(170, 85, { pre: i ? 0 : 700, post: 100 }));
+  const two = play(mk('pushups'), seq, pushupPose).last; ok(two.reps === 3, '   три повторения подряд → 3');
+}
+{
+  const { r } = rep('pushups', pushupPose, 170, 125);
+  ok(r.reps === 0 && r.attempts === 1, '2. Неполное отжимание → 0 и попытка зафиксирована');
+  const an = mk('pushups'); const all = []; const rr = cycleValues(170, 125);
+  rr.forEach((v, i) => { const res = an.update(frameAt(pushupPose, v, i * 1000 / FPS)); all.push(...res.feedback.map(f => f.text)); });
+  ok(all.includes('Опустись ниже'), '   подсказка «Опустись ниже»');
+}
+{ const { r } = rep('pushups', pushupPose, 170, 158); ok(r.reps === 0, '   Лёгкое движение руками (170→158) → 0'); }
+{
+  const an = mk('pushups'); const vals = cycleValues(170, 85, { hold: 6000, up: 1000 });
+  let reps = []; let t = 0;
+  vals.forEach((v, i) => { reps.push(an.update(frameAt(pushupPose, v, t)).reps); t += 1000 / FPS; });
+  ok(Math.max(...reps.slice(0, reps.length - 40)) === 0 && reps.at(-1) === 1, '3. Удержание нижней позиции 6 с → без двойного подсчёта (1 повтор после подъёма)');
+}
+{ // провисание корпуса: предупреждение, но подсчёт не блокируется
+  const an = mk('pushups'); let warned = false;
+  cycleValues(170, 85).forEach((v, i) => { const res = an.update(frameAt((e) => pushupPose(e, { sag: 0.14 }), v, i * 1000 / FPS)); if (res.feedback.some(f => f.text === 'Держи корпус ровно')) warned = true; });
+  ok(warned, '   Провисание таза → «Держи корпус ровно»');
+  const an2 = mk('pushups'); let w2 = false; cycleValues(170, 85).forEach((v, i) => { if (an2.update(frameAt(pushupPose, v, i * 1000 / FPS)).feedback.some(f => f.text === 'Держи корпус ровно')) w2 = true; });
+  ok(!w2, '   Ровный корпус → без предупреждения');
+}
+{ // человек просто стоит перед камерой
+  const an = mk('pushups'); let last; for (let i = 0; i < 120; i++) last = an.update(frameAt(squatPose, 175, i * 33));
+  ok(last.reps === 0 && last.status !== 'active', '   Человек просто стоит перед камерой → 0, упражнение не стартует');
+}
+
+// ============== приседания (4–5) ==============
+{
+  const { r } = rep('squats', squatPose, 175, 85); ok(r.reps === 1 && r.attempts === 0, '4. Полное приседание → +1');
+  const r3 = play(mk('squats'), [...cycleValues(175, 85, { post: 100 }), ...cycleValues(175, 85, { pre: 0, post: 100 }), ...cycleValues(175, 85, { pre: 0 })], squatPose).last; ok(r3.reps === 3, '   три приседания → 3');
+}
+{
+  const { r } = rep('squats', squatPose, 175, 130); ok(r.reps === 0 && r.attempts === 1, '5. Неполное приседание (до 130°) → 0');
+  const { r: r2 } = rep('squats', squatPose, 175, 160); ok(r2.reps === 0 && r2.attempts === 0, '   Лёгкое сгибание коленей (160°) → 0, не попытка');
+  const std = rep('squats', squatPose, 175, 104).r, str = rep('squats', squatPose, 175, 104, {}, { mode: 'strict' }).r;
+  ok(std.reps === 1 && str.reps === 0, '   STANDARD засчитывает 104°, STRICT — нет (режимы различаются)');
+}
+{ // покачивание и перемещение без приседания
+  const an = mk('squats'); let last; for (let i = 0; i < 200; i++) { const f = squatPose(175 + noise(i, 5)); f.lm.forEach(p => { p.x += 0.002 * Math.sin(i / 7); }); f.t = i * 33; last = an.update(f); }
+  ok(last.reps === 0, '   Покачивание тела / перемещение → 0');
+}
+
+// ============== подтягивания (6–7) ==============
+{
+  const { r } = rep('pullups', pullupPose, 170, 30); ok(r.reps === 1 && r.attempts === 0, '6. Полное подтягивание → +1');
+  const { r: r3 } = rep('pullups', pullupPose, 170, 100); ok(r3.reps === 0 && r3.attempts === 1, '   Частичное подтягивание (до 100°) → 0 («Поднимись выше»)');
+  const pr = rep('pullups', pullupPose, 170, 30, { down: 1200, hold: 8000, up: 1200 }).r; ok(pr.reps === 1, '   Длительное удержание наверху → не даёт лишних повторений');
+}
+{ // раскачивание
+  const an = mk('pullups'); let last, msgs = []; let t = 0;
+  for (let i = 0; i < 240; i++) { const f = pullupPose(172, { sway: 0.12 * Math.sin(i / 5) }); f.t = t; t += 33; last = an.update(f); msgs.push(...last.feedback.map(x => x.text)); }
+  ok(last.reps === 0, '7. Раскачивание на турнике при прямых руках → 0');
+  ok(msgs.includes('Не раскачивайся') || last.phase === 'SEARCHING', '   «Не раскачивайся»');
+  const an2 = mk('pullups'); let t2 = 0, l2; for (let i = 0; i < 300; i++) { const f = pullupPose(150 + 22 * Math.sin(i / 6), { sway: 0.1 * Math.sin(i / 6) }); f.t = t2; t2 += 33; l2 = an2.update(f); }
+  ok(l2.reps === 0, '   Качание с лёгким сгибанием рук (150–172°) → 0');
+  const strict = mk('pullups', { mode: 'strict' }); let ts = 0, ls;
+  for (const v of [...cycleValues(170, 30, { pre: 900 })]) { const i = ts / 33; const f = pullupPose(v, { sway: 0.13 * Math.sin(i / 4) }); f.t = ts; ts += 33; ls = strict.update(f); }
+  ok(ls.reps === 0, '   STRICT: подтягивание с сильным раскачиванием не засчитывается');
+}
+{ // отметка перекладины
+  const an = mk('pullups', { barY: 0.12 }); const lastA = play(an, cycleValues(170, 38), (e) => pullupPose(e, { bar: 0.2 })).last;
+  const an2 = mk('pullups'); const lastB = play(an2, cycleValues(170, 38), (e) => pullupPose(e, { bar: 0.2 })).last;
+  ok(an.barCalibrated && lastA.metrics.criterion === 'bar' && lastB.metrics.criterion === 'wrists', '   Критерий подбородка: перекладина (если отмечена) или линия кистей — явно различается в метриках');
+  ok(lastA.reps === 0 && lastB.reps === 1, '   Перекладина выше кистей строже: подбородок обязан достичь отметки');
+}
+
+// ============== брусья (8–9) ==============
+{
+  const { r } = rep('dips', dipPose, 170, 80); ok(r.reps === 1, '8. Полное движение на брусьях → +1');
+  const { r: r2 } = rep('dips', dipPose, 170, 130); ok(r2.reps === 0 && r2.attempts === 1, '9. Частичное движение на брусьях (до 130°) → 0');
+  const std = rep('dips', dipPose, 170, 100).r, str = rep('dips', dipPose, 170, 100, {}, { mode: 'strict' }).r;
+  ok(std.reps === 1 && str.reps === 0, '   Режимы: 100° — STANDARD да, STRICT нет');
+  const lying = play(mk('dips'), cycleValues(170, 80), pushupPose).last; ok(lying.reps === 0, '   Геометрия отжиманий (горизонтальный корпус) не засчитывается как брусья');
+}
+
+// ============== пресс (10–12) ==============
+{
+  const c = rep('abs', absPose, 5, 30, {}, { variant: 'crunch' }).r; ok(c.reps === 1 && c.variant === 'crunch', '10. Полный crunch → +1');
+  const s = rep('abs', absPose, 5, 75, {}, { variant: 'situp' }).r; ok(s.reps === 1 && s.variant === 'situp', '11. Полный sit-up → +1');
+  const cs = rep('abs', absPose, 5, 30, {}, { variant: 'situp' }).r; ok(cs.reps === 0, '   Скручивание не засчитывается как sit-up (другая амплитуда)');
+  const sc = rep('abs', absPose, 5, 75, {}, { variant: 'crunch' }).r; ok(sc.reps === 1, '   Sit-up в режиме crunch засчитывается (диапазон достигнут), без «двойного» счёта');
+  const half = rep('abs', absPose, 5, 14, {}, { variant: 'crunch' }).r; ok(half.reps === 0, '   Слишком малый подъём (9°) → 0');
+}
+{
+  const an = mk('abs', { variant: 'crunch' }); let last; const msgs = []; let t = 0;
+  for (let i = 0; i < 200; i++) { const f = absPose(5, { headExtra: Math.min(0.1, i * 0.002) }); f.t = t; t += 33; last = an.update(f); msgs.push(...last.feedback.map(x => x.text)); }
+  ok(last.reps === 0 && last.attempts === 0, '12. Подъём только головы → 0');
+  ok(msgs.includes('Подними корпус, а не только голову'), '   Подсказка про подъём только головы');
+}
+
+// ============== потеря и возврат (13–14), дрожание (15) ==============
+{
+  const an = mk('pushups'); const full = cycleValues(170, 85); const half = Math.floor(full.length * 0.4); let t = 0; let last;
+  full.slice(0, half).forEach(v => { last = an.update(frameAt(pushupPose, v, t)); t += 33; });
+  const before = last.reps, phaseBefore = last.phase;
+  for (let i = 0; i < 70; i++) { last = an.update(emptyFrame(t)); t += 33; } // 2.3 секунды без человека
+  ok(last.reps === before && last.status === 'no-person', '13. Потеря человека → счёт заморожен, статус «не обнаружен»');
+  ok(phaseBefore !== 'SEARCHING' && last.phase === 'SEARCHING', '    незавершённое повторение сброшено при долгой потере');
+  // нижняя позиция без ключевых суставов (низкая видимость)
+  const an2 = mk('pushups'); let t2 = 0, l2; full.slice(0, half).forEach(v => { l2 = an2.update(frameAt(pushupPose, v, t2)); t2 += 33; });
+  for (let i = 0; i < 70; i++) { const f = pushupPose(100); f.lm[LM.L_ELBOW].v = 0.1; f.lm[LM.R_ELBOW].v = 0.1; f.t = t2; t2 += 33; l2 = an2.update(f); }
+  ok(l2.reps === 0 && l2.status === 'low-visibility' && /руки/i.test(l2.hint), '    Потеря ключевых суставов → заморозка и подсказка «Покажите руки…»');
+  // 14: возвращение прямо в нижней позиции и подъём
+  full.slice(half).forEach(v => { last = an.update(frameAt(pushupPose, v, t)); t += 33; });
+  ok(last.reps === 0, '14. Возврат в кадр и продолжение движения → без ложного повторения');
+  full.forEach(v => { last = an.update(frameAt(pushupPose, v, t)); t += 33; });
+  ok(last.reps === 1, '    после возврата настоящее повторение засчитывается (+1, а не +2)');
+  // короткая потеря (<0.5 с) не рвёт цикл
+  const an3 = mk('pushups'); let t3 = 0, l3; const sh = Math.floor(full.length * 0.55);
+  full.slice(0, sh).forEach(v => { l3 = an3.update(frameAt(pushupPose, v, t3)); t3 += 33; });
+  for (let i = 0; i < 6; i++) { l3 = an3.update(emptyFrame(t3)); t3 += 33; }
+  full.slice(sh).forEach(v => { l3 = an3.update(frameAt(pushupPose, v, t3)); t3 += 33; });
+  ok(l3.reps === 1, '    кратковременная потеря (0.2 с) не обрывает повторение');
+  // перерыв в кадрах (вкладка спала)
+  const an4 = mk('pushups'); let t4 = 0, l4; full.slice(0, half).forEach(v => { l4 = an4.update(frameAt(pushupPose, v, t4)); t4 += 33; });
+  t4 += 5000; full.slice(half).forEach(v => { l4 = an4.update(frameAt(pushupPose, v, t4)); t4 += 33; });
+  ok(l4.reps === 0, '    пауза в кадрах 5 с (вкладка была скрыта) → цикл аннулирован, без ложного счёта');
+}
+{
+  const an = mk('pushups'); let last, t = 0;
+  for (let i = 0; i < 250; i++) { last = an.update(frameAt(pushupPose, 168 + noise(i, 4), t)); t += 33; }
+  ok(last.reps === 0 && last.attempts === 0, '15. Дрожание landmarks в стойке (±4°) → без повторений и попыток');
+  const an2 = mk('pushups'); const vals = cycleValues(170, 85); let l2, t2 = 0; vals.forEach((v, i) => { const f = pushupPose(v); f.lm.forEach((p, j) => { p.x += noise(i * 33 + j, 0.004); p.y += noise(i * 17 + j, 0.004); }); f.t = t2; t2 += 33; l2 = an2.update(f); });
+  ok(l2.reps === 1, '    повторение с дрожанием координат (±0.4% кадра) считается ровно один раз');
+  const an3 = mk('squats'); let t3 = 0, l3; for (let i = 0; i < 400; i++) { l3 = an3.update(frameAt(squatPose, 118 + noise(i, 8), t3)); t3 += 33; }
+  ok(l3.reps === 0, '    дрожание вокруг порога приседаний → 0 (гистерезис)');
+}
+
+// ============== переключение, пауза, сброс (16–18) ==============
+{
+  const a1 = mk('pushups'); play(a1, cycleValues(170, 85).slice(0, 40), pushupPose);
+  const a2 = mk('squats'); ok(a2.reps === 0 && a2.phase === 'SEARCHING' && a1.phase !== 'SEARCHING' && a1 !== a2, '16. Быстрое переключение упражнений → состояние не переносится');
+  const abs = mk('abs', { variant: 'situp' }); const abs2 = mk('abs'); ok(abs.variant === 'situp' && abs2.variant === 'crunch', '    варианты пресса независимы');
+}
+{
+  const an = mk('pushups'); const vals = cycleValues(170, 85); let t = 0;
+  vals.slice(0, 30).forEach(v => { an.update(frameAt(pushupPose, v, t)); t += 33; }); an.pause();
+  let l; vals.slice(30).forEach(v => { l = an.update(frameAt(pushupPose, v, t)); t += 33; });
+  ok(l.reps === 0 && l.status === 'paused', '17. Пауза → счётчик не меняется (даже если движение продолжается)');
+  an.resume(); cycleValues(170, 85, { pre: 1800 }).forEach(v => { l = an.update(frameAt(pushupPose, v, t)); t += 33; });
+  ok(l.reps === 1, '    после продолжения новое полное повторение засчитывается');
+  an.reset(); ok(an.reps === 0 && an.attempts === 0 && an.phase === 'SEARCHING', '18. Сброс → возврат к нулю');
+}
+{
+  const s = new WorkoutSession({ exercise: 'pushups', goal: 3, now: (() => { let c = 0; return () => c; })() });
+  ok(s.state === 'idle' && s.elapsedMs === 0, 'сессия: до старта таймер 0 (тренировка не стартует сама)');
+  let clock = 1000; const s2 = new WorkoutSession({ exercise: 'squats', goal: 2, now: () => clock });
+  s2.start(); clock += 5000; ok(s2.elapsedMs === 5000, 'таймер идёт от системных часов, а не от числа кадров');
+  s2.pause(); clock += 9000; ok(s2.elapsedMs === 5000, 'таймер стоит на паузе'); s2.resume(); clock += 2000; ok(s2.elapsedMs === 7000, 'таймер корректно продолжается');
+  ok(s2.apply({ reps: 1, attempts: 0 }).repAdded && !s2.goalReached, 'сессия принимает повторения во время тренировки');
+  const g = s2.apply({ reps: 2, attempts: 0 }); ok(g.goalJustReached && s2.goalReached, 'цель достигнута → событие один раз');
+  ok(!s2.apply({ reps: 3, attempts: 0 }).goalJustReached, '   повторно не срабатывает');
+  s2.pause(); ok(!s2.apply({ reps: 9, attempts: 0 }).repAdded && s2.reps === 3, 'на паузе результат не принимается');
+  const sum = s2.finish(); ok(sum.reps === 3 && sum.duration_sec === 7 && sum.exercise === 'squats', 'итог: упражнение, повторения, длительность');
+  s2.reset(); ok(s2.reps === 0 && s2.state === 'idle', 'сброс сессии');
+  const s3 = new WorkoutSession({ exercise: 'abs', goal: 5 }); s3.setGoal(20); s3.setGoal('abc'); ok(s3.goal === null, 'цель: некорректное значение → без цели'); s3.setGoal(100); ok(s3.goal === 100, 'цель: 100');
+}
+
+// ============== камера (19) ==============
+{
+  const mkMd = (err) => ({ getUserMedia: async () => { throw err; } });
+  for (const [name, code] of [['NotAllowedError', 'denied'], ['NotFoundError', 'not-found'], ['NotReadableError', 'busy'], ['OverconstrainedError', 'constraints']]) {
+    let e; try { await new CameraManager({ mediaDevices: mkMd(Object.assign(new Error('x'), { name })), isSecureContext: true }).start({}); } catch (x) { e = x; }
+    ok(e instanceof CameraError && e.code === code && /[а-я]/i.test(e.message), `19. Камера: ${name} → понятная ошибка (${code})`);
+  }
+  let e1; try { await new CameraManager({ mediaDevices: undefined, isSecureContext: true }).start({}); } catch (x) { e1 = x; }
+  ok(e1?.code === 'not-found', '    нет mediaDevices → «Камера не найдена»');
+  let e2; try { await new CameraManager({ mediaDevices: { getUserMedia: async () => ({}) }, isSecureContext: false }).start({}); } catch (x) { e2 = x; }
+  ok(e2?.code === 'insecure' && /HTTPS/.test(e2.message), '    небезопасный адрес → «только по HTTPS или localhost»');
+  ok(explainCameraError({ name: 'Weird', message: 'boom' }).code === 'unknown', '    неизвестная ошибка не ломает интерфейс');
+}
+
+// ============== цикл детекции, голос ==============
+{
+  let sched = []; let nowV = 0; const video = { readyState: 4, videoWidth: 640, videoHeight: 480, currentTime: 0 };
+  let detected = 0; const lp = new DetectionLoop({ video, detect: () => { detected++; return { t: nowV, lm: null }; }, onFrame: () => {} }, { now: () => nowV, schedule: (v, cb) => { sched.push(cb); return () => { sched = sched.filter(c => c !== cb); }; } });
+  ok(lp.start() === true && lp.start() === false, 'цикл детекции: повторный запуск не создаёт второй цикл');
+  const tickOnce = () => { const cbs = sched; sched = []; cbs.forEach(cb => cb(null)); };
+  video.currentTime = 1; nowV = 100; tickOnce(); tickOnce(); ok(detected === 1, 'один и тот же кадр не обрабатывается повторно');
+  video.currentTime = 2; nowV = 200; tickOnce(); ok(detected === 2, 'новый кадр обрабатывается');
+  lp.stop(); ok(sched.length === 0 && !lp.running, 'остановка снимает планировщик');
+  // адаптация частоты при медленном inference
+  let slowNow = 0; const v2 = { readyState: 4, videoWidth: 640, videoHeight: 480, currentTime: 0 }; let s2 = [];
+  const lp2 = new DetectionLoop({ video: v2, detect: () => { slowNow += 90; return { t: slowNow, lm: null }; }, onFrame: () => {}, budgetMs: 38 }, { now: () => slowNow, schedule: (v, cb) => { s2.push(cb); return () => {}; } });
+  lp2.start(); for (let i = 0; i < 30; i++) { v2.currentTime = i + 1; slowNow += 200; const c = s2; s2 = []; c.forEach(cb => cb(null)); }
+  ok(lp2.interval > 0 && lp2.degraded, 'при тяжёлом inference частота обработки снижается автоматически');
+}
+{
+  const spoken = []; let cancels = 0; let clk = 0;
+  const synth = { speak: (u) => { spoken.push(u.text); u._u = u; }, cancel: () => { cancels++; }, getVoices: () => [{ lang: 'ru-RU', localService: true }], addEventListener() {} };
+  const U = function (t) { this.text = t; }; const c = new Coach({ synth, Utterance: U, now: () => clk });
+  ok(numberWord(1) === 'один' && numberWord(23) === 'двадцать три' && numberWord(100) === 'сто', 'числа прописью');
+  ok(remainingPhrase(2) === 'Ещё два повторения до цели' && remainingPhrase(1) === 'Ещё одно повторение до цели' && remainingPhrase(5) === 'Ещё пять повторений до цели', 'фраза «ещё N» со склонением');
+  c.count(1); ok(spoken[0] === 'один', 'озвучивание счёта');
+  for (let i = 2; i < 12; i++) c.count(i); ok(spoken.length <= 12 && c.queue.length <= 2, 'очередь речи не растёт бесконечно при быстрых повторениях');
+  clk = 1000; const ok1 = c.say('Опустись ниже', { priority: 2 }); clk = 1500; const ok2 = c.say('Опустись ниже', { priority: 2 });
+  ok(ok1 && !ok2, 'подсказки не повторяются чаще cooldown');
+  c.setEnabled(false); ok(!c.say('Отлично', { priority: 4 }) && !c.count(5), 'звук выключен → ничего не говорит');
+  const mute = new Coach({ synth: null, Utterance: null }); ok(mute.supported === false && mute.say('x') === false, 'нет SpeechSynthesis → тихий fallback');
+}
+
+// ============== готовность, отрисовка, статистика, конфиг ==============
+{
+  ok(!checkReadiness(emptyFrame(0), 'pushups').person, 'готовность: нет человека');
+  ok(checkReadiness(pushupPose(170), 'pushups').ready, 'готовность: поза в кадре → «Камера готова»');
+  const noLegs = pushupPose(170); [LM.L_ANKLE, LM.R_ANKLE].forEach(i => { noLegs.lm[i].v = 0.1; });
+  const r1 = checkReadiness(noLegs, 'pushups'); ok(!r1.ready && /ноги/i.test(r1.message), 'готовность: «Покажите ноги полностью»');
+  const noArms = pushupPose(170); [LM.L_WRIST, LM.R_WRIST].forEach(i => { noArms.lm[i].v = 0.1; }); ok(/руки/i.test(checkReadiness(noArms, 'pushups').message), 'готовность: «Покажите руки полностью»');
+  const edge = pushupPose(170); edge.lm[LM.L_ANKLE].x = 0.005; edge.lm[LM.R_ANKLE].x = 0.005; ok(/дальше/i.test(checkReadiness(edge, 'pushups').message), 'готовность: «Встаньте дальше»');
+  ok(checkReadiness(squatPose(175), 'squats').ready && checkReadiness(absPose(5), 'abs').ready && checkReadiness(pullupPose(170), 'pullups').ready && checkReadiness(dipPose(170), 'dips').ready, 'готовность: по одному профилю на каждое упражнение');
+  const r = videoRect(1280, 720, 400, 800, 'cover'); ok(near(r.h, 800) && r.w > 400 && r.x < 0, 'videoRect cover: вертикальный экран обрезает по бокам');
+  const r2 = videoRect(1280, 720, 400, 800, 'contain'); ok(near(r2.w, 400) && r2.h < 800 && r2.y > 0, 'videoRect contain: поля сверху/снизу');
+  const p = project({ x: 0.25, y: 0.5 }, { x: 10, y: 20, w: 100, h: 200 }, false), pm = project({ x: 0.25, y: 0.5 }, { x: 10, y: 20, w: 100, h: 200 }, true);
+  ok(near(p.x, 35) && near(pm.x, 85) && near(p.y, 120) && near(pm.y, 120), 'project: зеркало фронтальной камеры отражает только x');
+  const now = Date.parse('2026-10-20T12:00:00Z'); const items = [
+    { exercise: 'pushups', reps: 20, duration_sec: 60, started_at: '2026-10-19T10:00:00Z' }, { exercise: 'pushups', reps: 30, duration_sec: 90, started_at: '2026-10-01T10:00:00Z' },
+    { exercise: 'squats', reps: 15, duration_sec: 50, started_at: '2026-08-01T10:00:00Z' }, { exercise: 'abs', variant: 'crunch', reps: 25, duration_sec: 70, created_at: '2026-10-20T08:00:00Z' }];
+  const st = computeStats(items, now);
+  ok(st.total.workouts === 4 && st.total.reps === 90 && st.byExercise.pushups.best === 30 && st.byExercise.pushups.workouts === 2, 'статистика: итоги и лучший результат');
+  ok(st.week.workouts === 2 && st.week.reps === 45 && st.month.workouts === 3 && st.month.reps === 75, 'статистика: 7 и 30 дней');
+  ok(st.last.exercise === 'abs' && st.perDay.length === 7, 'статистика: последняя тренировка и 7 дней');
+  ok(near(resolveConfig('pushups', 'strict').topElbow, 164) && resolveConfig('pushups', 'standard').topElbow === 158 && resolveConfig('abs', 'strict').situp.liftTop === 62 && resolveConfig('abs', 'strict').situp.hipFlexMax === 88, 'конфигурация: режимы переопределяют пороги');
+  ok(Object.keys(EXERCISES).length === 6 && EXERCISES.abs.variants.crunch && EXERCISES.abs.variants.situp && EXERCISES.plank.unit === 'sec', 'пять упражнений с повторениями + планка (секунды); у пресса два варианта');
+}
+
+// ============== планка (AI-счётчик нормативов): секунды удержания ==============
+{
+  const hold = (ms, fps, pose = (v) => pushupPose(170), t0 = 0, an = mk('plank')) => { const n = Math.round(ms * fps / 1000); let last, t = t0; for (let i = 0; i < n; i++) { const f = pose(); f.t = t; t += 1000 / fps; last = an.update(f); } return { an, last, t }; };
+  const r10 = hold(11000, 30); ok(r10.last.reps >= 9 && r10.last.reps <= 10 && r10.last.phase === 'HOLDING', 'планка: 11 с ровного удержания → 9–10 секунд (минус время фиксации старта)');
+  const r15 = hold(11000, 15); ok(Math.abs(r15.last.reps - r10.last.reps) <= 1, 'планка: секунды считаются по меткам времени, а не по числу кадров (15 и 30 кадр/с)');
+  const msgs = []; const an = mk('plank'); let t = 0; for (let i = 0; i < 150; i++) { const f = pushupPose(170); f.t = t; t += 33; an.update(f); }
+  const before = an.reps; for (let i = 0; i < 70; i++) { const f = pushupPose(170, { sag: 0.14 }); f.t = t; t += 33; const rr = an.update(f); msgs.push(...rr.feedback.map(x => x.text)); }
+  ok(an.phase === 'BROKEN' && an.attempts === 1 && an.reps >= before, 'планка: провисание дольше допуска завершает попытку');
+  ok(msgs.some(m => /таз/.test(m)) && msgs.some(m => /Планка завершена/.test(m)), '   подсказка про таз и итог попытки');
+  const frozen = an.reps; for (let i = 0; i < 120; i++) { const f = pushupPose(170); f.t = t; t += 33; an.update(f); }
+  ok(an.reps === frozen && an.phase === 'BROKEN', '   после завершения счёт заморожен, пока не нажат «Сбросить»'); an.reset(); ok(an.reps === 0 && an.phase === 'SEARCHING' && !an.broken, '   сброс начинает новую попытку');
+  const ok2 = mk('plank'); let tt = 0; for (let i = 0; i < 150; i++) { const f = pushupPose(170); f.t = tt; tt += 33; ok2.update(f); }
+  for (let i = 0; i < 12; i++) { const f = pushupPose(170, { sag: 0.14 }); f.t = tt; tt += 33; ok2.update(f); }
+  for (let i = 0; i < 90; i++) { const f = pushupPose(170); f.t = tt; tt += 33; ok2.update(f); }
+  ok(ok2.phase === 'HOLDING' && !ok2.broken, 'планка: короткая помарка (0.4 с) допускается');
+  const stand = hold(6000, 30, () => squatPose(175)); ok(stand.last.reps === 0 && stand.last.phase === 'SEARCHING', 'планка: человек просто стоит → 0');
+  const pz = mk('plank'); let tp = 0; for (let i = 0; i < 90; i++) { const f = pushupPose(170); f.t = tp; tp += 33; pz.update(f); }
+  pz.pause(); const atPause = pz.reps; for (let i = 0; i < 150; i++) { const f = pushupPose(170); f.t = tp; tp += 33; pz.update(f); } ok(pz.reps === atPause, 'планка: пауза не копит время');
+  const lost = mk('plank'); let tl = 0; for (let i = 0; i < 120; i++) { const f = pushupPose(170); f.t = tl; tl += 33; lost.update(f); }
+  const r0 = lost.reps; for (let i = 0; i < 90; i++) { lost.update(emptyFrame(tl)); tl += 33; } ok(lost.reps === r0 && lost.status !== 'active', 'планка: потеря человека замораживает счёт');
+  const std = hold(8000, 30, () => pushupPose(170, { sag: 0.05 })).last, str = hold(8000, 30, () => pushupPose(170, { sag: 0.05 }), 0, mk('plank', { mode: 'strict' })).last;
+  ok(std.reps >= 6 && str.reps < std.reps, 'планка: STRICT требует более ровного корпуса, чем STANDARD');
+  ok(checkReadiness(pushupPose(170), 'plank').ready, 'готовность: планка');
+  const s2 = computeStats([{ exercise: 'plank', reps: 60, duration_sec: 61, started_at: '2026-10-19T10:00:00Z' }, { exercise: 'pushups', reps: 10, duration_sec: 30, started_at: '2026-10-19T11:00:00Z' }], Date.parse('2026-10-20T12:00:00Z'));
+  ok(s2.total.reps === 10 && s2.byExercise.plank.best === 60 && s2.week.reps === 10, 'статистика: секунды планки не смешиваются с повторениями');
+}
+
+// ============== калибровка ==============
+{
+  const an = mk('pushups'); play(an, cycleValues(170, 85).slice(0, 5), pushupPose); an.startCalibration();
+  play(an, cycleValues(168, 90, { pre: 300, post: 300 }), pushupPose); const r = an.finishCalibration();
+  ok(r.applied && an.cfg.bottomElbow >= 80 && an.cfg.bottomElbow <= 115 && an.reps === 0, 'калибровка: пробное движение подстраивает пороги и не попадает в счётчик');
+  const an2 = mk('squats'); an2.startCalibration(); play(an2, cycleValues(175, 170, { pre: 200, post: 200 }), squatPose);
+  const r2 = an2.finishCalibration(); ok(!r2.applied && an2.cfg.bottomKnee === 108, 'калибровка: слишком малая амплитуда → пороги не меняются');
+  const an3 = mk('abs', { variant: 'crunch' }); an3.startCalibration(); play(an3, cycleValues(4, 34, { pre: 400, post: 400 }), absPose); const r3 = an3.finishCalibration();
+  ok(r3.applied && an3.cfg.crunch.liftTop >= 14 && an3.cfg.crunch.liftTop <= 32, 'калибровка пресса: диапазон ограничен допустимыми пределами');
+}
+
+// ============== контроллер: ресурсы (16, 20) ==============
+{
+  const trackStops = []; const mkTrack = (i) => ({ readyState: 'live', stop() { trackStops.push(i); this.readyState = 'ended'; }, addEventListener() {}, getSettings: () => ({}) });
+  const tracks = [mkTrack(1), mkTrack(2)]; const stream = { getTracks: () => tracks, getVideoTracks: () => tracks };
+  const video = { srcObject: null, videoWidth: 640, videoHeight: 480, readyState: 4, currentTime: 0, play: async () => {}, pause() {}, setAttribute() {} };
+  let detDisposed = 0, inits = 0; const detector = { init: async () => { inits++; }, detect: () => ({ t: 0, lm: null }), dispose: () => { detDisposed++; } };
+  let loopStops = 0; const states = []; let speechCancel = 0;
+  const coach = new Coach({ synth: { cancel: () => { speechCancel++; }, speak() {}, getVoices: () => [] }, Utterance: function (t) { this.text = t; } });
+  const camera = new CameraManager({ mediaDevices: { getUserMedia: async () => stream }, isSecureContext: true });
+  const ctl = new TrainerController({ video, camera, detectorFactory: () => detector, coach, onState: (s) => states.push(s), loopDeps: { now: () => 0, schedule: () => { return () => { loopStops++; }; } } });
+  ctl.selectExercise('pushups'); const first = ctl.analyzer; ctl.selectExercise('squats'); ok(ctl.analyzer !== first && ctl.analyzer.exerciseId === 'squats' && ctl.session.exercise === 'squats', '16. Контроллер: смена упражнения создаёт новый анализатор и сессию');
+  ok(await ctl.enableCamera() && ctl.stage === 'preview' && camera.active && inits === 1, 'камера включается по действию пользователя, модель загружается');
+  ok(!(await ctl.startWorkout()) === false && ctl.stage === 'running', 'тренировка стартует только после явной команды'); ctl.pause(); ok(ctl.stage === 'paused', 'пауза в контроллере'); ctl.resume(); ctl.reset(); ok(ctl.session.reps === 0 && ctl.stage === 'running', 'сброс в контроллере: счёт с нуля, тренировка идёт');
+  ctl.dispose();
+  ok(trackStops.length === 2 && !camera.active && video.srcObject === null, '20. Выход со страницы: все треки камеры остановлены, srcObject очищен');
+  ok(loopStops >= 1 && !ctl.loop?.running, '    цикл детекции остановлен');
+  ok(detDisposed === 1 && ctl.detector === null, '    модель MediaPipe освобождена (close)');
+  ok(speechCancel >= 1, '    речь остановлена');
+  const before = states.length; ctl.emit(); ctl.onFrame({ t: 1, lm: null }); ok(states.length === before, '    после dispose события в интерфейс не отправляются');
+  let threw = false; try { ctl.dispose(); } catch { threw = true; } ok(!threw, '    повторный dispose безопасен');
+  // автостарт: тренировка начинается сама, когда тело найдено и нужные суставы видны
+  {
+    const mkTracks = () => { const tr = [{ readyState: 'live', stop() { this.readyState = 'ended'; }, addEventListener() {}, getSettings: () => ({}) }]; return { getTracks: () => tr, getVideoTracks: () => tr }; };
+    const v2 = { srcObject: null, videoWidth: 640, videoHeight: 480, readyState: 4, currentTime: 0, play: async () => {}, pause() {}, setAttribute() {} };
+    const auto = new TrainerController({ video: v2, camera: new CameraManager({ mediaDevices: { getUserMedia: async () => mkTracks() }, isSecureContext: true }), detectorFactory: () => ({ init: async () => {}, detect: () => ({ t: 0, lm: null }), dispose() {} }), onState: () => {}, loopDeps: { now: () => 0, schedule: () => () => {} } });
+    auto.selectExercise('pushups'); await auto.enableCamera();
+    let t = 0; for (let i = 0; i < 20; i++) { auto.onFrame({ ...squatPose(175), lm: null, t }); t += 100; }
+    ok(auto.stage === 'preview', 'автостарт: человека нет в кадре → тренировка не начинается');
+    for (let i = 0; i < 10; i++) { const f = pushupPose(170); f.t = t; t += 100; auto.onFrame(f); }
+    ok(auto.stage === 'preview' && auto.autoProgress > 0 && auto.autoProgress < 1, 'автостарт: тело найдено — идёт удержание позиции (прогресс)');
+    for (let i = 0; i < 10; i++) { const f = pushupPose(170); f.t = t; t += 100; auto.onFrame(f); }
+    ok(auto.stage === 'running' && auto.session.state === 'running', 'автостарт: после ~1.5 с в правильной позиции тренировка начинается сама');
+    const part = pushupPose(170); [LM.L_ANKLE, LM.R_ANKLE].forEach(i => { part.lm[i].v = 0.1; });
+    const auto2 = new TrainerController({ video: v2, camera: new CameraManager({ mediaDevices: { getUserMedia: async () => mkTracks() }, isSecureContext: true }), detectorFactory: () => ({ init: async () => {}, detect: () => ({ t: 0, lm: null }), dispose() {} }), onState: () => {}, loopDeps: { now: () => 0, schedule: () => () => {} } });
+    auto2.selectExercise('pushups'); await auto2.enableCamera(); let t2 = 0; for (let i = 0; i < 40; i++) { const f = JSON.parse(JSON.stringify(part)); f.t = t2; t2 += 100; auto2.onFrame(f); }
+    ok(auto2.stage === 'preview', 'автостарт: ноги не видны → не стартует, пока не покажете всё тело');
+    auto.reset(); ok(auto.stage === 'running' && auto.session.reps === 0, 'сброс во время тренировки: счёт с нуля, тренировка продолжается');
+    auto.dispose(); auto2.dispose();
+  }
+  // отказ камеры: интерфейс не ломается
+  const denied = new TrainerController({ video, camera: new CameraManager({ mediaDevices: { getUserMedia: async () => { throw Object.assign(new Error('x'), { name: 'NotAllowedError' }); } }, isSecureContext: true }), detectorFactory: () => detector, onState: (s) => { denied.last = s; } });
+  denied.selectExercise('pullups'); const res = await denied.enableCamera();
+  ok(res === false && denied.last.error?.code === 'denied' && denied.last.stage === 'idle' && /запрещён/.test(denied.last.error.message), '19. Контроллер: отказ в камере → понятное сообщение, состояние idle, без исключений');
+}
+
+{
+  let resolveStream;
+  const track = { readyState: 'live', stop() { this.readyState = 'ended'; }, addEventListener() {} };
+  const manager = new CameraManager({ mediaDevices: {
+    getUserMedia: () => new Promise(resolve => { resolveStream = resolve; }),
+  }, isSecureContext: true });
+  const pending = manager.start(null).catch(error => error);
+  manager.stop();
+  resolveStream({ getTracks: () => [track] });
+  const result = await pending;
+  ok(result.code === 'cancelled' && track.readyState === 'ended' && !manager.active,
+    'отмена до разрешения камеры освобождает поздний поток');
+}
+{
+  const modelPose = x => Array.from({ length: 33 }, () => ({ x, y: .5, visibility: .9, presence: .9 }));
+  const points = { landmarks: [modelPose(.25), modelPose(.75)] };
+  const ambiguous = toFrame(points, 400);
+  const selected = toFrame(points, 400, 1, [0, 0, .5, 1]);
+  ok(ambiguous.candidates === 2 && !ambiguous.lm && selected.candidates === 1 && selected.lm[0].x === .25,
+    'выбор позы: неоднозначность и границы зоны');
+  let clock = 1000;
+  const trainer = new TrainerController({ video: {}, camera: { active: true }, now: () => clock });
+  trainer.selectExercise('plank');
+  await trainer.startWorkout();
+  trainer.session.reps = 3;
+  clock = 4000;
+  trainer.onFrame({ ...ambiguous, t: clock });
+  clock = 6000;
+  ok(trainer.session.reps === 3 && trainer.session.elapsedMs === 0 && !!trainer.suspension,
+    'неоднозначность замораживает итог и таймер тренировки');
+}
+{
+  const one = Array.from({ length: 128 }, (_, i) => i === 0 ? 1 : 0);
+  const two = Array.from({ length: 128 }, (_, i) => i === 1 ? 1 : 0);
+  const saved = { version: 'sface-int8-v1', samples: [one, one, one] };
+  ok(localFace.templateStatus?.(saved) === 'available'
+    && localFace.templateStatus?.({ ...saved, version: 'unknown' }) === 'incompatible'
+    && localFace.templateStatus?.({ ...saved, samples: [one] }) === 'invalid',
+    'локальный шаблон: старый валидный, повреждённый и несовместимый различаются');
+  ok(localFace.compareFaceSamples?.(saved, null, one) === 'retry'
+    && localFace.compareFaceSamples?.(saved, one, one) === 'match'
+    && localFace.compareFaceSamples?.(saved, one, two) === 'no_match',
+    'локальный шаблон: сравнение требует второй кадр и отличает несовпадение');
+  ok(localFace.faceKey({ id: 1, created_at: 'old' }) !== localFace.faceKey({ id: 1, created_at: 'new' }),
+    'локальный шаблон привязан к аккаунту и дате создания');
+}
+{
+  let clock = 1000, expire;
+  const video = { readyState: 4, videoWidth: 640, currentTime: 1 };
+  const ctl = new TrainerController({
+    video, camera: { active: true }, now: () => clock,
+    loopDeps: { now: () => clock, schedule: () => () => {}, watch: callback => { expire = callback; return () => {}; } },
+  });
+  ctl.detector = { model: 'lite', detect: (_, t) => ({
+    t, candidates: 1, aspect: 1, lm: Array.from({ length: 33 }, () => ({ x: .5, y: .5, z: 0, v: .99 })),
+  }) };
+  ctl.selectExercise('plank');
+  await ctl.startWorkout();
+  ctl.startLoop();
+  ctl.loop.run();
+  ctl.session.reps = 3;
+  clock = 6000;
+  expire?.();
+  ok(Boolean(ctl.suspension) && ctl.finish().duration_sec === 0 && ctl.session.reps === 3,
+    'зависший кадр останавливает измерение до завершения тренировки');
+  ctl.stopLoop();
+}
+{
+  const previous = globalThis.indexedDB;
+  const userKey = 'fixture:owner';
+  const vectors = Array.from({ length: 3 }, () => Array.from({ length: 128 }, (_, i) => Number(i === 0)));
+  let stored, failWrite = false, onPut;
+  globalThis.indexedDB = { open() {
+    const request = { result: {
+      close() {},
+      transaction() {
+        let pending, aborted = false;
+        const tx = {
+          abort() { aborted = true; queueMicrotask(() => tx.onabort()); },
+          objectStore: () => ({
+            get: () => ({ result: stored }),
+            put: value => {
+              pending = value;
+              if (onPut) queueMicrotask(onPut);
+              return {};
+            },
+          }),
+        };
+        queueMicrotask(() => queueMicrotask(() => {
+          if (aborted) return;
+          if (pending && failWrite) { tx.abort(); return; }
+          if (pending) stored = pending;
+          tx.oncomplete();
+        }));
+        return tx;
+      },
+    } };
+    queueMicrotask(() => request.onsuccess());
+    return request;
+  } };
+  try {
+    await localFace.saveFace(userKey, vectors, 'sface-int8-v1');
+    const cancel = new AbortController();
+    onPut = () => cancel.abort();
+    const cancelled = await localFace.saveFace(userKey, vectors, 'sface-fp32-v2', cancel.signal).catch(error => error.name);
+    onPut = undefined;
+    failWrite = true;
+    const failed = await localFace.saveFace(userKey, vectors, 'sface-fp32-v2').then(() => false, () => true);
+    ok(cancelled === 'AbortError' && failed && (await localFace.storedFace(userKey)).version === 'sface-int8-v1',
+      'отмена и ошибка транзакции сохраняют предыдущую версию шаблона');
+    globalThis.indexedDB = { open() { throw new DOMException('Недоступно', 'SecurityError'); } };
+    ok(await localFace.storedFace(userKey).then(() => false, error => error.name === 'SecurityError'),
+      'запрет IndexedDB обнаруживается при чтении локального шаблона');
+  } finally { globalThis.indexedDB = previous; }
+}
+console.log(fails ? `\n${fails} FAILED из ${n}` : `\nALL PASSED (${n})`);
+process.exit(fails ? 1 : 0);

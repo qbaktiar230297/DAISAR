@@ -1,0 +1,22 @@
+// Подсчёт очков по мишени: геометрия колец, калибр, валидация.
+import { scoreShot, scoreSession, SHOTS } from '../public/js/shoot/score.js';
+let fails = 0;
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) { fails++; process.exitCode = 1; } };
+const C = { x: 0.5, y: 0.5 }, R = 0.4;
+const at = (frac) => ({ x: 0.5 + R * frac, y: 0.5 });
+ok(scoreShot(at(0), C, R, 0).score === 10, 'центр = 10');
+ok(scoreShot(at(0.099), C, R, 0).score === 10 && scoreShot(at(0.101), C, R, 0).score === 9, 'граница 10/9 на 0.1 радиуса');
+ok(scoreShot(at(0.35), C, R, 0).score === 7 && scoreShot(at(0.55), C, R, 0).score === 5 && scoreShot(at(0.95), C, R, 0).score === 1, 'кольца 7, 5, 1');
+ok(scoreShot(at(1.2), C, R, 0).score === 0, 'за пределами мишени = 0');
+ok(scoreShot(at(0.105), C, R, 0.01).score === 10 && scoreShot(at(0.105), C, R, 0).score === 9, 'край пробоины касается кольца → очко выше (учёт калибра)');
+ok(scoreShot({ x: 0.5, y: 0.5 + R * 0.25 }, C, R, 0).score === 8, 'направление не важно (по y)');
+let r = scoreSession({ center: C, radius: R, shots: [at(0.05), at(0.25), at(0.5)] });
+ok(r.ok && r.total === 24 && r.max === 30 && r.shots.length === SHOTS && r.shots[0].score === 10, 'сумма трёх выстрелов: 10 + 8 + 6 = 24 (калибр 9 мм учтён)');
+r = scoreSession({ center: C, radius: R, shots: [at(0.0), at(0.0), at(0.0)] }); ok(r.ok && r.total === 30, 'три «десятки» = 30');
+r = scoreSession({ center: C, radius: R, shots: [at(1.5), at(1.5), at(1.5)] }); ok(r.ok && r.total === 0, 'три промаха = 0');
+ok(!scoreSession({ center: C, radius: R, shots: [at(0)] }).ok, 'нужно ровно 3 пробоины');
+ok(!scoreSession({ radius: R, shots: [at(0), at(0), at(0)] }).ok && !scoreSession({ center: C, radius: 0.001, shots: [at(0), at(0), at(0)] }).ok, 'без центра или края — отказ');
+ok(!scoreSession({ center: C, radius: R, shots: [at(0), at(0), { x: NaN, y: 0 }] }).ok && !scoreSession({ center: C, radius: R, shots: [at(0), at(0), at(0)], caliberMm: 99 }).ok, 'NaN и неверный калибр отклоняются');
+const big = scoreSession({ center: C, radius: R, shots: [at(0.1), at(0.1), at(0.1)], caliberMm: 20 }), small = scoreSession({ center: C, radius: R, shots: [at(0.1), at(0.1), at(0.1)], caliberMm: 4 });
+ok(big.total >= small.total, 'больший калибр не снижает очки');
+console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED'); process.exit(fails ? 1 : 0);

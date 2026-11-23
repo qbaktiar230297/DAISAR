@@ -1,0 +1,131 @@
+import { get, post, patch } from '../api.js';
+import { state, go, refreshCounters } from '../state.js';
+import {
+  icon, esc, pageHeader, empty, actions, modal, field, readForm, clearErrors, showFieldError, bindClearOnInput, toast, confirmDialog, toggleRow, timeAgo, ROLE_RU, avatar, withLoading,
+} from '../ui.js';
+import { logout } from '../app.js';
+import { openEmailVerify, openPrivacy } from '../components.js';
+
+// ---------------------------------------------------------------------------------------------
+export async function notifications({ root, alive }) {
+  const { items } = await get('/api/notifications');
+  if (!alive()) return;
+  root.innerHTML = `<div class="page">${pageHeader({ title: 'Уведомления', right: items.length ? `<button class="btn sm" data-act="all">${icon('check-check', 16)} Прочитать все</button><button class="btn sm icon ghost" data-act="clear" aria-label="Очистить">${icon('trash-2', 16)}</button>` : '' })}
+    <div class="card tight">${items.length ? items.map(n => `<a class="li" href="${esc(n.link || '#/notifications')}" data-act="read" data-id="${n.id}" style="color:inherit"><span style="width:10px;height:10px;border-radius:50%;flex:none;background:${n.read ? 'transparent' : 'var(--blue)'};box-shadow:${n.read ? 'none' : '0 0 10px var(--blue)'}"></span>
+      <span class="grow"><span style="display:block;${n.read ? 'color:var(--muted)' : 'font-weight:500'}">${esc(n.text)}</span><span class="tiny dim">${timeAgo(n.created_at)}</span></span>${n.link ? icon('chevron-right', 18) : ''}</a>`).join('') : empty('bell', 'Новых уведомлений нет')}</div></div>`;
+  actions(root, {
+    all: async () => { await post('/api/notifications/read'); refreshCounters(); notifications({ root, alive }); },
+    clear: async () => { if (await confirmDialog('Удалить все уведомления?', { okLabel: 'Удалить', danger: true })) { await post('/api/notifications/clear'); refreshCounters(); notifications({ root, alive }); } },
+    read: async (a) => { post('/api/notifications/read', { id: Number(a.dataset.id) }).then(refreshCounters).catch(() => {}); },
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+const PRIV = [
+  ['awards', 'Награды и достижения', 'Карточки медалей, знаков отличия и других наград с фото'],
+  ['award_scans', 'Сканы к наградам', 'Доступны другим пользователям, когда открыты награды'],
+  ['education', 'Образование и карьера', 'Специальность, квалификация, опыт работы'],
+  ['skills', 'Профессиональные показатели', 'Спорт, тесты, стрельба, собеседование'],
+  ['service', 'Данные о службе', 'Звание, должность, подразделение, история службы'],
+  ['contacts', 'Контакты', 'Телефон и e-mail'],
+  ['biometrics', 'Биометрия', 'Рост, вес, группа крови, разряд'],
+  ['medical', 'Медицина', 'Заключение ВВК и здоровье'],
+];
+
+export async function settings({ root, query }) {
+  const me = state.me;
+  const vis = me.visibility;
+  root.innerHTML = `<div class="page">${pageHeader({ title: 'Настройки', back: '#/profile' })}
+    <div class="desk-2"><div class="col">
+      <section class="card"><div class="row">${avatar(me, 'lg')}<div class="grow"><b>${esc(me.full_name)}</b><div class="small muted">${ROLE_RU[me.role]} · @${esc(me.login)}</div></div></div>
+        <div class="row mt12"><a class="btn sm grow" href="#/profile/edit">${icon('pencil', 15)} Редактировать профиль</a><a class="btn sm grow" href="#/u/${me.id}?preview=1">${icon('eye', 15)} Как видят другие</a></div></section>
+      ${me.is_admin ? `<a class="card link row" href="#/admin">${icon('user-check', 24)}<div class="grow"><b>Кадровая служба</b><div class="small muted">Подтверждение статусов и пользователи</div></div>${icon('chevron-right', 18)}</a>` : ''}
+      <section class="card"><h3>Статус аккаунта</h3><div class="row mt8 wrap"><span class="chip ${me.role === 'leader' ? 'gold' : me.role === 'veteran' ? 'green' : 'blue'}">${ROLE_RU[me.role]}</span>${['employee', 'leader'].includes(me.role) ? (me.verified ? `<span class="chip green">${icon('badge-check', 13)} Подтверждён</span>` : '<span class="chip red">Ожидает подтверждения</span>') : ''}</div>
+        ${me.pending_role ? `<div class="alert info mt12">${icon('clock', 18)}<span class="grow">Запрос на статус «${ROLE_RU[me.pending_role]}» ожидает подтверждения кадровой службой.</span></div><button class="btn sm mt12" data-act="cancel-role">Отозвать запрос</button>` : `<button class="btn sm mt12" data-act="role">${icon('user-cog', 16)} Изменить статус</button>`}
+        <p class="muted tiny mt8">Статусы «Сотрудник» и «Руководитель» подтверждает кадровая служба. «Кандидат» и «Пенсионер» устанавливаются сразу.</p></section>
+      <section class="card"><h3>Приватность</h3><p class="muted small mt8">Выберите, что видят другие пользователи на вашей странице. Изменения сохраняются сразу.</p>
+        <form id="pv" class="mt8">${PRIV.map(([k, t, d]) => toggleRow(k, t, d, vis[k])).join('')}</form>
+        <p class="tiny muted mt8">Подтверждённые руководители видят служебные показатели своих подчинённых в разделе «Подразделение». Передать отдельный файл кадровой службе можно в <a href="#/profile/docs">«Документах»</a> во время проверки статуса.</p></section>
+    </div><div class="col">
+      <section class="card"><h3>Безопасность</h3><div class="list mt8"><button class="li" data-act="pwd" style="background:none;border:0;border-bottom:1px solid var(--line);color:inherit;text-align:left;width:100%">${icon('key-round', 22)}<span class="grow">Сменить пароль</span>${icon('chevron-right', 18)}</button>
+        <button class="li" data-act="logout" style="background:none;border:0;color:inherit;text-align:left;width:100%">${icon('log-out', 22)}<span class="grow">Выйти из аккаунта</span>${icon('chevron-right', 18)}</button></div></section>
+      <section class="card" id="session-settings" tabindex="-1" aria-labelledby="sessions-title"><div class="row between wrap"><h3 id="sessions-title">Устройства и сеансы</h3><button class="btn sm" data-act="logout-others">${icon('log-out', 14)} Завершить другие сеансы</button></div><div id="sess" class="mt8"><div class="skel" style="height:56px"></div></div></section>
+      <section class="card"><h3>Мои данные</h3><p class="muted small mt8">Скачайте копию всех своих данных в формате JSON: профиль, награды, результаты, задачи, сообщения.</p><a class="btn sm mt12" href="/api/me/export" download>${icon('download', 16)} Скачать мои данные</a></section>
+      <section class="card"><h3>Аккаунт</h3><div class="info-grid mt8"><div><div class="k">Логин</div><div class="v">${esc(me.login)}</div></div><div><div class="k">Статус</div><div class="v">${ROLE_RU[me.role]}</div></div><div><div class="k">E-mail</div><div class="v">${esc(me.email || '—')} ${me.email_verified ? `<span class="chip green" style="padding:1px 7px">${icon('check', 11)}</span>` : (state.config.mail ? '<button class="linkbtn tiny" data-act="verify-email">подтвердить</button>' : '')}</div></div><div><div class="k">Телефон</div><div class="v">${esc(me.phone || '—')}</div></div></div></section>
+      <section class="card"><h3>Опасная зона</h3><p class="muted small mt8">Удаление аккаунта безвозвратно удалит профиль, награды, документы и загруженные файлы.</p>
+        <button class="btn danger sm mt12" data-act="delete" ${me.is_demo ? 'disabled' : ''}>${icon('trash-2', 15)} Удалить аккаунт</button>${me.is_demo ? '<div class="tiny dim mt8">Демо-аккаунты удалить нельзя</div>' : ''}</section>
+      <p class="center tiny dim"><a href="#" data-act="privacy">Политика конфиденциальности</a> · ARLAN</p></div></div></div>`;
+  const loadSessions = async () => {
+    const box = root.querySelector('#sess'); if (!box) return;
+    try {
+      const { items } = await get('/api/me/sessions');
+      const format = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
+      box.innerHTML = items.map(s => `<div class="li"><span class="sr-ic">${icon(s.device.mobile ? 'smartphone' : 'monitor', 18)}</span><div class="grow" style="min-width:0"><b class="small">${esc(s.device.label)}</b>${s.current ? ' <span class="chip green" style="padding:1px 8px">текущий сеанс</span>' : ''}
+        <div class="tiny muted">Вход ${esc(format.format(new Date(s.created_at)))}${s.ip ? ' · ' + esc(s.ip) : ''}</div>
+        <div class="tiny muted">Активность ${timeAgo(s.last_seen)}</div></div>${s.current ? '' : `<button class="btn sm icon ghost" data-act="revoke" data-id="${s.id}" aria-label="Завершить сеанс">${icon('x', 15)}</button>`}</div>`).join('');
+    } catch (e) { box.innerHTML = `<div class="small grade-bad">${esc(e.message)}</div>`; }
+  };
+  loadSessions();
+  if (query?.section === 'sessions') {
+    const section = root.querySelector('#session-settings');
+    requestAnimationFrame(() => {
+      if (!section.isConnected) return;
+      section.focus({ preventScroll: true });
+      section.scrollIntoView({ block: 'center' });
+    });
+  }
+  const pv = root.querySelector('#pv');
+  pv.addEventListener('change', async (e) => {
+    const input = e.target;
+    try { const r = await patch('/api/me/visibility', { [input.name]: input.checked }); state.me.visibility = r.visibility; toast(input.checked ? 'Раздел теперь виден другим' : 'Раздел скрыт от других', 'ok'); }
+    catch (err) { input.checked = !input.checked; toast(err.message, 'err'); }
+  });
+  actions(root, {
+    logout: () => logout(),
+    'logout-others': async () => { if (!(await confirmDialog('Завершить сеансы на всех других устройствах?', { okLabel: 'Завершить' }))) return; const r = await post('/api/me/sessions/revoke-others'); toast(`Завершено сеансов: ${r.closed}`, 'ok'); loadSessions(); },
+    'revoke': async (b) => { const r = await post('/api/me/sessions/revoke', { id: b.dataset.id }); toast(r.ok ? 'Сеанс завершён' : 'Сеанс уже завершён', r.ok ? 'ok' : 'info'); loadSessions(); },
+    'verify-email': () => openEmailVerify(() => settings({ root })),
+    privacy: (el, e) => { e.preventDefault(); openPrivacy(); },
+    'cancel-role': async () => { const r = await post('/api/me/role', { cancel: true }); state.me = { ...state.me, ...r.user }; toast('Запрос отозван', 'ok'); settings({ root }); },
+    role: () => modal({
+      title: 'Изменить статус',
+      html: `<form class="form" novalidate>${field({ name: 'role', label: 'Новый статус', options: Object.entries(ROLE_RU).filter(([k]) => k !== me.role).map(([value, label]) => ({ value, label })) })}
+        ${field({ name: 'comment', label: 'Комментарий для кадровой службы', area: true, rows: 3, maxlength: 300, hint: 'Для статусов «Сотрудник» и «Руководитель»: должность, подразделение, номер удостоверения' })}</form>`,
+      buttons: [{ label: 'Отмена', cls: 'ghost' }, { label: 'Отправить', cls: 'primary', onClick: async ({ body }) => {
+        clearErrors(body); const v = readForm(body);
+        if (!v.role) { showFieldError(body, 'role', 'Выберите статус'); return false; }
+        const staff = ['employee', 'leader'].includes(v.role);
+        if (!(await confirmDialog(staff ? `Отправить запрос на статус «${ROLE_RU[v.role]}» кадровой службе?` : `Сменить статус на «${ROLE_RU[v.role]}»? Служебные функции текущего статуса станут недоступны.`, { okLabel: staff ? 'Отправить' : 'Сменить' }))) return false;
+        const r = await post('/api/me/role', { role: v.role, comment: v.comment });
+        state.me = { ...state.me, ...r.user };
+        toast(staff ? 'Запрос отправлен кадровой службе' : 'Статус изменён', 'ok'); go('#/'); location.reload();
+      } }],
+      onMount: ({ body }) => bindClearOnInput(body),
+    }),
+    pwd: () => modal({
+      title: 'Смена пароля',
+      html: `<form class="form" novalidate>${field({ name: 'current', label: 'Текущий пароль', type: 'password', icon: 'lock', autocomplete: 'current-password' })}${field({ name: 'next', label: 'Новый пароль', type: 'password', icon: 'lock', autocomplete: 'new-password', hint: 'Не менее 8 символов, заглавная и строчная буквы, цифра' })}${field({ name: 'again', label: 'Повторите новый пароль', type: 'password', icon: 'lock', autocomplete: 'new-password' })}</form>`,
+      buttons: [{ label: 'Отмена', cls: 'ghost' }, { label: 'Сменить', cls: 'primary', onClick: async ({ body }) => {
+        clearErrors(body); const v = readForm(body);
+        if (!v.current) { showFieldError(body, 'current', 'Введите текущий пароль'); return false; }
+        if (v.next !== v.again) { showFieldError(body, 'again', 'Пароли не совпадают'); return false; }
+        try { await post('/api/auth/password', { current: v.current, next: v.next }); } catch (e) { if (e.field && showFieldError(body, e.field, e.message)) return false; throw e; }
+        toast('Пароль изменён', 'ok');
+      } }],
+      onMount: ({ body }) => bindClearOnInput(body),
+    }),
+    delete: () => modal({
+      title: 'Удаление аккаунта',
+      html: `<div class="alert err">${icon('triangle-alert', 18)}<span>Это действие необратимо. Введите пароль для подтверждения.</span></div><form class="form mt12" novalidate>${field({ name: 'password', label: 'Пароль', type: 'password', icon: 'lock', autocomplete: 'current-password' })}</form>`,
+      buttons: [{ label: 'Отмена', cls: 'ghost' }, { label: 'Удалить навсегда', cls: 'danger', onClick: async ({ body }) => {
+        clearErrors(body); const v = readForm(body);
+        try { await post('/api/auth/delete', { password: v.password }); } catch (e) { if (e.field && showFieldError(body, e.field, e.message)) return false; throw e; }
+        if (globalThis.indexedDB) {
+          const { faceKey, deleteFace } = await import('../fitness/face.js');
+          await deleteFace(faceKey(me)).catch(() => {});
+        }
+        state.me = null; document.getElementById('app').innerHTML = ''; toast('Аккаунт удалён', 'ok'); go('#/start');
+      } }],
+    }),
+  });
+}
