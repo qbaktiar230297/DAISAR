@@ -78,10 +78,10 @@
 .fit-wrap { min-width: 0; }
 .fit-stage { position: relative; width: min(100%, calc(76dvh * var(--ar, 1.5))); aspect-ratio: var(--ar, 1.5); margin: 0 auto; background: #04101f; border-radius: 20px; overflow: hidden; border: 1px solid var(--line2); box-shadow: 0 24px 50px -28px rgba(0, 10, 40, .9); }
 .fit-stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
-.fit-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.fit-skeleton { position: absolute; inset: 0; width: 100%; height: 100%; background: transparent; pointer-events: none; }
 .fit-stage:not(.on) video { visibility: hidden; }
 .fit-stage.picking { cursor: crosshair; outline: 2px dashed #f6c765; outline-offset: -4px; }
-.fit-barline { position: absolute; left: 0; right: 0; height: 0; border-top: 3px dashed #f6c765; pointer-events: none; z-index: 2; }
+.fit-barline { position: absolute; height: 0; border-top: 3px dashed #f6c765; pointer-events: none; z-index: 2; }
 .fit-barline[hidden] { display: none; }
 .fit-barline span { position: absolute; right: 8px; top: 4px; font-size: 11px; font-weight: 700; color: #f6c765; background: rgba(5, 12, 26, .75); padding: 2px 8px; border-radius: 8px; }
 .fit-idle { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; text-align: center; color: var(--muted); background: radial-gradient(500px 280px at 50% 30%, rgba(47, 123, 255, .22), transparent 70%); z-index: 3; }
@@ -162,5 +162,5 @@ body.fit-fs { overflow: hidden; }
 .sc-wrap { position: relative; margin-top: 4px; }
 .sc-hint { padding: 8px 12px; border-radius: 12px; background: rgba(58, 123, 255, .14); border: 1px solid rgba(90, 150, 255, .35); margin-bottom: 8px; font-weight: 600; }
 .sc-hint b { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--blue); color: #fff; margin-right: 8px; font-size: 13px; }
-#cv { display: block; max-width: 100%; border-radius: 12px; touch-action: manipulation; cursor: crosshair; background: #000; }
+.sc-wrap > canvas { display: block; max-width: 100%; border-radius: 12px; touch-action: manipulation; cursor: crosshair; background: #000; }
 .sc-proof canvas { max-width: 100%; border-radius: 12px; background: #000; }

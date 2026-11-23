@@ -9,14 +9,14 @@ import { checkReadiness } from './readiness.js';
 import { Coach, remainingPhrase, beep } from './voice.js';
 
 export class TrainerController {
-  constructor({ video, renderer = null, onState = () => {}, model = 'lite', camera = new CameraManager(), detectorFactory, coach = new Coach(), loopDeps = {}, now = () => Date.now(), sound = beep, getFit = () => 'cover' }) {
+  constructor({ video, renderer = null, onState = () => {}, model = 'lite', camera = new CameraManager(), detectorFactory, coach = new Coach(), loopDeps = {}, now = () => Date.now(), sound = beep, getFit = () => 'contain' }) {
     Object.assign(this, { video, renderer, onState, model, camera, detectorFactory, coach, loopDeps, now, sound, getFit });
     this.detector = null; this.loop = null; this.analyzer = null; this.session = null;
     this.exercise = null; this.variant = null; this.mode = 'standard'; this.goal = 10;
     this.stage = 'idle'; // idle → camera → preview → running → paused → done
     this.autoStart = true; this.autoStartMs = 1500; this.readySince = null; this.autoProgress = 0;
     this.error = null; this.showSkeleton = true; this.disposed = false; this.lastResult = null; this.lastReady = null; this.stats = {};
-    this.cameraGeneration = 0; this.suspension = null; this.lastFrame = null; this.usedModels = new Set();
+    this.cameraGeneration = 0; this.suspension = null; this.cameraIssue = null; this.lastFrame = null; this.usedModels = new Set();
     this.camera.onEnded = () => {
       if (this.disposed) return;
       this.interruptCamera('Камера отключилась. Включите её снова.');
@@ -67,11 +67,30 @@ export class TrainerController {
     }
   }
   async switchCamera() {
-    if (!this.camera.active) return;
-    const generation = this.cameraGeneration;
+    if (!this.camera.active || this.enabling || this.loadingModel || this.disposed) return false;
+    const generation = ++this.cameraGeneration;
+    this.enabling = true;
+    this.error = null;
+    this.cameraIssue = null;
     this.invalidatePose('Камера изменена. Займите исходное положение.');
-    try { await this.camera.switchFacing(this.video); if (generation === this.cameraGeneration) this.emit(); }
-    catch (e) { if (generation === this.cameraGeneration) this.fail(e?.message || 'Не удалось переключить камеру', e?.code); }
+    this.stopLoop();
+    this.renderer?.clear?.();
+    try {
+      const pending = this.camera.switchFacing(this.video);
+      this.emit();
+      await pending;
+      if (generation !== this.cameraGeneration) return false;
+      this.startLoop();
+      return true;
+    } catch (error) {
+      if (generation !== this.cameraGeneration) return false;
+      this.cleanupMedia();
+      if (this.stage === 'preview') this.stage = 'idle';
+      this.fail(error?.message || 'Не удалось переключить камеру', error?.code);
+      return false;
+    } finally {
+      if (generation === this.cameraGeneration) { this.enabling = false; this.emit(); }
+    }
   }
   disableCamera() { this.interruptCamera('Включите камеру и займите исходное положение.'); }
 
@@ -134,8 +153,10 @@ export class TrainerController {
       onFrame: (frame, stats) => this.onFrame(frame, stats),
       stallMs: this.analyzer.tcfg.maxFrameGapMs,
       onStall: () => {
+        this.cameraIssue = 'Камера перестала передавать кадры.';
         if (this.stage === 'running') this.suspend('Кадры прервались. Займите исходное положение.', this.lastMeasuredAt);
-        this.readySince = null; this.autoProgress = 0;
+        this.lastReady = this.readySince = null; this.autoProgress = 0;
+        this.renderer?.clear?.();
         this.emit();
       },
       onError: () => {
@@ -151,6 +172,7 @@ export class TrainerController {
   onFrame(frame, stats = {}) {
     if (this.disposed) return;
     this.stats = stats;
+    this.cameraIssue = null;
     let result = null;
     if (this.stage === 'preview' && this.analyzer?.calibrating) {
       result = this.analyzer.update(frame);
@@ -255,12 +277,17 @@ export class TrainerController {
   emit(extra = {}) {
     if (this.disposed) return;
     this.onState({
-      stage: this.stage, error: this.error, suspension: this.suspension, enabling: this.enabling, exercise: this.exercise, variant: this.variant, mode: this.mode, result: this.lastResult, readiness: this.lastReady,
+      stage: this.stage, error: this.error, suspension: this.suspension, cameraIssue: this.cameraIssue, enabling: this.enabling, exercise: this.exercise, variant: this.variant, mode: this.mode, result: this.lastResult, readiness: this.lastReady,
       session: this.session ? { state: this.session.state, reps: this.session.reps, attempts: this.session.attempts, goal: this.session.goal, goalReached: this.session.goalReached, elapsedMs: this.session.elapsedMs, remaining: this.session.remaining } : null,
       sound: this.coach.enabled, showSkeleton: this.showSkeleton, cameraActive: this.camera.active, facing: this.camera.facing, stats: this.stats, activeModel: this.detector?.model, calibrating: !!this.analyzer?.calibrating, autoProgress: this.autoProgress, ...extra,
     });
   }
-  cleanupMedia() { this.stopLoop(); this.camera.stop(); }
+  cleanupMedia() {
+    this.stopLoop();
+    this.camera.stop();
+    this.cameraIssue = null;
+    this.renderer?.clear?.();
+  }
 
   /** Полное освобождение: цикл, камера (все треки), модель, речь. */
   dispose() {

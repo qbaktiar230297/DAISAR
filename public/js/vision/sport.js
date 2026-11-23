@@ -247,6 +247,7 @@ export async function mount(root, tool, { alive }) {
     startButton.innerHTML = startLabel;
     loop?.stop(); loop = null;
     camera.stop(); video.pause();
+    if (!fileMode) renderer.clear();
     if (fileMode) { video.controls = true; $('#vs-area').disabled = !url; }
     startButton.disabled = preparing; stopButton.disabled = true;
     root.querySelectorAll('input, select:not(#vs-rate)').forEach(el => { el.disabled = false; });
@@ -271,6 +272,7 @@ export async function mount(root, tool, { alive }) {
     active = false;
     loop?.stop(); loop = null;
     camera.stop();
+    renderer.clear();
     invalidateMotion();
     lastFrameTime = null;
     lastAssessed = false;

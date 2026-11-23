@@ -16,6 +16,14 @@ export function project(p, rect, mirrored) {
   return { x: rect.x + nx * rect.w, y: rect.y + p.y * rect.h };
 }
 
+/** Пиксели в отображаемой области видео → нормализованная точка. Поля вокруг кадра не входят в видео. */
+export function unproject(x, y, rect, mirrored = false) {
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !(rect.w > 0 && rect.h > 0)
+    || x < rect.x || y < rect.y || x > rect.x + rect.w || y > rect.y + rect.h) return null;
+  const nx = (x - rect.x) / rect.w;
+  return { x: mirrored ? 1 - nx : nx, y: (y - rect.y) / rect.h };
+}
+
 export const COLORS = { ok: '#35d39a', warn: '#f6c765', bad: '#ff5d5d', lost: '#ff5d5d', idle: '#7fb4ff', gray: 'rgba(170,180,200,.55)' };
 
 const ANGLE_LABELS = {

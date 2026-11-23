@@ -12,7 +12,7 @@ import { DetectionLoop } from '../public/js/fitness/loop.js';
 import * as localFace from '../public/js/fitness/face.js';
 import { TrainerController } from '../public/js/fitness/controller.js';
 import { checkReadiness } from '../public/js/fitness/readiness.js';
-import { videoRect, project } from '../public/js/fitness/draw.js';
+import { videoRect, project, unproject } from '../public/js/fitness/draw.js';
 import { computeStats } from '../public/js/fitness/stats.js';
 import { resolveConfig, EXERCISES } from '../public/js/fitness/config.js';
 import { pushupPose, squatPose, pullupPose, dipPose, absPose, cycleValues, play, frameAt, emptyFrame, noise, FPS, blank } from './fitness/synth.mjs';
@@ -287,6 +287,10 @@ ok(toFrame({ landmarks: [] }, 0).lm === null && toFrame({ landmarks: [Array.from
   ok(checkReadiness(squatPose(175), 'squats').ready && checkReadiness(absPose(5), 'abs').ready && checkReadiness(pullupPose(170), 'pullups').ready && checkReadiness(dipPose(170), 'dips').ready, 'готовность: по одному профилю на каждое упражнение');
   const r = videoRect(1280, 720, 400, 800, 'cover'); ok(near(r.h, 800) && r.w > 400 && r.x < 0, 'videoRect cover: вертикальный экран обрезает по бокам');
   const r2 = videoRect(1280, 720, 400, 800, 'contain'); ok(near(r2.w, 400) && r2.h < 800 && r2.y > 0, 'videoRect contain: поля сверху/снизу');
+  const marker = project({ x: .2, y: .35 }, r2, true);
+  const original = unproject(marker.x, marker.y, r2, true);
+  ok(near(original?.x, .2) && near(original?.y, .35) && unproject(20, r2.y - 1, r2) === null,
+    'отметка перекладины совмещается с видео и отклоняет нажатие в поле');
   const p = project({ x: 0.25, y: 0.5 }, { x: 10, y: 20, w: 100, h: 200 }, false), pm = project({ x: 0.25, y: 0.5 }, { x: 10, y: 20, w: 100, h: 200 }, true);
   ok(near(p.x, 35) && near(pm.x, 85) && near(p.y, 120) && near(pm.y, 120), 'project: зеркало фронтальной камеры отражает только x');
   const now = Date.parse('2026-10-20T12:00:00Z'); const items = [
@@ -497,6 +501,41 @@ ok(toFrame({ landmarks: [] }, 0).lm === null && toFrame({ landmarks: [Array.from
     ok(await localFace.storedFace(userKey).then(() => false, error => error.name === 'SecurityError'),
       'запрет IndexedDB обнаруживается при чтении локального шаблона');
   } finally { globalThis.indexedDB = previous; }
+}
+{
+  let rejectSwitch, state, clears = 0, watchdog;
+  const track = {
+    readyState: 'live', stop() { this.readyState = 'ended'; }, addEventListener() {},
+  };
+  const camera = new CameraManager({ mediaDevices: {
+    getUserMedia: () => track.readyState === 'live'
+      ? Promise.resolve({ getTracks: () => [track] })
+      : new Promise((_, reject) => { rejectSwitch = reject; }),
+  }, isSecureContext: true });
+  const controller = new TrainerController({
+    camera, video: { play: async () => {}, pause() {} },
+    renderer: { clear() { clears++; }, render() {} },
+    detectorFactory: () => ({ init: async () => {} }),
+    onState: current => { state = current; },
+    loopDeps: { schedule: () => () => {}, watch: callback => { watchdog = callback; return () => {}; } },
+  });
+  controller.selectExercise('pullups');
+  await controller.enableCamera();
+  const frame = pullupPose(170);
+  frame.t = 10;
+  controller.onFrame(frame);
+  watchdog();
+  ok(Boolean(state.cameraIssue) && !state.readiness && clears === 1,
+    'застой видео скрывает старый скелет и сообщает о прерывании');
+  controller.onFrame({ ...frame, t: 30 });
+  ok(!state.cameraIssue && Boolean(state.readiness), 'превью восстанавливается после поступления нового кадра');
+  const switching = controller.switchCamera();
+  ok(!controller.loop.running && !state.cameraActive && state.enabling && track.readyState === 'ended',
+    'при переключении старый поток и цикл останавливаются до получения новой камеры');
+  rejectSwitch(Object.assign(new Error('busy'), { name: 'NotReadableError' }));
+  ok(!await switching && state.stage === 'idle' && !state.enabling && state.error?.code === 'busy',
+    'при ошибке переключения показано состояние, из которого можно запустить камеру повторно');
+  controller.dispose();
 }
 console.log(fails ? `\n${fails} FAILED из ${n}` : `\nALL PASSED (${n})`);
 process.exit(fails ? 1 : 0);
