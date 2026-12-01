@@ -2,33 +2,55 @@ import { get, post, put, patch as patchReq, del as delReq } from '../api.js';
 import { state, go } from '../state.js';
 import { icon, esc, avatar, pageHeader, empty, actions, modal, field, readForm, toast, fmtDate, debounce, ROLE_RU, skeleton, confirmDialog, withLoading } from '../ui.js';
 
+const ADMIN_TABS = [
+  ['pending', 'Заявки', 'file-check'],
+  ['users', 'Пользователи', 'users'],
+  ['deps', 'Подразделения', 'building-2'],
+  ['norms', 'Нормативы', 'list-checks'],
+  ['audit', 'Журнал', 'file-text'],
+];
 let tab = 'pending';
 
 export async function render({ root, alive }) {
   if (!state.me.is_admin) return go('#/');
-  root.innerHTML = `<div class="page">${pageHeader({ title: 'Кадровая служба', sub: 'Подтверждение статусов и управление доступом' })}
-    <div class="seg mb12"><button class="${tab === 'pending' ? 'on' : ''}" data-act="tab" data-t="pending">Заявки</button><button class="${tab === 'users' ? 'on' : ''}" data-act="tab" data-t="users">Пользователи</button><button class="${tab === 'deps' ? 'on' : ''}" data-act="tab" data-t="deps">Подразделения</button><button class="${tab === 'norms' ? 'on' : ''}" data-act="tab" data-t="norms">Нормативы</button><button class="${tab === 'audit' ? 'on' : ''}" data-act="tab" data-t="audit">Журнал</button></div><div id="tb">${skeleton(3)}</div></div>`;
+  const label = ADMIN_TABS.find(([key]) => key === tab)[1];
+  root.innerHTML = `<div class="page work-page">${pageHeader({ title: 'Кадровая служба', sub: 'Подтверждение статусов и управление доступом' })}
+    <div class="work-layout admin-layout">
+      <nav class="work-nav" aria-label="Кадровая служба">${ADMIN_TABS.map(([key, label, glyph]) => `<button type="button" data-act="tab" data-t="${key}" aria-current="${key === tab ? 'true' : 'false'}">${icon(glyph, 18)}<span>${label}</span></button>`).join('')}</nav>
+      <section class="work-pane" aria-labelledby="admin-pane-title">
+        <h2 class="work-pane-title" id="admin-pane-title">${label}</h2>
+        <div id="tb">${skeleton(3)}</div>
+      </section>
+    </div></div>`;
   const el = root.querySelector('#tb');
-  actions(root, { tab: (b) => { tab = b.dataset.t; render({ root, alive }); } });
+  actions(root, { tab: (b) => {
+    if (tab === b.dataset.t) return;
+    tab = b.dataset.t;
+    render({ root, alive });
+    root.querySelector('[data-act="tab"][aria-current="true"]')?.focus();
+  } });
   if (tab === 'pending') await pending(el, alive); else if (tab === 'norms') await norms(el, alive); else if (tab === 'deps') await deps(el, alive); else if (tab === 'audit') await auditTab(el, alive); else await users(el, alive);
 }
 
 const docsHTML = (docs) => (docs.length
-  ? `<div class="row wrap mt8" style="gap:6px">${docs.map(d => `<a class="chip blue" href="${esc(d.url)}" target="_blank" rel="noopener">${icon('paperclip', 12)} ${esc(d.title)}</a>`).join('')}</div>`
+  ? `<ul class="work-doc-links">${docs.map(d => `<li><a href="${esc(d.url)}" target="_blank" rel="noopener">${icon('paperclip', 16)} ${esc(d.title)}</a></li>`).join('')}</ul>`
   : '<div class="tiny dim mt8">Заявитель ещё не передал документы для проверки</div>');
 
 async function pending(el, alive) {
   const { items } = await get('/api/admin/pending');
   if (!alive()) return;
   const reload = () => pending(el, alive);
-  el.innerHTML = items.length ? `<div class="desk-2">${items.map(it => `<div class="card" style="margin-bottom:12px">
-    <div class="row" style="align-items:flex-start">${avatar(it.user, 'lg')}<div class="grow" style="min-width:0"><b>${esc(it.user.full_name)}</b>
-      <div class="small muted">${it.pending_role ? `Сейчас: ${ROLE_RU[it.current_role]} → ` : 'Регистрация: '}<b style="color:var(--gold)">${ROLE_RU[it.requested_role]}</b></div>
-      <div class="tiny muted mt8">ИИН ${esc(it.iin || '—')} · ${esc(it.phone || '')}<br>${esc(it.email)}<br>${esc(it.user.rank || '')}${it.user.position ? ' · ' + esc(it.user.position) : ''}<br>${esc(it.user.department || '')}</div></div></div>
+  el.innerHTML = items.length ? `<div class="col">${items.map(it => `<article class="card admin-request">
+    <div class="admin-request-head">${avatar(it.user)}<div><h3>${esc(it.user.full_name)}</h3>
+      <p class="small muted">${it.pending_role ? `Текущий статус: ${ROLE_RU[it.current_role]} · Запрошен: ` : 'Регистрация: '}${ROLE_RU[it.requested_role]}</p></div></div>
+    <dl class="admin-request-details">
+      <div><dt>ИИН</dt><dd>${esc(it.iin || '—')}</dd></div><div><dt>Телефон</dt><dd>${esc(it.phone || '—')}</dd></div><div><dt>Электронная почта</dt><dd>${esc(it.email || '—')}</dd></div>
+      <div><dt>Звание</dt><dd>${esc(it.user.rank || '—')}</dd></div><div><dt>Должность</dt><dd>${esc(it.user.position || '—')}</dd></div><div><dt>Подразделение</dt><dd>${esc(it.user.department || '—')}</dd></div>
+    </dl>
     ${it.note ? `<div class="small mt8">Комментарий: ${esc(it.note)}</div>` : ''}${docsHTML(it.documents)}
     ${it.verified_at ? `<div class="tiny muted mt8">Последнее решение: ${fmtDate(it.verified_at)}${it.verified_by ? ` · ${esc(it.verified_by)}` : ''}</div>` : ''}
     <div class="tiny dim mt8">Заявка от ${fmtDate(it.created_at)}</div>
-    <div class="row mt12"><button class="btn primary sm grow" data-act="decide" data-id="${it.user.id}" data-ok="1">${icon('check', 16)} Подтвердить</button><button class="btn danger sm grow" data-act="decide" data-id="${it.user.id}" data-ok="0">${icon('x', 16)} Отклонить</button><a class="btn sm icon" href="#/u/${it.user.id}" aria-label="Профиль">${icon('user', 16)}</a></div></div>`).join('')}</div>`
+    <div class="row wrap mt12"><button class="btn primary sm" data-act="decide" data-id="${it.user.id}" data-ok="1">Подтвердить</button><button class="btn sm" data-act="decide" data-id="${it.user.id}" data-ok="0">Отклонить</button><a class="btn sm ghost" href="#/u/${it.user.id}">Профиль</a></div></article>`).join('')}</div>`
     : `<div class="card">${empty('check-check', 'Заявок на подтверждение нет')}</div>`;
   actions(el, {
     decide: (b) => {
@@ -47,7 +69,7 @@ async function pending(el, alive) {
 async function users(el, alive) {
   let depList = [];
   try { depList = (await get('/api/departments')).departments; } catch { /* */ }
-  el.innerHTML = `<div class="inp mb12">${icon('search', 18)}<input type="search" id="q" placeholder="ФИО, логин, ИИН или подразделение" autocomplete="off"></div><div id="ul">${skeleton(3, 70)}</div>`;
+  el.innerHTML = `<div class="fgroup mb12"><label for="q">Поиск пользователей</label><div class="inp">${icon('search', 16)}<input type="search" id="q" placeholder="ФИО, логин, ИИН или подразделение" autocomplete="off"></div></div><div id="ul">${skeleton(3, 70)}</div>`;
   const list = el.querySelector('#ul');
   const load = async (q = '') => {
     const { items } = await get(`/api/admin/users?q=${encodeURIComponent(q)}`);
@@ -91,13 +113,13 @@ async function norms(el, alive) {
   el.innerHTML = `<div class="alert info mb12">${icon('info', 18)}<span>Укажите значения из <b>действующих</b> приказов МВД РК. Оценка линейная: значение «0%» даёт 0 баллов, значение «100%» — максимум. Изменения применяются ко всем результатам, в том числе уже сохранённым.</span></div>
     <form id="nf" class="form" novalidate>
       <div class="card"><h3>Нормативы</h3>${d.exercises.map(e => `<div class="mt12" data-field="${e.id}"><div class="row between"><b>${esc(e.title)}</b><span class="tiny muted">${e.lowerBetter ? 'чем меньше, тем лучше' : 'чем больше, тем лучше'} · ${unitHint(e)}</span></div>
-        <div class="grid2 mt8"><div class="fgroup"><label>100% (отлично)</label><div class="inp"><input name="${e.id}__best" type="number" step="0.1" min="0" value="${e.best}" inputmode="decimal"></div></div>
-        <div class="fgroup"><label>0% (не сдан)</label><div class="inp"><input name="${e.id}__worst" type="number" step="0.1" min="0" value="${e.worst}" inputmode="decimal"></div></div></div>
+        <div class="grid2 mt8"><div class="fgroup"><label for="norm-${e.id}-best">100% (отлично)</label><div class="inp"><input id="norm-${e.id}-best" name="${e.id}__best" type="number" step="0.1" min="0" value="${e.best}" inputmode="decimal"></div></div>
+        <div class="fgroup"><label for="norm-${e.id}-worst">0% (не сдан)</label><div class="inp"><input id="norm-${e.id}-worst" name="${e.id}__worst" type="number" step="0.1" min="0" value="${e.worst}" inputmode="decimal"></div></div></div>
         ${e.input === 'mmss' ? `<div class="tiny dim mt8" data-prev="${e.id}">100% = ${mmss(e.best)}, 0% = ${mmss(e.worst)}</div>` : ''}<div class="ferr hidden"></div></div>`).join('')}</div>
       <div class="card mt12" data-field="thresholds"><h3>Пороги оценок, %</h3><div class="grid3 mt8">
-        <div class="fgroup"><label>Отлично от</label><div class="inp"><input name="excellent" type="number" min="1" max="100" value="${d.thresholds.excellent}"></div></div>
-        <div class="fgroup"><label>Хорошо от</label><div class="inp"><input name="good" type="number" min="1" max="100" value="${d.thresholds.good}"></div></div>
-        <div class="fgroup"><label>Удовл. от</label><div class="inp"><input name="sat" type="number" min="1" max="100" value="${d.thresholds.sat}"></div></div></div><div class="ferr hidden"></div></div>
+        <div class="fgroup"><label for="threshold-excellent">Отлично от</label><div class="inp"><input id="threshold-excellent" name="excellent" type="number" min="1" max="100" value="${d.thresholds.excellent}"></div></div>
+        <div class="fgroup"><label for="threshold-good">Хорошо от</label><div class="inp"><input id="threshold-good" name="good" type="number" min="1" max="100" value="${d.thresholds.good}"></div></div>
+        <div class="fgroup"><label for="threshold-sat">Удовлетворительно от</label><div class="inp"><input id="threshold-sat" name="sat" type="number" min="1" max="100" value="${d.thresholds.sat}"></div></div></div><div class="ferr hidden"></div></div>
       <div class="row mt12"><button class="btn ghost grow" type="button" data-act="reset">Сбросить на учебные</button><button class="btn primary grow" type="submit">Сохранить</button></div>
     </form>`;
   const form = el.querySelector('#nf');
@@ -126,10 +148,12 @@ async function norms(el, alive) {
 async function deps(el, alive) {
   const { items } = await get('/api/admin/departments');
   if (!alive()) return;
-  el.innerHTML = `<div class="row between mb12"><span class="muted">Подразделений: ${items.length}</span><button class="btn primary sm" data-act="new">${icon('plus', 16)} Добавить</button></div>
-    ${items.length ? `<div class="desk-2">${items.map(d => `<div class="card" style="margin-bottom:12px"><div class="row" style="align-items:flex-start"><span class="role-badge" style="width:42px;height:42px">${icon('building-2', 20)}</span><div class="grow" style="min-width:0"><b style="line-height:1.3">${esc(d.name)}</b>
-      <div class="small muted mt8">Штат по плану: <b style="color:var(--text)">${d.staff_plan}</b> · сотрудников: <b style="color:var(--text)">${d.employees}</b></div><div class="tiny dim">${d.leaders.length ? 'Руководитель: ' + esc(d.leaders.join(', ')) : 'Руководитель не назначен'}</div><div class="tiny dim">${d.parent ? 'Подчиняется: ' + esc(d.parent) : 'Верхний уровень'}${d.children.length ? ` · нижестоящих: ${d.children.length}` : ''}</div></div></div>
-      <div class="row mt12"><button class="btn sm grow" data-act="edit" data-id="${d.id}">${icon('pencil', 14)} Изменить</button><button class="btn sm icon danger" data-act="rm" data-id="${d.id}" aria-label="Удалить">${icon('trash-2', 14)}</button></div></div>`).join('')}</div>` : `<div class="card">${empty('building-2', 'Подразделений пока нет. Добавьте их — сотрудники будут выбирать подразделение из списка.')}</div>`}`;
+  el.innerHTML = `<div class="row between wrap mb12"><span class="small muted">Подразделений: ${items.length}</span><button class="btn primary sm" data-act="new">${icon('plus', 16)} Добавить подразделение</button></div>
+    ${items.length ? `<div class="work-frame work-register" role="list" aria-label="Подразделения">${items.map(d => `<div class="work-register-row department-entry" role="listitem">
+      <div class="registry-identity"><h3>${esc(d.name)}</h3><p>${d.leaders.length ? 'Руководитель: ' + esc(d.leaders.join(', ')) : 'Руководитель не назначен'}</p><p>${d.parent ? 'Подчиняется: ' + esc(d.parent) : 'Верхний уровень'}${d.children.length ? ` · нижестоящих: ${d.children.length}` : ''}</p></div>
+      <dl class="registry-values" aria-label="Численность"><div><dt>Штат по плану</dt><dd>${d.staff_plan}</dd></div><div><dt>Сотрудников</dt><dd>${d.employees}</dd></div></dl>
+      <div class="registry-actions"><button class="btn sm ghost" data-act="edit" data-id="${d.id}" aria-label="Изменить подразделение ${esc(d.name)}">${icon('pencil', 16)} Изменить</button><button class="btn sm icon danger" data-act="rm" data-id="${d.id}" aria-label="Удалить подразделение ${esc(d.name)}">${icon('trash-2', 16)}</button></div>
+    </div>`).join('')}</div>` : `<div class="work-frame">${empty('building-2', 'Подразделений пока нет. Добавьте их, чтобы сотрудники могли выбрать подразделение при регистрации.')}</div>`}`;
   const form = (d) => modal({
     title: d ? 'Изменить подразделение' : 'Новое подразделение',
     html: `<form class="form" novalidate>${field({ name: 'name', label: 'Название', value: d?.name || '', maxlength: 160 })}${field({ name: 'staff_plan', label: 'Штатная численность', type: 'number', value: d?.staff_plan ?? 0, min: 0, inputmode: 'numeric' })}${field({ name: 'parent_id', label: 'Подчиняется (вышестоящее подразделение)', options: items.filter(x => !d || x.id !== d.id).map(x => ({ value: x.id, label: x.name })), placeholder: 'Верхний уровень', value: d?.parent_id ?? '' })}<p class="tiny dim">Руководитель видит всех сотрудников своего подразделения и всех нижестоящих, а также их руководителей.</p>${d ? '<p class="tiny dim">При переименовании название обновится у всех сотрудников и в аналитике.</p>' : ''}</form>`,

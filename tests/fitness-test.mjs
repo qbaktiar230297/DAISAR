@@ -140,6 +140,183 @@ ok(toFrame({ landmarks: [] }, 0).lm === null && toFrame({ landmarks: [Array.from
   ok(an.barCalibrated && lastA.metrics.criterion === 'bar' && lastB.metrics.criterion === 'wrists', '   Критерий подбородка: перекладина (если отмечена) или линия кистей — явно различается в метриках');
   ok(lastA.reps === 0 && lastB.reps === 1, '   Перекладина выше кистей строже: подбородок обязан достичь отметки');
 }
+{
+  const sequence = cycleValues(170, 19, { pre: 900, hold: 350, post: 1100 });
+  const peak = sequence.indexOf(19);
+  const descent = sequence.findIndex((angle, i) => i > peak && angle > 100);
+  async function livePullup(interruption) {
+    const ctl = new TrainerController({ video: {}, camera: { active: true } });
+    ctl.selectExercise('pullups', { barY: 0.2 });
+    await ctl.startWorkout();
+    let brokenFrames = 0;
+    let suspended = false;
+    for (const [index, angle] of sequence.entries()) {
+      const frame = frameAt(pullupPose, angle, index * 1000 / FPS);
+      frame.candidates = 1;
+      if ((index === descent && ['short', 'late'].includes(interruption)) ||
+          (interruption === 'long' && index >= descent && index < descent + 9)) {
+        for (const wrist of [LM.L_WRIST, LM.R_WRIST]) frame.lm[wrist].v = 0.1;
+      }
+      if (interruption === 'late' && index > descent) frame.t += 200;
+      if (interruption === 'ambiguous' && index === descent) {
+        frame.candidates = 2;
+        frame.lm = null;
+      }
+      ctl.onFrame(frame);
+      if (ctl.lastResult?.t === frame.t && ctl.lastResult.status === 'low-visibility') {
+        brokenFrames++;
+        ok(!ctl.lastResult.repCompleted && ctl.lastResult.reps === 0, 'кадр без видимых суставов не засчитывает повтор');
+      }
+      suspended ||= !!ctl.suspension;
+    }
+    return { reps: ctl.session.reps, brokenFrames, suspended };
+  }
+  const short = await livePullup('short');
+  ok(short.reps === 1 && short.brokenFrames === 1 && !short.suspended,
+    'подтягивания: короткое перекрытие кистей при спуске не стирает подтверждённый подъём');
+  for (const interruption of ['long', 'late', 'ambiguous']) {
+    const current = await livePullup(interruption);
+    ok(current.reps === 0 && current.suspended,
+      `подтягивания: потеря слежения (${interruption}) останавливает незавершённый цикл`);
+  }
+}
+{
+  const profile = cycleValues(170, 19, { pre: 800, hold: 350, post: 750 });
+  let i = 0;
+  const partialSide = angle => {
+    const frame = pullupPose(angle);
+    const hidden = i++ % 2 ? LM.L_WRIST : LM.R_WRIST;
+    frame.lm[hidden].v = 0.1;
+    return frame;
+  };
+  const alternating = mk('pullups', { mode: 'strict', barY: 0.2 });
+  const { last } = play(alternating, profile, partialSide);
+  ok(last.reps === 1 && alternating.repLog.every(rep => rep.reason !== 'sway'),
+    'подтягивания: чередование видимой руки не выглядит как раскачивание');
+  const swinging = mk('pullups', { mode: 'strict', barY: 0.2 });
+  let sample = 0;
+  const moved = angle => {
+    const index = sample++;
+    return pullupPose(angle, { sway: index > 38 ? 0.15 * Math.sin((index - 38) / 5) : 0 });
+  };
+  const { last: withSway } = play(swinging, profile, moved);
+  ok(withSway.reps === 0 && swinging.repLog[0]?.reason === 'sway',
+    'подтягивания: реальное раскачивание остаётся причиной незачёта в строгом режиме');
+  const angled = mk('pullups', { mode: 'strict', barY: 0.2 });
+  sample = 0;
+  const { last: sightline } = play(angled, profile, angle => {
+    const frame = moved(angle);
+    frame.lm[LM.L_HIP].v = frame.lm[LM.R_WRIST].v = 0.1;
+    return frame;
+  });
+  ok(sightline.reps === 0 && angled.repLog[0]?.reason === 'sway',
+    'подтягивания: раскачивание измеряется при видимой кисти и тазе с противоположных сторон');
+}
+{
+  const barLine = { start: { x: 0.2, y: 0.1 }, end: { x: 0.8, y: 0.3 } };
+  const right = mk('pullups', { barLine });
+  const left = mk('pullups');
+  ok(left.setBarLine(barLine.end, barLine.start) && near(left.barHeightAt(0.35), 0.15) &&
+    near(left.barHeightAt(0.65), 0.25), 'подтягивания: высота наклонной перекладины зависит от позиции и порядка касаний');
+  ok(!left.setBarLine({ x: 0.31, y: 0.2 }, { x: 0.32, y: 0.4 }) &&
+    near(left.barHeightAt(0.65), 0.25) && left.barHeightAt(0.9) === null,
+    'подтягивания: близкие точки отклоняются, а продолжение линии за отметками не используется');
+  const shiftedPose = offset => angle => {
+    const frame = pullupPose(angle);
+    for (const point of frame.lm) point.x += offset;
+    return frame;
+  };
+  const cycle = cycleValues(170, 38);
+  const a = play(right, cycle, shiftedPose(0.17)).last;
+  const b = play(left, cycle, shiftedPose(-0.17)).last;
+  const outside = mk('pullups', { barLine });
+  const c = play(outside, cycle, shiftedPose(-0.33)).last;
+  ok(a.reps === 1 && b.reps === 0, 'подтягивания: наклонная линия засчитывает верх только там, где подбородок достиг отметки');
+  ok(c.reps === 0 && outside.repLog[0]?.reason === 'bar-coverage',
+    'подтягивания: вне размеченного отрезка счётчик не засчитывает повтор');
+  right.setBar(null);
+  ok(!right.barCalibrated && right.phase === 'SEARCHING' && right.reps === 1,
+    'подтягивания: сброс отметки сбрасывает текущую фазу и сохраняет зачтённые повторения');
+}
+{
+  const trainer = new TrainerController({ video: {}, camera: { active: true, stop() { this.active = false; } } });
+  trainer.selectExercise('pullups');
+  trainer.stage = 'preview';
+  let t = 0;
+  const feed = count => {
+    for (let i = 0; i < count; i++) {
+      trainer.onFrame(frameAt(pullupPose, 170, t));
+      t += 100;
+    }
+  };
+  feed(12);
+  ok(trainer.autoProgress > 0 && trainer.setBarEditing(true) && !await trainer.startWorkout(),
+    'разметка: вход блокирует ручной старт и сбрасывает отсчёт автостарта');
+  feed(25);
+  ok(trainer.stage === 'preview' && trainer.autoProgress === 0,
+    'разметка: даже при устойчивой позе тренировка не стартует');
+  trainer.setBarEditing(false);
+  feed(10);
+  ok(trainer.stage === 'preview' && trainer.autoProgress > 0,
+    'после разметки отсчёт начинается заново');
+  trainer.analyzer.setBarLine({ x: 0.25, y: 0.25 }, { x: 0.75, y: 0.35 });
+  trainer.disableCamera();
+  ok(!trainer.barEditing && !trainer.analyzer.barCalibrated,
+    'выключение камеры сбрасывает разметку');
+}
+{
+  const fixture = () => {
+    const an = mk('pullups', { barY: 0.2, tracking: { smoothing: { minCutoff: 1e6, maxJump: 1 } } });
+    const warmup = play(an, [...Array(22).fill(170), ...Array(15).fill(100)], pullupPose);
+    return { an, t: warmup.t };
+  };
+  for (const invalid of ['single', 'occlusion', 'gap']) {
+    const { an, t } = fixture();
+    an.update(frameAt(pullupPose, 20, t));
+    if (invalid === 'occlusion') {
+      an.update(emptyFrame(t + 25));
+      an.update(frameAt(pullupPose, 20, t + 75));
+    }
+    if (invalid === 'gap') an.update(frameAt(pullupPose, 20, t + 300));
+    const { last } = play(an, [...Array(20).fill(110), ...Array(10).fill(170)], pullupPose, { t0: t + (invalid === 'gap' ? 335 : 110) });
+    ok(last.reps === 0 && last.attempts === 1, `подтягивания: ненадёжная верхняя фаза (${invalid}) не засчитывается`);
+  }
+  const hideHead = (e, outOfFrame) => {
+    const f = pullupPose(e);
+    for (const id of [LM.NOSE, LM.MOUTH_L, LM.MOUTH_R]) {
+      if (outOfFrame) f.lm[id].x = -0.02;
+      else f.lm[id].v = 0.1;
+    }
+    return f;
+  };
+  for (const outOfFrame of [false, true]) {
+    const { an, r } = rep('pullups', e => hideHead(e, outOfFrame), 170, 20);
+    ok(r.reps === 0 && an.repLog[0]?.reason === 'head-missing', 'подтягивания: без головы в кадре верхняя точка не подтверждается');
+  }
+  const offscreen = hideHead(170, true);
+  ok(!checkReadiness(offscreen, 'pullups').ready, 'подтягивания: голова за границей кадра блокирует автостарт');
+  const upperWithWideGrip = angle => {
+    const frame = pullupPose(angle);
+    if (angle <= 110) {
+      for (const id of [LM.NOSE, LM.MOUTH_L, LM.MOUTH_R]) frame.lm[id].y -= 0.15;
+      for (const [shoulder, hip] of [[LM.L_SHOULDER, LM.L_HIP], [LM.R_SHOULDER, LM.R_HIP]]) {
+        frame.lm[hip].y = frame.lm[shoulder].y + 0.42;
+      }
+    }
+    return frame;
+  };
+  const { an: wide, r: wideResult } = rep('pullups', upperWithWideGrip, 170, 96, { hold: 450 });
+  ok(wideResult.reps === 0 && wide.repLog[0]?.reason === 'elbow-unconfirmed',
+    'подтягивания: если высота оценена, подсказка указывает на неподтверждённое сгибание локтей');
+  const grip = pullupPose(170);
+  for (const wrist of [LM.L_WRIST, LM.R_WRIST]) grip.lm[wrist].y = -0.02;
+  ok(mk('pullups').update(grip).status === 'low-visibility', 'подтягивания: координаты кистей за границей кадра не считаются видимыми');
+  for (const fps of [8, 30]) {
+    const an = mk('pullups', { mode: 'strict', barY: 0.2 });
+    const { last } = play(an, cycleValues(170, 20, { hold: 400, fps }), pullupPose, { fps });
+    ok(last.reps === 1, `подтягивания: строгий режим подтверждает полный повтор при ${fps} кадрах в секунду`);
+  }
+}
 
 // ============== брусья (8–9) ==============
 {

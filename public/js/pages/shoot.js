@@ -18,14 +18,14 @@ export async function scan({ root }) {
   const g = { center: null, radius: 0, shots: [] };
   let targetMm = TARGET.mm, caliberMm = TARGET.caliberMm, canvas, ctx, W = 0, H = 0;
 
-  root.innerHTML = `<div class="page wide">${pageHeader({ title: 'Подсчёт по мишени', sub: 'Стрельба из пистолета: очки по фото', back: '#/prep/shooting' })}
-    <div class="fit-layout"><div class="fit-main"><div class="card" id="stage"><div id="zone"></div>
+  root.innerHTML = `<div class="page wide training-workspace training-target">${pageHeader({ title: 'Подсчёт по мишени', sub: 'Стрельба из пистолета: очки по фото', back: '#/prep/shooting' })}
+    <div class="fit-layout training-split"><div class="fit-main"><div class="card training-target-stage" id="stage"><h2>Фото мишени</h2><div id="zone"></div>
       <div class="sc-wrap hidden" id="sw"><div class="sc-hint" id="hint"></div><canvas id="cv"></canvas></div></div></div>
-    <aside class="fit-side"><div class="card"><div class="lbl">Мишень</div>
-      <div class="grid2 mt8"><div class="fgroup"><label>Диаметр, мм</label><div class="inp"><input id="tmm" type="number" value="${targetMm}" min="50" max="2000" inputmode="numeric"></div></div>
-      <div class="fgroup"><label>Калибр, мм</label><div class="inp"><input id="cal" type="number" value="${caliberMm}" min="3" max="20" step="0.1" inputmode="decimal"></div></div></div>
+    <aside class="fit-side training-inspector"><div class="card"><h2>Мишень</h2>
+      <div class="grid2 mt8"><div class="fgroup"><label for="tmm">Диаметр, мм</label><div class="inp"><input id="tmm" type="number" value="${targetMm}" min="50" max="2000" inputmode="numeric"></div></div>
+      <div class="fgroup"><label for="cal">Калибр, мм</label><div class="inp"><input id="cal" type="number" value="${caliberMm}" min="3" max="20" step="0.1" inputmode="decimal"></div></div></div>
       <p class="tiny muted">По умолчанию: мишень Ø 500 мм (10 равных колец), калибр 9 мм. Край пробоины, касающийся кольца, даёт очко выше.</p></div>
-      <div class="card" id="res"><div class="lbl">Результат</div><div class="muted small mt8">Загрузите фото мишени и отметьте пробоины.</div></div>
+      <div class="card" id="res"><h2>Результат</h2><div class="muted small mt8">Загрузите фото мишени и отметьте пробоины.</div></div>
       <div class="card tiny muted">${icon('info', 14)} Фото снимайте строго перед мишенью, чтобы она была круглой, при хорошем свете. Модель колец упрощённая (равные кольца), поэтому для зачёта результат подтверждает инструктор: он видит ваше фото с отметками.</div></aside></div></div>`;
 
   const $ = (id) => root.querySelector('#' + id);
@@ -65,7 +65,7 @@ export async function scan({ root }) {
     $('hint').innerHTML = `<b>${n}</b> ${esc(t)}`;
     const sc = g.center && g.radius && g.shots.length === SHOTS ? scoreNow() : null;
     const list = g.shots.map((s, i) => { const x = scoreNow(); const v = x?.ok ? x.shots[i].score : '—'; return `<span class="chip ${v >= 9 ? 'green' : v >= 7 ? 'blue' : 'gold'}">Выстрел ${i + 1}: <b>${v}</b></span>`; }).join('');
-    $('res').innerHTML = `<div class="lbl">Результат</div>
+    $('res').innerHTML = `<h2>Результат</h2>
       <div class="row between mt8"><span class="muted">Очки</span><b class="fit-big sm">${sc?.ok ? sc.total : g.shots.length ? '…' : '—'}<small class="muted"> / ${SHOTS * 10}</small></b></div>
       <div class="row wrap mt8" style="gap:6px">${list}</div>
       <div class="row mt12" style="gap:8px;flex-wrap:wrap"><button class="btn sm ghost" data-act="undo" ${g.shots.length || g.radius || g.center ? '' : 'disabled'}>${icon('rotate-ccw', 14)} Отменить</button><button class="btn sm ghost" data-act="reset" ${img ? '' : 'disabled'}>Заново</button></div>

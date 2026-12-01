@@ -20,7 +20,7 @@ export function checkReadiness(frame, exerciseId, { minVis = TRACKING.minVisibil
   const items = [];
   let outOfFrame = false, confSum = 0, confN = 0;
   for (const key of def.need) {
-    if (key === 'head') { const ok = pose.vis(LM.NOSE) >= minVis; items.push({ id: key, label: 'Голова', ok, miss: 'Покажите голову' }); continue; }
+    if (key === 'head') { const ok = pose.inFrame(LM.NOSE); items.push({ id: key, label: 'Голова', ok, miss: 'Покажите голову' }); continue; }
     const n = NEED[key]; const side = pickSide(pose, n.ids, minVis);
     items.push({ id: key, label: n.label, ok: !!side, miss: n.miss });
     const ids = side ? (side === 'both' ? [...n.ids.left, ...n.ids.right] : n.ids[side]) : [];

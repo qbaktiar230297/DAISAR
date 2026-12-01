@@ -44,7 +44,7 @@ function addCourse(uid, courseId, done) {
 export function applyAdmins() {
   for (const login of String(process.env.ARLAN_ADMINS || '').split(',').map(x => x.trim()).filter(Boolean)) {
     const r = run('UPDATE users SET is_admin = 1, verified = 1 WHERE login = ?', login);
-    if (r.changes) console.log(`[ARLAN] Администратор кадровой службы: ${login}`);
+    if (r.changes) console.log(`[DAISAR] Администратор кадровой службы: ${login}`);
   }
 }
 
@@ -224,8 +224,8 @@ export function seedIfEmpty(demo = false) {
     run('INSERT INTO notifications (user_id, text, link, read, created_at) VALUES (?,?,?,0,?)', batyrov, 'Новая задача от руководителя: «Подготовить сводный отчёт по итогам месяца»', '#/activity/tasks', iso(0.4));
     run('INSERT INTO notifications (user_id, text, link, read, created_at) VALUES (?,?,?,0,?)', batyrov, 'Руководитель оценил результаты собеседования: 92%', '#/skills', iso(1));
     run('INSERT INTO notifications (user_id, text, link, read, created_at) VALUES (?,?,?,0,?)', leader, 'Новая заявка «Заявление на отпуск» от Сулейменова Айгерим Маратовна', '#/team/tasks', iso(1));
-    run('INSERT INTO notifications (user_id, text, link, read, created_at) VALUES (?,?,?,0,?)', candidate, 'Добро пожаловать в ARLAN! Начните подготовку с тестов и нормативов.', '#/prep', iso(3));
+    run('INSERT INTO notifications (user_id, text, link, read, created_at) VALUES (?,?,?,0,?)', candidate, 'Добро пожаловать в DAISAR! Начните подготовку с тестов и нормативов.', '#/prep', iso(3));
     run('INSERT INTO notifications (user_id, text, link, read, created_at) VALUES (?,?,?,0,?)', veteran, 'Приглашаем на встречу ветеранов и молодых сотрудников.', '#/events', iso(2));
   });
-  console.log('[ARLAN] Созданы демо-аккаунты (пароль для всех: ' + DEMO_PASSWORD + '): batyrov.me, candidate.demo, leader.demo, veteran.demo, hr.demo (кадровая служба)');
+  console.log('[DAISAR] Созданы демо-аккаунты (пароль для всех: ' + DEMO_PASSWORD + '): batyrov.me, candidate.demo, leader.demo, veteran.demo, hr.demo (кадровая служба)');
 }

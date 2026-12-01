@@ -1,6 +1,6 @@
 import { toolCard } from '../work-tools.js';
 import { get, post, patch, del } from '../api.js';
-import { state, loadMeta, go } from '../state.js';
+import { state, loadMeta } from '../state.js';
 import {
   icon, esc, pageHeader, progress, empty, actions, modal, field, readForm, clearErrors, showFieldError, bindClearOnInput, toast, confirmDialog,
   fmtDate, timeAgo, today, pctColor, skeleton, avatar,
@@ -8,7 +8,8 @@ import {
 import { openDocForm, docRowHTML, changeDocumentSharing } from '../components.js';
 
 const ALL_TABS = [['tasks', 'Задачи'], ['kpi', 'KPI'], ['services', 'Сервисы'], ['docs', 'Документы']];
-const PRIO = { low: ['Низкий', ''], normal: ['Обычный', 'blue'], high: ['Высокий', 'red'] };
+const PRIO = { low: 'Низкий', normal: 'Обычный', high: 'Высокий' };
+const decimal = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const STATUS = { new: 'Новая', progress: 'В работе', done: 'Выполнена' };
 
 export async function render(ctx) {
@@ -16,10 +17,12 @@ export async function render(ctx) {
   const staff = ['employee', 'leader'].includes(state.me.role);
   const TABS = staff ? ALL_TABS : ALL_TABS.filter(t => t[0] === 'docs'); // у кандидата и пенсионера нет служебных задач, KPI и сервисов
   const tab = TABS.some(t => t[0] === params.tab) ? params.tab : TABS[0][0];
-  root.innerHTML = `<div class="page">${pageHeader({ title: 'Деятельность', sub: staff ? 'Задачи, показатели и сервисы' : 'Загруженные документы', right: `<a class="iconbtn" href="#/calendar" aria-label="Календарь">${icon('calendar-days', 20)}</a>` })}
-    ${TABS.length > 1 ? `<div class="seg mb12">${TABS.map(([k, l]) => `<button class="${k === tab ? 'on' : ''}" data-act="go" data-t="${k}">${l}</button>`).join('')}</div>` : ''}<div id="tab">${skeleton(3)}</div></div>`;
+  root.innerHTML = `<div class="page work-page">${pageHeader({ title: staff ? 'Деятельность' : 'Документы', sub: staff ? 'Задачи, показатели, заявки и документы' : 'Загруженные документы', right: staff ? `<a class="btn" href="#/calendar">${icon('calendar-days', 18)} Календарь</a>` : '' })}
+    <div class="work-layout ${staff ? '' : 'work-layout-single'}">
+      ${staff ? `<nav class="work-nav" aria-label="Деятельность">${TABS.map(([k, l], i) => `<a href="#/activity/${k}" ${k === tab ? 'aria-current="page"' : ''}>${icon(['list-checks', 'trending-up', 'layers', 'file-text'][i], 18)}<span>${l}</span></a>`).join('')}</nav>` : ''}
+      <div id="tab" class="work-pane">${skeleton(3)}</div>
+    </div></div>`;
   const el = root.querySelector('#tab');
-  actions(root, { go: (b) => go(`#/activity/${b.dataset.t}`) });
   if (tab === 'tasks') await tasksTab(el, alive);
   else if (tab === 'kpi') await kpiTab(el, alive);
   else if (tab === 'services') await servicesTab(el, alive);
@@ -30,17 +33,27 @@ export async function render(ctx) {
 async function tasksTab(el, alive) {
   let data;
   const load = async () => { data = await get('/api/tasks'); if (alive()) draw(); };
-  const taskHTML = (t) => `<div class="card task ${t.status === 'done' ? 'done' : ''}" style="margin-bottom:10px">
-    <button class="tcheck" data-act="toggle" data-id="${t.id}" aria-label="Отметить выполненной">${icon('check', 16)}</button>
-    <button class="grow" data-act="open" data-id="${t.id}" style="background:none;border:0;color:inherit;text-align:left;padding:0">
-      <div class="ttl">${esc(t.title)}</div>
-      <div class="row wrap mt8" style="gap:6px">${t.due ? `<span class="chip ${t.overdue ? 'red' : ''}">${icon('calendar', 12)} ${fmtDate(t.due, false)}${t.overdue ? ' · просрочена' : ''}</span>` : ''}
-        <span class="chip ${PRIO[t.priority][1]}">${PRIO[t.priority][0]}</span>${t.status === 'progress' ? '<span class="chip gold">В работе</span>' : ''}${t.assigned ? `<span class="chip purple">${icon('user', 12)} от ${esc(t.creator?.full_name.split(' ').slice(0, 2).join(' ') || 'руководителя')}</span>` : ''}</div></button></div>`;
+  const taskHTML = (t) => {
+    const done = t.status === 'done';
+    const meta = [
+      t.due && `<span class="${t.overdue ? 'work-urgent' : ''}">${t.overdue ? 'Просрочена · ' : 'До '}${fmtDate(t.due, false)}</span>`,
+      t.priority && `<span class="${t.priority === 'high' ? 'work-urgent' : ''}">${PRIO[t.priority]} приоритет</span>`,
+      t.status === 'progress' && '<span>В работе</span>',
+      t.assigned && `<span>От ${esc(t.creator?.full_name.split(' ').slice(0, 2).join(' ') || 'руководителя')}</span>`,
+    ].filter(Boolean).join('<span class="work-meta-separator" aria-hidden="true">·</span>');
+    return `<div class="task work-task ${done ? 'done' : ''}">
+      <button type="button" class="tcheck" data-act="toggle" data-id="${t.id}" aria-pressed="${done}" aria-label="Отметка о выполнении задачи «${esc(t.title)}»">${icon('check', 16)}</button>
+      <button type="button" class="grow work-task-open" data-act="open" data-id="${t.id}">
+        <span class="ttl">${esc(t.title)}</span>${meta ? `<span class="work-meta">${meta}</span>` : ''}
+      </button></div>`;
+  };
   const draw = () => {
     const open = data.mine.filter(t => t.status !== 'done'), done = data.mine.filter(t => t.status === 'done');
-    el.innerHTML = `<div class="row between mb12"><span class="muted">Открытых: ${open.length} · выполнено: ${done.length}</span><button class="btn primary sm" data-act="add">${icon('plus', 16)} Задача</button></div>
-      ${open.length ? open.map(taskHTML).join('') : `<div class="card">${empty('circle-check', 'Открытых задач нет. Отличная работа!')}</div>`}
-      ${done.length ? `<div class="sect-title"><span>Выполненные</span></div>${done.slice(0, 8).map(taskHTML).join('')}` : ''}`;
+    el.innerHTML = `<div class="work-panel-head"><h2>Мои задачи</h2><button class="btn primary" data-act="add">${icon('plus', 16)} Новая задача</button></div>
+      <div class="work-columns work-task-board">
+        <section class="work-frame"><h3 class="work-frame-head">Открытые задачи <span class="work-count">${open.length}</span></h3>${open.length ? open.map(taskHTML).join('') : empty('circle-check', 'Открытых задач нет')}</section>
+        <section class="work-frame"><h3 class="work-frame-head">Выполненные <span class="work-count">${done.length}</span></h3>${done.length ? done.slice(0, 8).map(taskHTML).join('') : empty('circle-check', 'Выполненных задач пока нет')}</section>
+      </div>`;
   };
   const form = (t) => {
     modal({
@@ -65,7 +78,12 @@ async function tasksTab(el, alive) {
   actions(el, {
     add: () => form(null),
     open: (b) => form(data.mine.find(t => t.id === Number(b.dataset.id))),
-    toggle: async (b) => { const t = data.mine.find(x => x.id === Number(b.dataset.id)); await patch(`/api/tasks/${t.id}`, { status: t.status === 'done' ? 'new' : 'done' }); load(); },
+    toggle: async (b) => {
+      const t = data.mine.find(x => x.id === Number(b.dataset.id));
+      await patch(`/api/tasks/${t.id}`, { status: t.status === 'done' ? 'new' : 'done' });
+      await load();
+      el.querySelector(`[data-act="toggle"][data-id="${t.id}"]`)?.focus({ preventScroll: true });
+    },
   });
   await load();
 }
@@ -75,12 +93,12 @@ async function kpiTab(el, alive) {
   const [{ skills: s }, t] = await Promise.all([get('/api/skills'), get('/api/tasks')]);
   if (!alive()) return;
   const open = t.mine.filter(x => x.status !== 'done').length, overdue = t.mine.filter(x => x.overdue).length, done = t.mine.length - open;
-  const item = (label, ic, pct, href, color, hint = '') => `<a class="card link" href="${href}"><div class="row"><span class="tic" style="width:44px;height:44px;border-radius:13px;display:grid;place-items:center;background:rgba(255,255,255,.07);flex:none">${icon(ic, 24)}</span><div class="grow"><div style="font-weight:600">${label}</div>${hint ? `<div class="muted tiny">${hint}</div>` : ''}</div><b style="font-size:22px">${pct == null ? '—' : pct + '%'}</b></div><div class="mt12">${progress(pct ?? 0, color)}</div></a>`;
-  el.innerHTML = `<div class="card level mb12"><div class="grow"><div class="row between mb8"><span class="muted">Уровень профессионализма</span><span style="font-size:28px;font-weight:700">${s.level.toFixed(1)}<small class="muted" style="font-size:14px"> / 10</small></span></div>${progress(Math.round(s.level * 10), '', true)}</div></div>
-    <div class="grid3 mb12" style="grid-template-columns:repeat(3,1fr)"><div class="card stat"><div class="k">Открыто</div><div class="v">${open}</div></div><div class="card stat"><div class="k">Выполнено</div><div class="v">${done}</div></div><div class="card stat"><div class="k">Просрочено</div><div class="v" style="${overdue ? 'color:var(--red)' : ''}">${overdue}</div></div></div>
-    <div class="desk-2" style="gap:12px">${item('Спорт', 'footprints', s.sport.pct, '#/prep/sport', 'green', `Сдано ${s.sport.passed} из ${s.sport.total}`)}${item('Тесты', 'brain', s.tests.pct, '#/prep/tests', '', `Пройдено ${s.tests.passed} из ${s.tests.total}`)}
-      ${item('Стрельба', 'crosshair', s.shooting.pct, '#/prep/shooting', 'gold')}${item('Собеседование', 'user-round', s.interview.pct, '#/skills', 'purple', s.interview.grade || 'Ожидает оценки')}
-      ${item('Служебные показатели', 'list-checks', s.service.pct, '#/activity/tasks', '', `Задач выполнено: ${s.service.tasks.done} из ${s.service.tasks.total}`)}${item('Доп. навыки', 'graduation-cap', s.extra.pct, '#/skills', 'gold')}</div>`;
+  const item = (label, pct, href, hint = '') => `<a class="li work-kpi-row" href="${href}"><span class="grow"><strong>${label}</strong>${hint ? `<span class="muted small">${esc(hint)}</span>` : ''}</span><span class="work-kpi-value">${pct == null ? '—' : pct + '%'}</span>${icon('chevron-right', 16)}</a>`;
+  el.innerHTML = `<div class="work-panel-head"><h2>Мои показатели</h2></div>
+    <div class="work-summary-metrics work-personal-metrics mb16"><div class="card stat"><div class="k">Уровень профессионализма</div><div class="v">${decimal.format(s.level)}<small> / 10</small></div></div><div class="card stat"><div class="k">Задач открыто</div><div class="v">${open}</div></div><div class="card stat"><div class="k">Задач выполнено</div><div class="v">${done}</div></div><div class="card stat"><div class="k">Задач просрочено</div><div class="v ${overdue ? 'work-urgent' : ''}">${overdue}</div></div></div>
+    <section class="work-frame"><h3 class="work-frame-head">Результаты по разделам</h3>${item('Спорт', s.sport.pct, '#/prep/sport', `Сдано ${s.sport.passed} из ${s.sport.total}`)}${item('Тесты', s.tests.pct, '#/prep/tests', `Пройдено ${s.tests.passed} из ${s.tests.total}`)}
+      ${item('Стрельба', s.shooting.pct, '#/prep/shooting')}${item('Собеседование', s.interview.pct, '#/skills', s.interview.grade || 'Ожидает оценки')}
+      ${item('Служебные показатели', s.service.pct, '#/activity/tasks', `Задач выполнено: ${s.service.tasks.done} из ${s.service.tasks.total}`)}${item('Дополнительные навыки', s.extra.pct, '#/skills')}</section>`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -124,10 +142,14 @@ export async function mountDocs(el, fromProfile = false) {
     draw();
   };
   const draw = () => {
-    el.innerHTML = `<div class="row between wrap mb12"><span class="muted">Документов: ${docs.length}</span><button class="btn primary sm" data-act="add">${icon('plus', 16)} Добавить</button></div>
-      <div class="card tight">${docs.length ? docs.map(d => docRowHTML(d, reviewPending)).join('') : empty('file-plus', 'Загрузите сканы удостоверения, диплома или приказов.')}</div>
-      <p class="muted small mt12">${icon('lock', 12)} ${reviewPending ? 'Кадровая служба видит только документы, которые вы передали на текущую проверку статуса.' : 'Файлы видны только вам. При подаче заявки на статус можно передать выбранный документ кадровой службе.'}</p>
-      <section class="workflow-section"><h2>Подготовка сканов</h2><div class="workflow-grid">${['pack', 'compare', 'redact'].map(id => toolCard(id, `#/activity/docs/${id}${fromProfile ? '?from=profile' : ''}`)).join('')}</div></section>`;
+    el.innerHTML = `<div class="work-panel-head"><h2>Мои файлы <span class="work-number">${docs.length}</span></h2><button class="btn primary" data-act="add">${icon('plus', 16)} Добавить</button></div>
+      <div class="work-columns work-columns-main">
+        <div class="work-frame">
+          ${docs.length ? docs.map(d => docRowHTML(d, reviewPending)).join('') : empty('file-plus', 'Загрузите сканы удостоверения, диплома или приказов.')}
+          <p class="work-footnote">${icon('lock', 14)} <span>${reviewPending ? 'Кадровая служба видит только документы, которые вы передали на текущую проверку статуса.' : 'Файлы видны только вам. При подаче заявки на статус можно передать выбранный документ кадровой службе.'}</span></p>
+        </div>
+        <section class="work-frame work-scan"><h3 class="work-frame-head work-title-icon">${icon('file-text', 18)} Подготовка сканов</h3><div class="workflow-grid">${['pack', 'compare', 'redact'].map(id => toolCard(id, `#/activity/docs/${id}${fromProfile ? '?from=profile' : ''}`)).join('')}</div></section>
+      </div>`;
   };
   actions(el, {
     add: () => openDocForm({ onSaved: load, reviewPending }),

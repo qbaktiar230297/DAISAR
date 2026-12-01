@@ -53,7 +53,7 @@ export function runReminders() {
 }
 
 export function scheduleReminders() {
-  const tick = () => { try { runReminders(); } catch (e) { console.error('[ARLAN] Напоминания:', e.message); } };
+  const tick = () => { try { runReminders(); } catch (e) { console.error('[DAISAR] Напоминания:', e.message); } };
   setTimeout(tick, 4000);
   setInterval(tick, 60 * 60 * 1000).unref();
 }

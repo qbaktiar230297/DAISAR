@@ -10,9 +10,9 @@ import { openEmailVerify, openPrivacy } from '../components.js';
 export async function notifications({ root, alive }) {
   const { items } = await get('/api/notifications');
   if (!alive()) return;
-  root.innerHTML = `<div class="page">${pageHeader({ title: 'Уведомления', right: items.length ? `<button class="btn sm" data-act="all">${icon('check-check', 16)} Прочитать все</button><button class="btn sm icon ghost" data-act="clear" aria-label="Очистить">${icon('trash-2', 16)}</button>` : '' })}
-    <div class="card tight">${items.length ? items.map(n => `<a class="li" href="${esc(n.link || '#/notifications')}" data-act="read" data-id="${n.id}" style="color:inherit"><span style="width:10px;height:10px;border-radius:50%;flex:none;background:${n.read ? 'transparent' : 'var(--blue)'};box-shadow:${n.read ? 'none' : '0 0 10px var(--blue)'}"></span>
-      <span class="grow"><span style="display:block;${n.read ? 'color:var(--muted)' : 'font-weight:500'}">${esc(n.text)}</span><span class="tiny dim">${timeAgo(n.created_at)}</span></span>${n.link ? icon('chevron-right', 18) : ''}</a>`).join('') : empty('bell', 'Новых уведомлений нет')}</div></div>`;
+  root.innerHTML = `<div class="page workspace-secondary notice-page">${pageHeader({ title: 'Уведомления', right: items.length ? `<button class="btn sm" data-act="all">Отметить все прочитанными</button><button class="btn sm icon ghost" data-act="clear" aria-label="Удалить все уведомления">${icon('trash-2', 16)}</button>` : '' })}
+    <div class="work-frame">${items.length ? items.map(n => `<a class="li notice-row" href="${esc(n.link || '#/notifications')}" data-act="read" data-id="${n.id}" data-unread="${!n.read}"><span class="notice-mark" aria-hidden="true"></span>
+      <span class="grow"><span class="notice-text">${esc(n.text)}</span><span class="tiny dim">${n.read ? '' : 'Не прочитано · '}${timeAgo(n.created_at)}</span></span>${n.link ? icon('chevron-right', 16) : ''}</a>`).join('') : empty('bell', 'Новых уведомлений нет')}</div></div>`;
   actions(root, {
     all: async () => { await post('/api/notifications/read'); refreshCounters(); notifications({ root, alive }); },
     clear: async () => { if (await confirmDialog('Удалить все уведомления?', { okLabel: 'Удалить', danger: true })) { await post('/api/notifications/clear'); refreshCounters(); notifications({ root, alive }); } },
@@ -35,12 +35,12 @@ const PRIV = [
 export async function settings({ root, query }) {
   const me = state.me;
   const vis = me.visibility;
-  root.innerHTML = `<div class="page">${pageHeader({ title: 'Настройки', back: '#/profile' })}
-    <div class="desk-2"><div class="col">
+  root.innerHTML = `<div class="page workspace-secondary settings-page">${pageHeader({ title: 'Настройки', back: '#/profile' })}
+    <div class="settings-columns work-columns"><div class="col">
       <section class="card"><div class="row">${avatar(me, 'lg')}<div class="grow"><b>${esc(me.full_name)}</b><div class="small muted">${ROLE_RU[me.role]} · @${esc(me.login)}</div></div></div>
         <div class="row mt12"><a class="btn sm grow" href="#/profile/edit">${icon('pencil', 15)} Редактировать профиль</a><a class="btn sm grow" href="#/u/${me.id}?preview=1">${icon('eye', 15)} Как видят другие</a></div></section>
       ${me.is_admin ? `<a class="card link row" href="#/admin">${icon('user-check', 24)}<div class="grow"><b>Кадровая служба</b><div class="small muted">Подтверждение статусов и пользователи</div></div>${icon('chevron-right', 18)}</a>` : ''}
-      <section class="card"><h3>Статус аккаунта</h3><div class="row mt8 wrap"><span class="chip ${me.role === 'leader' ? 'gold' : me.role === 'veteran' ? 'green' : 'blue'}">${ROLE_RU[me.role]}</span>${['employee', 'leader'].includes(me.role) ? (me.verified ? `<span class="chip green">${icon('badge-check', 13)} Подтверждён</span>` : '<span class="chip red">Ожидает подтверждения</span>') : ''}</div>
+      <section class="card"><h3>Статус аккаунта</h3><div class="work-meta mt8"><span>${ROLE_RU[me.role]}</span>${['employee', 'leader'].includes(me.role) ? `<span class="work-meta-separator" aria-hidden="true">·</span><span>${me.verified ? 'Подтверждён' : 'Ожидает подтверждения'}</span>` : ''}</div>
         ${me.pending_role ? `<div class="alert info mt12">${icon('clock', 18)}<span class="grow">Запрос на статус «${ROLE_RU[me.pending_role]}» ожидает подтверждения кадровой службой.</span></div><button class="btn sm mt12" data-act="cancel-role">Отозвать запрос</button>` : `<button class="btn sm mt12" data-act="role">${icon('user-cog', 16)} Изменить статус</button>`}
         <p class="muted tiny mt8">Статусы «Сотрудник» и «Руководитель» подтверждает кадровая служба. «Кандидат» и «Пенсионер» устанавливаются сразу.</p></section>
       <section class="card"><h3>Приватность</h3><p class="muted small mt8">Выберите, что видят другие пользователи на вашей странице. Изменения сохраняются сразу.</p>
@@ -52,9 +52,9 @@ export async function settings({ root, query }) {
       <section class="card" id="session-settings" tabindex="-1" aria-labelledby="sessions-title"><div class="row between wrap"><h3 id="sessions-title">Устройства и сеансы</h3><button class="btn sm" data-act="logout-others">${icon('log-out', 14)} Завершить другие сеансы</button></div><div id="sess" class="mt8"><div class="skel" style="height:56px"></div></div></section>
       <section class="card"><h3>Мои данные</h3><p class="muted small mt8">Скачайте копию всех своих данных в формате JSON: профиль, награды, результаты, задачи, сообщения.</p><a class="btn sm mt12" href="/api/me/export" download>${icon('download', 16)} Скачать мои данные</a></section>
       <section class="card"><h3>Аккаунт</h3><div class="info-grid mt8"><div><div class="k">Логин</div><div class="v">${esc(me.login)}</div></div><div><div class="k">Статус</div><div class="v">${ROLE_RU[me.role]}</div></div><div><div class="k">E-mail</div><div class="v">${esc(me.email || '—')} ${me.email_verified ? `<span class="chip green" style="padding:1px 7px">${icon('check', 11)}</span>` : (state.config.mail ? '<button class="linkbtn tiny" data-act="verify-email">подтвердить</button>' : '')}</div></div><div><div class="k">Телефон</div><div class="v">${esc(me.phone || '—')}</div></div></div></section>
-      <section class="card"><h3>Опасная зона</h3><p class="muted small mt8">Удаление аккаунта безвозвратно удалит профиль, награды, документы и загруженные файлы.</p>
+      <section class="card"><h3>Удаление аккаунта</h3><p class="muted small mt8">Удаление аккаунта безвозвратно удалит профиль, награды, документы и загруженные файлы.</p>
         <button class="btn danger sm mt12" data-act="delete" ${me.is_demo ? 'disabled' : ''}>${icon('trash-2', 15)} Удалить аккаунт</button>${me.is_demo ? '<div class="tiny dim mt8">Демо-аккаунты удалить нельзя</div>' : ''}</section>
-      <p class="center tiny dim"><a href="#" data-act="privacy">Политика конфиденциальности</a> · ARLAN</p></div></div></div>`;
+      <p class="center tiny dim"><a href="#" data-act="privacy">Политика конфиденциальности</a> · DAISAR</p></div></div></div>`;
   const loadSessions = async () => {
     const box = root.querySelector('#sess'); if (!box) return;
     try {

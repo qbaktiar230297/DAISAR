@@ -6,7 +6,7 @@ try {
     console.log('Резервная копия создана:', runBackup());
   } else if (command === 'scheduled' && !source) {
     const copy = runScheduledBackup();
-    if (copy) console.log('[ARLAN] Резервная копия:', copy);
+    if (copy) console.log('[DAISAR] Резервная копия:', copy);
   } else if (command === 'verify' && !destination) {
     const copy = source || latestBackup();
     const result = verifyBackup(copy);
@@ -18,6 +18,6 @@ try {
     throw new Error('Команды: npm run backup | npm run backup -- verify [путь] | npm run backup -- restore <путь> <новая папка>');
   }
 } catch (error) {
-  console.error('[ARLAN] Ошибка резервного копирования или восстановления:', error.message);
+  console.error('[DAISAR] Ошибка резервного копирования или восстановления:', error.message);
   process.exitCode = 1;
 }

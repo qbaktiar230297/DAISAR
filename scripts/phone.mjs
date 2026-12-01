@@ -1,4 +1,4 @@
-// Открыть ARLAN с телефона из любой сети (мобильный интернет, другой Wi-Fi).
+// Открыть DAISAR с телефона из любой сети (мобильный интернет, другой Wi-Fi).
 // Запускает сервер (если он ещё не запущен) и временный туннель Cloudflare: выдаёт адрес https://….trycloudflare.com
 // и QR-код (в окне и в самом приложении на компьютере). Если туннель обрывается — поднимает его заново.
 // Закрыли окно — доступ из интернета пропал.
@@ -63,9 +63,9 @@ if (!cf) {
 
 // ---- 1. Сервер ----
 if (await up(LOCAL)) {
-  say(`Сервер ARLAN уже работает (порт ${PORT}) — использую его.`);
+  say(`Сервер DAISAR уже работает (порт ${PORT}) — использую его.`);
 } else {
-  say('Запускаю сервер ARLAN…');
+  say('Запускаю сервер DAISAR…');
   server = spawn(process.execPath, ['--no-warnings', path.join(ROOT, 'server', 'index.js'), ...serverArgs], { cwd: ROOT, stdio: 'inherit', env: process.env });
   server.on('exit', (code) => { if (!stopping) { say(`\nСервер остановился (код ${code}).`); stopAll(code || 1); } });
   let ok = false;

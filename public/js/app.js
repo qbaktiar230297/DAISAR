@@ -1,7 +1,6 @@
 import { get, post, sessionChangeKey, setUnauthorizedHandler } from './api.js';
 import { state, accountKey, go, paintCounters, refreshCounters } from './state.js';
 import { icon, esc, avatar, ROLE_RU, toast, skeleton } from './ui.js';
-import { enhance } from './fx.js';
 import { bindSearchShortcuts } from './search.js';
 import { mountPhoneButton } from './phone.js';
 import { TOOLS, TOOL_ROLES, TRAINING_ROLES } from './work-tools.js';
@@ -14,7 +13,7 @@ const routes = [];
 const add = (pattern, mod, fn, opts = {}) => {
   const keys = [];
   const re = new RegExp('^' + pattern.replace(/:([a-z]+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '/?$');
-  routes.push({ re, keys, mod, fn, opts });
+  routes.push({ pattern, re, keys, mod, fn, opts });
 };
 for (const tool of Object.values(TOOLS)) add(tool.path, 'work-tools', 'render', { nav: tool.nav, roles: TOOL_ROLES });
 const AUTH = { auth: true };
@@ -54,47 +53,84 @@ add('/vacancies/:id', 'vacancies', 'detail', PUB); add('/vacancies/:id/edit', 'v
 
 import { NAV } from './nav.js';
 
+const NAV_GROUPS = [
+  { label: 'Кабинет', keys: ['home', 'activity', 'docs', 'calendar', 'profile'] },
+  { label: 'Подготовка и служба', keys: ['prep', 'fitcard', 'team', 'credits', 'equipment', 'vacancies', 'admin'] },
+  { label: 'Общение', keys: ['messages', 'notifications', 'community', 'people', 'assistant'] },
+  { label: 'Аккаунт', keys: ['settings'] },
+];
+
+function profileLabel(user) {
+  return `${avatar(user)}<span class="account-copy"><strong>${esc(user.full_name)}</strong><small>${ROLE_RU[user.role]}</small></span>`;
+}
+
 function buildShell() {
   const me = state.me;
   document.body.dataset.role = me.role;
   const sections = NAV.filter(n => (n.roles.includes(me.role) || (n.reviewer && me.is_admin)) && (!n.admin || me.is_admin));
-  const links = sections.map(n => `<a href="${n.href}" data-nav="${n.key}" aria-label="${esc(n.label)}" title="${esc(n.label)}">${icon(n.icon, 20)}<span>${n.label}</span>${n.badge ? `<span class="badge-dot hidden" data-badge="${n.badge}">0</span>` : ''}</a>`).join('');
-  const profile = `<a class="me" href="#/profile" data-me aria-label="Мой профиль">${avatar(me)}<span class="grow ellipsis"><span class="nm ellipsis" style="display:block">${esc(me.full_name)}</span><span class="rl">${ROLE_RU[me.role]}</span></span></a>`;
-  const leave = `<button class="btn ghost sm mt8" data-logout aria-label="Выйти">${icon('log-out', 16)} <span>Выйти</span></button>`;
-  appEl.innerHTML = `<div class="shell">
+  const mainSections = sections.filter(n => n.bottom?.includes(me.role));
+  const link = n => `<a href="${n.href}" data-nav="${n.key}" title="${esc(n.label)}">${icon(n.icon, 18)}<span class="nav-label">${n.label}</span>${n.badge ? `<span class="badge-dot hidden" data-badge="${n.badge}">0</span>` : ''}</a>`;
+  const byKey = new Map(sections.map(item => [item.key, item]));
+  const groupedLinks = (include) => NAV_GROUPS.map(({ label, keys }) => {
+    const items = keys.map(key => byKey.get(key)).filter(item => item && include(item));
+    return items.length ? `<div class="nav-group"><div class="nav-group-title">${label}</div>${items.map(link).join('')}</div>` : '';
+  }).join('');
+  const sign = `<span class="brand-mark">${icon('shield-check', 19)}</span><span>DAISAR</span>`;
+  const profile = `<a class="account-link" href="#/profile" data-me aria-label="Мой профиль">${profileLabel(me)}</a>`;
+  const leave = `<button type="button" class="rail-logout" data-logout aria-label="Выйти" title="Выйти">${icon('log-out', 17)}<span>Выйти</span></button>`;
+  appEl.innerHTML = `<div class="shell arlan-shell">
+    <a class="skip-view" href="#main-content">К содержимому</a>
+    <header class="app-toolbar">
+      <div class="masthead-context">
+        <button type="button" class="iconbtn mobile-menu" data-menu aria-label="Открыть меню" aria-controls="app-menu" aria-expanded="false">${icon('menu', 20)}</button>
+        <a class="masthead-brand" href="#/" aria-label="DAISAR, главная">${sign}</a>
+        <span class="toolbar-section" data-current-section></span>
+      </div>
+      <button type="button" class="toolbar-search" data-search aria-label="Поиск">${icon('search', 17)}<span>Поиск по кабинету</span><kbd>Ctrl K</kbd></button>
+      <div class="topbar-actions">
+        <a class="iconbtn masthead-bell" href="#/notifications" aria-label="Уведомления">${icon('bell', 19)}<span class="badge-dot hidden" data-badge="notifications">0</span></a>
+        ${profile}
+      </div>
+      <nav class="section-nav" aria-label="Главные разделы">${mainSections.map(link).join('')}</nav>
+    </header>
     <aside class="sidebar">
-      <a class="brand" href="#/" aria-label="ARLAN, главная"><span class="brand-mark">${icon('shield-check', 20)}</span><span>ARLAN<small>${esc(state.config.org || 'Цифровой кабинет')}</small></span></a>
-      <nav aria-label="Основная навигация">${links}</nav>
-      <div class="sp"></div>
-      <div data-phone-slot></div>
-      ${profile}${leave}
+      ${state.config.org ? `<p class="rail-organization">${esc(state.config.org)}</p>` : ''}
+      <nav aria-label="Другие разделы кабинета">${groupedLinks(item => !mainSections.includes(item))}</nav>
+      <div class="rail-tools"><div data-phone-slot></div>${leave}</div>
     </aside>
-    <main class="main">
-      <header class="app-toolbar">
-        <div class="row"><button type="button" class="iconbtn mobile-menu" data-menu aria-label="Открыть меню" aria-controls="app-menu">${icon('menu', 20)}</button>
-          <span class="toolbar-section" data-section></span></div>
-        <div class="topbar-actions">
-          <button type="button" class="toolbar-search" data-search aria-label="Поиск">${icon('search', 18)}<span>Поиск</span><kbd>Ctrl K</kbd></button>
-          <a class="iconbtn" href="#/notifications" aria-label="Уведомления">${icon('bell', 20)}<span class="badge-dot hidden" data-badge="notifications">0</span></a>
-        </div>
-      </header>
+    <main class="main" id="main-content" tabindex="-1">
       <div id="view"></div>
     </main>
     <dialog class="app-menu" id="app-menu" aria-labelledby="app-menu-title">
-      <div class="app-menu-heading"><strong id="app-menu-title">ARLAN</strong><button type="button" class="iconbtn" data-menu-close aria-label="Закрыть меню">${icon('x', 20)}</button></div>
-      <nav aria-label="Разделы кабинета">${links}</nav>
-      ${profile}<div data-phone-slot></div>${leave}
+      <div class="app-menu-heading"><strong class="masthead-brand" id="app-menu-title">${sign}</strong><button type="button" class="iconbtn" data-menu-close aria-label="Закрыть меню" autofocus>${icon('x', 20)}</button></div>
+      ${profile}
+      <nav aria-label="Разделы кабинета">${groupedLinks(() => true)}</nav>
+      <div class="rail-tools"><div data-phone-slot></div>${leave}</div>
     </dialog>
-    <nav class="bnav" aria-label="Нижняя навигация">${NAV.filter(n => n.bottom?.includes(me.role)).map(n => `<a href="${n.href}" data-nav="${n.key}">${icon(n.icon, 24)}<span>${n.label}</span></a>`).join('')}</nav>
+    <nav class="bnav" aria-label="Нижняя навигация">${mainSections.map(n => `<a href="${n.href}" data-nav="${n.key}" aria-label="${esc(n.bottomLabel ? `${n.bottomLabel} — ${n.label}` : n.label)}">${icon(n.icon, 18)}<span>${n.bottomLabel || n.label}</span></a>`).join('')}</nav>
   </div>`;
   const menu = appEl.querySelector('#app-menu');
-  appEl.querySelector('[data-menu]').addEventListener('click', () => menu.showModal());
-  menu.querySelector('[data-menu-close]').addEventListener('click', () => menu.close());
+  const menuButton = appEl.querySelector('[data-menu]');
+  const collapseMenuButton = () => menuButton.setAttribute('aria-expanded', 'false');
+  const closeMenu = () => {
+    menu.close();
+    collapseMenuButton();
+  };
+  menuButton.addEventListener('click', () => {
+    menu.showModal();
+    menuButton.setAttribute('aria-expanded', 'true');
+  });
+  menu.addEventListener('close', collapseMenuButton);
+  menu.querySelector('[data-menu-close]').addEventListener('click', closeMenu);
   menu.addEventListener('click', event => {
-    if (event.target === menu || event.target.closest('a, .phone-btn')) menu.close();
+    if (event.target === menu || event.target.closest('a, .phone-btn')) closeMenu();
   });
   appEl.querySelectorAll('[data-logout]').forEach(button => button.addEventListener('click', logout));
   appEl.querySelectorAll('[data-phone-slot]').forEach(slot => mountPhoneButton(slot, 'side-search'));
+  appEl.querySelector('.skip-view').addEventListener('click', event => {
+    event.preventDefault();
+    appEl.querySelector('main').focus();
+  });
   paintCounters();
 }
 
@@ -113,7 +149,7 @@ export async function logout() {
 }
 
 function setActiveNav(key) {
-  const toolbarSection = appEl.querySelector('[data-section]');
+  const toolbarSection = appEl.querySelector('[data-current-section]');
   if (toolbarSection) toolbarSection.textContent = NAV.find(item => item.key === key)?.label || 'Кабинет';
   document.querySelectorAll('[data-nav]').forEach(a => {
     const active = a.dataset.nav === key;
@@ -125,7 +161,7 @@ function setActiveNav(key) {
 
 export function refreshShellUser() {
   if (!state.me) return;
-  for (const m of appEl.querySelectorAll('[data-me]')) m.innerHTML = `${avatar(state.me)}<span class="grow ellipsis"><span class="nm ellipsis" style="display:block">${esc(state.me.full_name)}</span><span class="rl">${ROLE_RU[state.me.role]}</span></span>`;
+  for (const m of appEl.querySelectorAll('[data-me]')) m.innerHTML = profileLabel(state.me);
 }
 
 const topbar = document.createElement('div'); topbar.id = 'topbar'; document.body.appendChild(topbar);
@@ -158,10 +194,12 @@ async function route() {
   if (my !== token) return;
   window.scrollTo(0, 0);
 
+  const root = document.createElement('div');
+  root.dataset.section = target.pattern.split('/')[1] || 'home';
+  root.dataset.view = target.mod;
   if (target.opts.auth || (target.opts.public && !state.me)) {
-    document.querySelector('.shell') && (appEl.innerHTML = '');
-    const root = document.createElement('div');
-    appEl.innerHTML = ''; appEl.appendChild(root);
+    root.className = 'public-view';
+    appEl.replaceChildren(root);
     await mod[target.fn]({ root, params, query, alive: () => my === token, anon: !state.me });
     loading(false);
     return;
@@ -171,7 +209,7 @@ async function route() {
   const docNav = ['candidate', 'veteran'].includes(state.me.role) ? 'docs' : 'activity';
   setActiveNav(path.startsWith('/activity/docs') ? (query.from === 'profile' || query.from === 'awards' ? 'profile' : docNav) : target.opts.nav);
   const old = document.getElementById('view');
-  const root = document.createElement('div'); root.id = 'view';
+  root.id = 'view';
   old.replaceWith(root); // новый контейнер на каждую страницу — старые обработчики не накапливаются
   root.innerHTML = `<div class="page">${skeleton(4, 80)}</div>`;
   try {
@@ -202,7 +240,7 @@ async function boot() {
   }
   try { state.me = (await get('/api/auth/me')).user; } catch { state.me = null; }
   window.addEventListener('hashchange', route);
-  matchMedia('(min-width: 760px)').addEventListener('change', ({ matches }) => {
+  matchMedia('(min-width: 1040px)').addEventListener('change', ({ matches }) => {
     if (matches) appEl.querySelector('#app-menu[open]')?.close();
   });
   window.addEventListener('storage', event => {
@@ -253,12 +291,5 @@ window.addEventListener('arlan:net-down', () => { offline.classList.add('show');
 window.addEventListener('arlan:net-up', () => offline.classList.remove('show'));
 window.addEventListener('offline', ping); window.addEventListener('online', () => { ping(); refreshCounters(); });
 bindSearchShortcuts();
-
-// эффекты появления/заполнения для всего, что рисуется в #app
-let enhanceQueued = false;
-new MutationObserver(() => {
-  if (enhanceQueued) return; enhanceQueued = true;
-  requestAnimationFrame(() => { enhanceQueued = false; enhance(appEl); });
-}).observe(appEl, { childList: true, subtree: true });
 
 boot();

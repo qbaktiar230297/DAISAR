@@ -5,7 +5,7 @@ import { icon, esc, avatar, pageHeader, empty, actions, modal, timeAgo, fmtTime,
 export async function render({ root, alive }) {
   const { threads } = await get('/api/messages/threads');
   if (!alive()) return;
-  root.innerHTML = `<div class="page">${pageHeader({ title: 'Сообщения', right: `<button class="btn primary sm" data-act="new">${icon('plus', 16)} Написать</button>` })}
+  root.innerHTML = `<div class="page workspace-secondary message-page">${pageHeader({ title: 'Сообщения', right: `<button class="btn primary sm" data-act="new">${icon('plus', 16)} Написать</button>` })}
     <div class="card tight">${threads.length ? threads.map(t => `<a class="li" href="#/messages/${t.peer.id}" style="color:inherit">${avatar(t.peer, 'lg')}
       <div class="grow" style="min-width:0"><div class="row between"><b class="ellipsis">${esc(t.peer.full_name)}</b><span class="tiny dim nowrap">${timeAgo(t.last.created_at)}</span></div>
       <div class="row between"><span class="ellipsis small ${t.unread ? '' : 'muted'}" style="${t.unread ? 'font-weight:600' : ''}">${t.last.mine ? 'Вы: ' : ''}${esc(t.last.body)}</span>${t.unread ? `<span class="badge-dot">${t.unread}</span>` : ''}</div></div></a>`).join('')
@@ -16,7 +16,7 @@ export async function render({ root, alive }) {
 export function pickUser() {
   const m = modal({
     title: 'Новое сообщение',
-    html: `<div class="inp mb12">${icon('search', 18)}<input type="search" id="uq" placeholder="Имя, логин или должность" autocomplete="off"></div><div id="ul">${skeleton(3, 56)}</div>`,
+    html: `<div class="fgroup mb12"><label for="uq">Поиск получателя</label><div class="inp">${icon('search', 16)}<input type="search" id="uq" placeholder="Имя, логин или должность" autocomplete="off"></div></div><div id="ul">${skeleton(3, 56)}</div>`,
     onMount: ({ body, close }) => {
       const list = body.querySelector('#ul');
       const load = async (q = '') => {
@@ -42,18 +42,19 @@ export async function chat({ root, params, alive }) {
     const newDay = !prev || fmtDate(prev.created_at) !== fmtDate(m.created_at);
     return `${newDay ? `<div class="center tiny dim" style="margin:6px 0">${fmtDate(m.created_at)}</div>` : ''}<div class="bubble ${m.mine ? 'me' : 'they'}">${esc(m.body)}<time>${fmtTime(m.created_at)}${m.mine ? rc(m.id) : ''}</time></div>`;
   };
-  root.innerHTML = `<div class="page">
-    <div class="phead"><a class="iconbtn" href="#/messages" aria-label="Назад">${icon('arrow-left', 20)}</a><a class="row grow" href="#/u/${r.peer.id}" style="color:inherit;min-width:0">${avatar(r.peer)}<div style="min-width:0"><b class="ellipsis" style="display:block">${esc(r.peer.full_name)}</b><span class="tiny muted">${ROLE_RU[r.peer.role]}</span></div></a></div>
-    <div class="chat" id="chat" aria-live="polite">${msgs.length ? msgs.map((m, i) => bubble(m, msgs[i - 1])).join('') : `<div class="empty">${icon('message-square', 36)}<div>Напишите первое сообщение</div></div>`}</div>
-    <form class="composer" id="cf" autocomplete="off"><div class="inp area" style="padding:4px 14px;align-items:center"><textarea name="body" rows="1" placeholder="Сообщение" maxlength="2000" aria-label="Сообщение" style="min-height:36px;max-height:120px;resize:none;padding-top:6px"></textarea></div><button class="btn primary icon" type="submit" aria-label="Отправить">${icon('send', 18)}</button></form></div>`;
+  root.innerHTML = `<div class="page workspace-secondary message-page conversation-page">
+    ${pageHeader({ title: r.peer.full_name, sub: ROLE_RU[r.peer.role], back: '#/messages', right: `<a class="btn sm" href="#/u/${r.peer.id}">Профиль</a>` })}
+    <div class="chat" id="chat" role="log" aria-label="История сообщений" aria-live="polite" tabindex="0">${msgs.length ? msgs.map((m, i) => bubble(m, msgs[i - 1])).join('') : '<p class="muted">Сообщений пока нет</p>'}</div>
+    <form class="conversation-composer" id="cf" autocomplete="off"><label for="message-body" class="small">Сообщение</label><div class="assistant-compose-row"><div class="inp area"><textarea name="body" id="message-body" rows="1" maxlength="2000"></textarea></div><button class="btn primary" type="submit">Отправить</button></div></form></div>`;
   const box = root.querySelector('#chat'), form = root.querySelector('#cf'), ta = form.body;
-  const scroll = () => window.scrollTo({ top: document.body.scrollHeight });
+  const scroll = () => { box.scrollTop = box.scrollHeight; };
   scroll();
   const append = (list) => {
     if (!list.length) return;
+    const follow = list.some(m => m.mine) || box.scrollHeight - box.scrollTop - box.clientHeight < 48;
     const wasEmpty = !msgs.length; if (wasEmpty) box.innerHTML = '';
     list.forEach((m) => { box.insertAdjacentHTML('beforeend', bubble(m, msgs[msgs.length - 1])); msgs.push(m); last = m.id; });
-    scroll();
+    if (follow) scroll();
   };
   ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(120, ta.scrollHeight) + 'px'; });
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });

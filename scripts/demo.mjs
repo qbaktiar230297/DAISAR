@@ -18,7 +18,7 @@ async function probe() {
 }
 
 function ready() {
-  console.log(`Демоверсия ARLAN: ${url}/#/login`);
+  console.log(`Демоверсия DAISAR: ${url}/#/login`);
   console.log('Статус «Сотрудник», логин batyrov.me, пароль Arlan2026.');
   if (process.platform === 'win32' && process.argv.includes('--open')) {
     const launch = spawn('cmd.exe', ['/d', '/c', 'start', '', url + '/#/login'], { windowsHide: true, stdio: 'ignore' });

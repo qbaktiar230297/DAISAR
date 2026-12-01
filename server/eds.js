@@ -35,7 +35,7 @@ export function loadTrust(force = false) {
           const selfSigned = Buffer.compare(Buffer.from(c.issuer.toSchema().toBER()), Buffer.from(c.subject.toSchema().toBER())) === 0;
           (selfSigned ? roots : intermediates).push(c);
         }
-      } catch (e) { console.error('[ARLAN] ЭЦП: пропущен файл', f, '-', e.message); }
+      } catch (e) { console.error('[DAISAR] ЭЦП: пропущен файл', f, '-', e.message); }
     }
   }
   cache = { roots, intermediates, dir };

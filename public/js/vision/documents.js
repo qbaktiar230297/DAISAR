@@ -104,7 +104,7 @@ function compare(root, { bind, report, alive }) {
 }
 
 function award(root, { bind, report, alive }) {
-  root.innerHTML = `<p class="muted">Сфотографируйте надпись на награде или удостоверении. ARLAN предложит название и тип. Перед сохранением проверьте поля.</p>
+  root.innerHTML = `<p class="muted">Сфотографируйте надпись на награде или удостоверении. DAISAR предложит название и тип. Перед сохранением проверьте поля.</p>
     ${imageInput('vd-file', 'Фото награды')}${imageInput('vd-proof', 'Фото удостоверения · по желанию')}
     <button class="btn primary" id="vd-run">Подготовить черновик</button>`;
   bind('#vd-run', async () => {
@@ -170,11 +170,11 @@ function redact(root, { bind, report, alive }) {
   });
   bind('#vd-download', async () => {
     if (!original || !masks.length) throw new Error('Сначала закройте хотя бы одну область.');
-    download(await canvasBlob(preview), 'arlan-redacted.png');
+    download(await canvasBlob(preview), 'daisar-redacted.png');
   });
   async function shareFile() {
     if (!original || !masks.length) throw new Error('Сначала закройте хотя бы одну область.');
-    return new File([await canvasBlob(preview)], 'arlan-redacted.png', { type: 'image/png' });
+    return new File([await canvasBlob(preview)], 'daisar-redacted.png', { type: 'image/png' });
   }
   bind('#vd-to-docs', async () => {
     const draftFile = await shareFile();

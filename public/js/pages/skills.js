@@ -19,7 +19,7 @@ export async function render({ root, query, alive }) {
   if (!alive()) return;
   const back = isMe ? '#/profile' : `#/u/${uid}`;
   if (r.hidden) {
-    root.innerHTML = `<div class="page">${pageHeader({ title: 'Профессиональные навыки', sub: r.owner.full_name, back })}<div class="card locked">${icon('lock', 34)}<div>Пользователь скрыл свои показатели</div></div></div>`;
+    root.innerHTML = `<div class="page workspace-secondary skills-page">${pageHeader({ title: 'Профессиональные навыки', sub: r.owner.full_name, back })}<div class="card locked">${icon('lock', 34)}<div>Пользователь скрыл свои показатели</div></div></div>`;
     return;
   }
   const s = r.skills;
@@ -39,7 +39,7 @@ export async function render({ root, query, alive }) {
   const intRows = `<div class="srow"><span class="dot" style="background:${COLORS.interview}"></span><span>Оценка</span><span></span><span class="gr ${gradeClass(s.interview.grade)}">${s.interview.grade || 'Ожидает'}</span></div>${s.interview.note ? `<div class="srow" style="display:block"><span class="muted small">${esc(s.interview.note)}</span></div>` : ''}`;
   const foot = (href, label) => (isMe ? `<a class="btn sm block mt12" href="${href}">${label}</a>` : '');
 
-  root.innerHTML = `<div class="page">${pageHeader({ title: 'Профессиональные навыки', sub: isMe ? '' : r.owner.full_name, back, right: `<button class="iconbtn" data-act="info" aria-label="Как считается">${icon('info', 20)}</button>` })}
+  root.innerHTML = `<div class="page workspace-secondary skills-page">${pageHeader({ title: 'Профессиональные навыки', sub: isMe ? '' : r.owner.full_name, back, right: `<button class="iconbtn" data-act="info" aria-label="Как считается">${icon('info', 20)}</button>` })}
     <div class="card score-card mb12">${ring({ pct: s.level * 10, size: 128, value: s.level.toFixed(1), sub: 'из 10' })}
       <div class="mini"><div class="muted small" style="font-weight:600">Уровень профессионализма</div>
         <div class="r"><span>Проф. навыки</span><span class="progress green"><i style="width:${s.professional}%"></i></span><b>${s.professional}%</b></div>
@@ -53,7 +53,7 @@ export async function render({ root, query, alive }) {
       ${card('interview', 'Результаты собеседования', 'user-round', s.interview.pct, intRows)}
       <section class="card"><div class="row between"><h3>Служебные показатели</h3><b class="c-blue" style="font-size:20px">${s.service.pct ?? '—'}${s.service.pct == null ? '' : '%'}</b></div>${progress(s.service.pct ?? 0)}
         <p class="muted small mt8">Выполнено задач: ${s.service.tasks.done} из ${s.service.tasks.total}.${s.service.pct == null ? ' Показатель появится после первых служебных задач.' : ''}</p>${isMe ? `<a class="btn sm block mt12" href="#/activity/tasks">${icon('list-checks', 16)} Мои задачи</a>` : ''}</section>
-      ${isMe && state.config.ai ? `<section class="card ai-card"><div class="row"><span class="news-ic">${icon('sparkles', 22)}</span><div class="grow"><b>План подготовки от ИИ</b><div class="small muted">Персональный план на 7 дней по вашим показателям</div></div></div><button class="btn primary block mt12" data-act="ai-plan">${icon('sparkles', 16)} Составить план</button></section>` : ''}
+      ${isMe && state.config.ai ? `<section class="card ai-card"><h3>План подготовки от ИИ</h3><p class="small muted mt8">План на 7 дней по вашим показателям</p><button class="btn mt12" data-act="ai-plan">Составить план</button></section>` : ''}
       <section class="card" id="extra"></section>
     </div></div></div>`;
 
@@ -61,8 +61,8 @@ export async function render({ root, query, alive }) {
   const extra = root.querySelector('#extra');
   const drawExtra = () => {
     extra.innerHTML = `<div class="row between"><h3>Доп. навыки</h3><b class="c-gold" style="font-size:20px">${s.extra.pct}%</b></div>${progress(s.extra.pct, 'gold')}
-      <div class="mt12">${s.extra.skills.length ? s.extra.skills.map(k => `<div class="mb12"><div class="row between small"><span>${esc(k.name)}</span>${isMe ? `<span class="row gap6"><b data-lv="${k.id}">${k.level}%</b><button class="btn sm icon danger" data-act="del-skill" data-id="${k.id}" aria-label="Удалить" style="min-height:28px;width:28px">${icon('x', 14)}</button></span>` : `<b>${k.level}%</b>`}</div>
-        ${isMe ? `<input type="range" min="0" max="100" step="5" value="${k.level}" data-range="${k.id}" style="width:100%;accent-color:#f6c765" aria-label="${esc(k.name)}">` : progress(k.level, 'gold')}</div>`).join('') : `<p class="muted small">Навыки не указаны.</p>`}</div>
+      <div class="mt12">${s.extra.skills.length ? s.extra.skills.map(k => `<div class="mb12"><div class="row between small"><span>${esc(k.name)}</span>${isMe ? `<span class="row gap8"><b data-lv="${k.id}">${k.level}%</b><button class="btn sm icon danger skill-remove" data-act="del-skill" data-id="${k.id}" aria-label="Удалить навык «${esc(k.name)}»">${icon('trash-2', 16)}</button></span>` : `<b>${k.level}%</b>`}</div>
+        ${isMe ? `<input type="range" min="0" max="100" step="5" value="${k.level}" data-range="${k.id}" class="skill-range" aria-label="${esc(k.name)}">` : progress(k.level)}</div>`).join('') : `<p class="muted small">Навыки не указаны</p>`}</div>
       <p class="muted small">Курсы: начато ${s.extra.courses_started} из ${s.extra.courses_total}.</p>
       ${isMe ? `<div class="row mt12"><button class="btn sm grow" data-act="add-skill">${icon('plus', 16)} Добавить навык</button><a class="btn sm grow" href="#/prep/courses">${icon('graduation-cap', 16)} Курсы</a></div>` : ''}`;
     const save = debounce(async (id, level) => { try { await patch(`/api/extra-skills/${id}`, { level }); const f = await get('/api/skills'); s.extra = f.skills.extra; s.level = f.skills.level; extra.querySelector('.progress > i').style.width = s.extra.pct + '%'; extra.querySelector('b.c-gold').textContent = s.extra.pct + '%'; } catch (e) { toast(e.message, 'err'); } }, 400);

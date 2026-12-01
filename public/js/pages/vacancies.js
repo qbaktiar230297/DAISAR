@@ -1,4 +1,4 @@
-// Вакансии (как hh.kz): открытый список с поиском и фильтрами, карточка вакансии, отклик, размещение и отклики к своим вакансиям.
+// Вакансии: открытый список с поиском и фильтрами, карточка, отклики и размещение.
 // Список и карточки видны без входа; отклик и размещение — после входа.
 import { get, post, patch, del } from '../api.js';
 import { state } from '../state.js';
@@ -16,13 +16,15 @@ const lines = (t) => String(t || '').split('\n').map(x => x.trim()).filter(Boole
 const ul = (t) => { const l = lines(t); return l.length ? `<ul class="vac-ul">${l.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''; };
 const initial = (s) => esc(String(s || '?').trim().charAt(0).toUpperCase());
 const APP_CLASS = { new: '', viewed: 'blue', invited: 'green', rejected: 'red' };
+const vacancyMeta = (v) => [v.city, v.employment_label, v.experience_label, v.category_label]
+  .filter(Boolean).map(value => `<span>${esc(value)}</span>`).join('<span class="work-meta-separator" aria-hidden="true">·</span>');
 
 /** Оболочка для гостей (без входа): верхняя полоса с кнопкой «Войти». Для вошедших — обычная страница внутри приложения. */
 function shell(ctx, inner, wide = true) {
-  if (!ctx.anon) return `<div class="page ${wide ? 'wide' : ''}">${inner}</div>`;
-  return `<div class="pub"><header class="pub-bar"><a class="pub-brand" href="#/vacancies">ARLAN <span>Вакансии</span></a><span class="grow"></span>
+  if (!ctx.anon) return `<div class="page work-page vacancy-page ${wide ? 'wide' : ''}">${inner}</div>`;
+  return `<div class="pub"><header class="pub-bar"><a class="pub-brand" href="#/vacancies"><span class="vac-brand-mark">${icon('shield-check', 18)}</span>DAISAR</a><span class="grow"></span>
     <a class="btn sm ghost" href="#/start">Выбрать статус</a><a class="btn sm primary" href="#/login" data-return>Войти</a></header>
-    <div class="page ${wide ? 'wide' : ''}">${inner}</div></div>`;
+    <main class="page work-page vacancy-page ${wide ? 'wide' : ''}">${inner}</main></div>`;
 }
 const rememberReturn = (root) => root.querySelectorAll('[data-return]').forEach(a => a.addEventListener('click', () => { try { sessionStorage.setItem('arlan_return', location.hash.slice(1)); } catch { /* */ } }));
 
@@ -34,14 +36,14 @@ export async function list(ctx) {
   const st = { q: '', city: '', organization: '', category: '', employment: '', experience: '', salary_min: '', sort: 'new' };
   let meta = null, facets = null, total = 0, items = [], canPost = false, loading = false;
 
-  const sel = (name, label, opts, value) => `<div class="fgroup"><label>${label}</label><div class="inp sel"><select data-f="${name}"><option value="">Любой</option>${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(value) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div></div>`;
+  const sel = (name, label, opts, value) => `<div class="fgroup"><label for="vf-${name}">${label}</label><div class="inp sel"><select id="vf-${name}" data-f="${name}"><option value="">Любой</option>${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(value) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div></div>`;
   const card = (v) => `<a class="card vac" href="#/vacancies/${v.id}">
     <span class="vac-logo">${initial(v.organization)}</span>
     <div class="vac-main"><h3>${esc(v.title)}</h3><div class="vac-org">${esc(v.organization)}${v.department ? ` · ${esc(v.department)}` : ''}</div>
       <div class="vac-sal">${salaryText(v)}</div>
-      <div class="vac-chips">${v.city ? `<span class="chip">${icon('map-pin', 12)} ${esc(v.city)}</span>` : ''}<span class="chip">${esc(v.employment_label)}</span><span class="chip">${esc(v.experience_label)}</span><span class="chip blue">${esc(v.category_label)}</span></div>
+      <div class="work-meta mt8">${vacancyMeta(v)}</div>
       ${v.summary ? `<p class="vac-sum">${esc(v.summary)}</p>` : ''}</div>
-    <div class="vac-side"><span class="tiny muted">${timeAgo(v.created_at)}</span>${v.applied ? `<span class="chip green">${icon('check', 12)} Вы откликнулись</span>` : ''}${v.mine ? '<span class="chip gold">Ваша</span>' : ''}</div></a>`;
+    <div class="vac-side"><span class="tiny muted">${timeAgo(v.created_at)}</span>${v.applied ? '<span class="small">Вы откликнулись</span>' : ''}${v.mine ? '<span class="small">Ваша вакансия</span>' : ''}${icon('chevron-right', 16, 'vac-arrow')}</div></a>`;
 
   const q = () => { const p = new URLSearchParams(); for (const [k, v] of Object.entries(st)) if (v) p.set(k, v); return p; };
   async function load(append = false) {
@@ -62,23 +64,23 @@ export async function list(ctx) {
       f.innerHTML = sel('category', 'Категория', facets.categories.map(c => [c.value, `${c.label} (${c.n})`]), st.category) + sel('city', 'Город', facets.cities.map(c => [c.value, `${c.value} (${c.n})`]), st.city)
         + sel('organization', 'Организация', facets.organizations.map(c => [c.value, `${c.value} (${c.n})`]), st.organization)
         + sel('employment', 'Тип занятости', Object.entries(meta.employment), st.employment) + sel('experience', 'Опыт работы', Object.entries(meta.experience), st.experience)
-        + `<div class="fgroup"><label>Зарплата от, ₸</label><div class="inp"><input data-f="salary_min" type="number" inputmode="numeric" min="0" step="50000" placeholder="например, 400000" value="${esc(st.salary_min)}"></div></div>`
+        + `<div class="fgroup"><label for="vf-salary-min">Зарплата от, ₸</label><div class="inp"><input id="vf-salary-min" data-f="salary_min" type="number" inputmode="numeric" min="0" step="50000" placeholder="например, 400000" value="${esc(st.salary_min)}"></div></div>`
         + `<button class="btn ghost block" data-act="reset">Сбросить фильтры</button>`;
     }
     const active = ['city', 'organization', 'category', 'employment', 'experience', 'salary_min'].filter(k => st[k]).length;
-    root.querySelector('#fcount').textContent = active ? String(active) : '';
+    root.querySelectorAll('[data-filter-count]').forEach(el => { el.textContent = active ? String(active) : ''; });
     root.querySelector('#count').textContent = total ? `${total} ${plural(total, 'вакансия', 'вакансии', 'вакансий')}` : 'Вакансий не найдено';
     root.querySelector('#results').innerHTML = items.length ? items.map(card).join('') + (items.length < total ? `<button class="btn ghost block" data-act="more">Показать ещё (${total - items.length})</button>` : '')
       : `<div class="card">${empty('briefcase', 'По вашему запросу вакансий нет. Измените поиск или сбросьте фильтры.', '<button class="btn primary mt12" data-act="reset">Сбросить фильтры</button>')}</div>`;
     root.querySelector('#postBtn')?.classList.toggle('hidden', !canPost);
   }
 
-  root.innerHTML = shell(ctx, `${pageHeader({ title: 'Вакансии', sub: 'Работа в органах внутренних дел и подведомственных организациях',
-    right: ctx.anon ? '' : `<a class="btn sm ghost" href="#/vacancies/mine">${icon('file-check', 16)} Мои</a><a class="btn sm primary hidden" id="postBtn" href="#/vacancies/new">${icon('plus', 16)} Разместить</a>` })}
-    <div class="vac-search"><div class="inp">${icon('search', 18)}<input type="search" id="q" placeholder="Должность, организация, город" autocomplete="off"></div>
-      <select id="sort" class="vac-sort" aria-label="Сортировка"><option value="new">Сначала новые</option><option value="salary">По зарплате</option></select></div>
-    <div class="vac-layout"><aside class="card vac-filters" id="fbox"><button type="button" class="lbl vac-ft" data-act="ft" aria-expanded="false">${icon('list-filter', 16)} Фильтры <span class="vac-fn" id="fcount"></span>${icon('chevron-down', 16, 'vac-chev')}</button><div id="filters"></div></aside>
-      <section><div class="muted small mb12" id="count">Загрузка…</div><div id="results" class="col"></div></section></div>`);
+  root.innerHTML = shell(ctx, `<div class="vac-search-stage">${pageHeader({ title: 'Вакансии', sub: 'Работа в органах внутренних дел и подведомственных организациях',
+    right: ctx.anon ? '' : `<a class="btn sm" href="#/vacancies/mine">Мои отклики</a><a class="btn sm primary hidden" id="postBtn" href="#/vacancies/new">Разместить</a>` })}
+    <div class="vac-search"><div class="fgroup vac-search-field"><label for="q">Поиск вакансий</label><div class="inp">${icon('search', 16)}<input type="search" id="q" placeholder="Должность, организация, город" autocomplete="off"></div></div>
+      <div class="fgroup vac-sort-field"><label for="sort">Сортировка</label><select id="sort" class="vac-sort"><option value="new">Сначала новые</option><option value="salary">По зарплате</option></select></div></div></div>
+    <div class="vac-layout"><aside class="card vac-filters" id="fbox" aria-label="Фильтры вакансий"><h2 class="vac-filter-title">Фильтры <span class="vac-fn" data-filter-count></span></h2><button type="button" class="lbl vac-ft" data-act="ft" aria-controls="filters" aria-expanded="false">Фильтры <span class="vac-fn" data-filter-count></span>${icon('chevron-down', 16, 'vac-chev')}</button><div id="filters"></div></aside>
+      <section class="vac-results" aria-labelledby="count"><h2 class="work-frame-head"><span role="status" id="count">Загрузка…</span></h2><div id="results" class="vac-results-grid"></div></section></div>`);
   rememberReturn(root);
 
   root.addEventListener('input', debounce((e) => { if (e.target.id === 'q') { st.q = e.target.value.trim(); load(); } else if (e.target.dataset?.f === 'salary_min') { st.salary_min = e.target.value; load(); } }, 300));
@@ -114,12 +116,12 @@ export async function detail(ctx) {
           : v.open ? `<button class="btn primary block lg" data-act="apply">${icon('send', 16)} Откликнуться</button><div class="tiny muted mt8">Работодатель увидит ваш профиль и контакты.</div>` : '';
     const contacts = [v.contact_name && `<div>${icon('user', 14)} ${esc(v.contact_name)}</div>`, v.contact_phone && `<div>${icon('phone', 14)} <a href="tel:${esc(v.contact_phone.replace(/[^+\d]/g, ''))}">${esc(v.contact_phone)}</a></div>`, v.contact_email && `<div>${icon('mail', 14)} <a href="mailto:${esc(v.contact_email)}">${esc(v.contact_email)}</a></div>`].filter(Boolean).join('');
     root.innerHTML = shell(ctx, `${pageHeader({ title: v.title, sub: `${v.organization}${v.department ? ' · ' + v.department : ''}`, back: '#/vacancies' })}
-      <div class="vac-detail"><div class="card vac-body">
+      <div class="vac-detail" aria-label="О вакансии"><div class="card vac-body">
         ${closedNote}<div class="vac-sal lg">${salaryText(v)}</div>
-        <div class="vac-chips mb12">${v.city ? `<span class="chip">${icon('map-pin', 12)} ${esc(v.city)}</span>` : ''}<span class="chip">${esc(v.employment_label)}</span><span class="chip">Опыт: ${esc(v.experience_label.toLowerCase())}</span><span class="chip blue">${esc(v.category_label)}</span>${v.positions > 1 ? `<span class="chip">Мест: ${v.positions}</span>` : ''}</div>
+        <div class="work-meta mb12">${vacancyMeta(v)}${v.positions > 1 ? `<span class="work-meta-separator" aria-hidden="true">·</span><span>Мест: ${v.positions}</span>` : ''}</div>
         ${v.summary ? `<p class="vac-lead">${esc(v.summary)}</p>` : ''}
         ${section('Обязанности', ul(v.duties))}${section('Требования', ul(v.requirements) + (v.education ? `<p class="small muted">Образование: ${esc(v.education)}</p>` : ''))}${section('Условия', ul(v.conditions))}</div>
-      <aside class="vac-aside"><div class="card">${applyBlock}</div>
+      <aside class="vac-aside"><div class="card vac-apply-card">${applyBlock}</div>
         <div class="card small"><div class="vac-fact"><span class="muted">Организация</span><b>${esc(v.organization)}</b></div>${v.department ? `<div class="vac-fact"><span class="muted">Подразделение</span><b>${esc(v.department)}</b></div>` : ''}
           <div class="vac-fact"><span class="muted">Опубликовано</span><b>${fmtDate(v.created_at)}</b></div>${v.deadline ? `<div class="vac-fact"><span class="muted">Приём до</span><b>${fmtDate(v.deadline)}</b></div>` : ''}<div class="vac-fact"><span class="muted">Просмотров</span><b>${v.views}</b></div></div>
         ${contacts ? `<div class="card small vac-contacts"><div class="lbl">Контакты</div>${contacts}</div>` : ''}
@@ -157,7 +159,7 @@ export async function form({ root, params, alive }) {
   if (params.id) { try { v = (await get(`/api/vacancies/${params.id}`)).item; } catch { location.hash = '#/vacancies/mine'; return; } if (!v.mine) { location.hash = `#/vacancies/${params.id}`; return; } }
   const opt = (o) => Object.entries(o).map(([value, label]) => ({ value, label }));
   const val = (k, d = '') => v?.[k] ?? d;
-  root.innerHTML = `<div class="page wide">${pageHeader({ title: v ? 'Изменить вакансию' : 'Новая вакансия', sub: 'Вакансию увидят все посетители', back: v ? `#/vacancies/${v.id}` : '#/vacancies/mine' })}
+  root.innerHTML = `<div class="page wide work-page vacancy-page">${pageHeader({ title: v ? 'Изменить вакансию' : 'Новая вакансия', sub: 'Вакансию увидят все посетители', back: v ? `#/vacancies/${v.id}` : '#/vacancies/mine' })}
     <form class="card vac-form" novalidate id="vf">
       <div class="vf-grid">${field({ name: 'title', label: 'Должность', value: val('title'), maxlength: 140, icon: 'briefcase' })}${field({ name: 'organization', label: 'Организация', value: val('organization', meta.org), maxlength: 160, icon: 'building-2' })}
         ${field({ name: 'department', label: 'Подразделение', value: val('department', v ? '' : meta.department), maxlength: 160 })}${field({ name: 'city', label: 'Город', value: val('city'), maxlength: 80, icon: 'map-pin' })}
@@ -198,7 +200,7 @@ export async function mine({ root, alive, query }) {
       : (posted.items.length ? `<div class="col">${posted.items.map(x => `<div class="card"><a class="row" href="#/vacancies/${x.id}" style="color:inherit"><span class="vac-logo">${initial(x.organization)}</span><div class="grow" style="min-width:0"><b class="ellipsis" style="display:block">${esc(x.title)}</b><div class="muted small ellipsis">${esc(x.organization)}${x.city ? ' · ' + esc(x.city) : ''}</div></div><span class="chip ${x.open ? 'green' : ''}">${x.open ? 'Открыта' : 'Закрыта'}</span></a>
         <div class="row mt12" style="gap:8px"><a class="btn sm grow" href="#/vacancies/${x.id}/applications">${icon('users', 14)} Отклики: ${x.applications ?? 0}</a><a class="btn sm ghost" href="#/vacancies/${x.id}/edit">${icon('pencil', 14)}</a><span class="tiny muted" style="align-self:center">${x.views} просм.</span></div></div>`).join('')}</div>`
         : `<div class="card">${empty('briefcase', 'Вы пока не размещали вакансий.', '<a class="btn primary mt12" href="#/vacancies/new">Разместить вакансию</a>')}</div>`);
-    root.innerHTML = `<div class="page wide">${pageHeader({ title: 'Мои вакансии и отклики', back: '#/vacancies', right: posted.can_post ? `<a class="btn sm primary" href="#/vacancies/new">${icon('plus', 16)} Разместить</a>` : '' })}
+    root.innerHTML = `<div class="page wide work-page vacancy-page">${pageHeader({ title: 'Мои вакансии и отклики', back: '#/vacancies', right: posted.can_post ? `<a class="btn sm primary" href="#/vacancies/new">${icon('plus', 16)} Разместить</a>` : '' })}
       ${posted.can_post ? `<div class="seg mb12"><button class="${tab === 'apps' ? 'on' : ''}" data-act="tab" data-t="apps">Мои отклики (${apps.items.length})</button><button class="${tab === 'posted' ? 'on' : ''}" data-act="tab" data-t="posted">Мои вакансии (${posted.items.length})</button></div>` : ''}${body}</div>`;
   };
   draw();
@@ -210,7 +212,7 @@ export async function applications({ root, params, alive }) {
   try { r = await get(`/api/vacancies/${params.id}/applications`); } catch (e) { root.innerHTML = `<div class="page">${pageHeader({ title: 'Отклики', back: '#/vacancies/mine' })}<div class="card">${empty('shield-check', esc(e.message))}</div></div>`; return; }
   if (!alive()) return;
   const draw = () => {
-    root.innerHTML = `<div class="page wide">${pageHeader({ title: 'Отклики', sub: r.vacancy.title, back: `#/vacancies/${r.vacancy.id}` })}
+    root.innerHTML = `<div class="page wide work-page vacancy-page">${pageHeader({ title: 'Отклики', sub: r.vacancy.title, back: `#/vacancies/${r.vacancy.id}` })}
       ${r.items.length ? `<div class="col">${r.items.map(a => `<div class="card"><div class="row" style="align-items:flex-start"><a href="#/u/${a.user.id}" style="color:inherit" class="row grow">${avatar(a.user, 'lg')}<div class="grow" style="min-width:0"><b>${esc(a.user.full_name)}</b><div class="small muted">${esc(a.user.rank || '')}${a.user.position ? ' · ' + esc(a.user.position) : ''}</div>
         <div class="tiny muted">${[a.user.education, a.user.specialty].filter(Boolean).map(esc).join(', ')}</div></div></a><span class="chip ${APP_CLASS[a.status]}">${esc(a.status_label)}</span></div>
         ${a.message ? `<p class="mt12 vac-msg">${esc(a.message)}</p>` : ''}

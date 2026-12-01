@@ -6,15 +6,14 @@ import {
 } from '../ui.js';
 import { STORAGES, KEY_TYPES, connect, signCms, NcaError, edsOriginOk, localUrl } from '../nca.js';
 import { openPrivacy } from '../components.js';
-import { confetti } from '../fx.js';
 import { mountPhoneButton } from '../phone.js';
 import { personalFormHTML, bindPersonalForm, validatePersonal, openAwardForm, openDocForm, awardThumb, docRowHTML, changeDocumentSharing, serviceFieldsHTML } from '../components.js';
 
 const ROLES = [
-  { id: 'candidate', title: 'Кандидат', icon: 'clipboard-check', desc: 'Подготовка к поступлению на службу, обучение, тесты' },
-  { id: 'employee', title: 'Сотрудник', icon: 'briefcase', desc: 'Доступ к личному профилю, KPI, обучению и сервисам' },
-  { id: 'leader', title: 'Руководитель', icon: 'users', desc: 'Показатели и аналитика вашего подразделения' },
-  { id: 'veteran', title: 'Пенсионер', icon: 'medal', desc: 'Доступ к архиву достижений, статусу и сообществу' },
+  { id: 'candidate', title: 'Кандидат', icon: 'clipboard-check', desc: 'Подготовка к поступлению и вакансии' },
+  { id: 'employee', title: 'Сотрудник', icon: 'briefcase', desc: 'Задачи, подготовка и служебные заявки' },
+  { id: 'leader', title: 'Руководитель', icon: 'users', desc: 'Готовность и показатели подразделения' },
+  { id: 'veteran', title: 'Пенсионер', icon: 'medal', desc: 'Сообщество, мероприятия и архив наград' },
 ];
 
 export const getRole = () => sessionStorage.getItem('arlan_role') || 'employee';
@@ -24,39 +23,62 @@ const DEMO = [
   ['candidate.demo', 'candidate', 'Кандидат'], ['batyrov.me', 'employee', 'Сотрудник'], ['leader.demo', 'leader', 'Руководитель'], ['veteran.demo', 'veteran', 'Пенсионер'],
 ];
 
+
+function authMasthead(action = '') {
+  return `<header class="access-masthead">
+    <a class="access-brand" href="#/start" aria-label="DAISAR, выбор статуса"><span class="access-mark">${icon('shield-check', 20)}</span><span>DAISAR</span></a>
+    ${action}
+  </header>`;
+}
+
+function authUtilityLink(href, label, glyph = 'chevron-right') {
+  return `<a class="access-utility" href="${href}"><span>${label}</span>${icon(glyph, 16)}</a>`;
+}
 // =============================================================================================
 // 1. Выбор статуса
 // =============================================================================================
 export async function start({ root }) {
-  const sel = getRole();
-  // только выбор статуса: нажатие на карточку сразу ведёт ко входу/регистрации с этим статусом
-  root.innerHTML = `<div class="auth start-only"><main class="auth-inner entry-frame">
-    <section class="entry-hero">
-      <div class="entry-brand"><span class="brand-mark">${icon('shield-check', 22)}</span><span>ARLAN</span></div>
-      <div class="entry-copy">
-        <div class="entry-eyebrow">МВД Республики Казахстан</div>
-        <h1>Цифровой<br><em>кабинет</em></h1>
-        <p>Служебные сервисы, обучение и подготовка к поступлению.</p>
+  root.innerHTML = `<div class="auth access access-start"><div class="access-frame wrap">
+    <a class="skip-view" href="#access-main">К содержимому</a>
+    ${authMasthead(authUtilityLink('#/vacancies', 'Вакансии'))}
+    <main id="access-main" tabindex="-1"><section class="access-main" aria-labelledby="access-title">
+      <div class="access-intro">
+        <picture class="access-scene" aria-hidden="true">
+          <source media="(max-width: 639px)" srcset="/img/arlan-blue-hour-small.webp">
+          <img class="motion-photo" src="/img/arlan-blue-hour.webp" alt="" width="1536" height="864" fetchpriority="high">
+        </picture>
+        <h1 id="access-title">Кабинет <br>МВД РК</h1>
+        <p class="access-description">Задачи, документы и подготовка к службе</p>
       </div>
-    </section>
-    <section class="entry-roles" aria-labelledby="entry-role-title">
-      <h2 id="entry-role-title">Как вы входите?</h2>
-      <p>Выберите статус, чтобы открыть нужный кабинет.</p>
-      <div class="statuses">${ROLES.map(r => `<button type="button" class="status ${r.id === sel ? 'on' : ''}" data-act="pick" data-id="${r.id}">
-        <span class="entry-role-icon">${icon(r.icon, 22)}</span>
-        <span class="info"><span class="t">${r.title}</span><span class="d">${r.desc}</span></span>
-        <span class="chev">${icon('arrow-right', 18)}</span></button>`).join('')}</div>
-      <div data-entry-phone></div>
-    </section>
-  </main></div>`;
-  actions(root, {
-    pick: (el) => {
-      setRole(el.dataset.id);
-      root.querySelectorAll('.status').forEach(b => b.classList.toggle('on', b === el));
-      go('#/login');
-    },
+      <div class="access-roles" role="group" aria-labelledby="entry-role-title">
+        <div class="access-section-head"><h2 id="entry-role-title">Выберите кабинет</h2><div data-entry-phone></div></div>
+        <div class="access-role-list">${ROLES.map(role => `<button type="button" class="access-role" data-act="pick" data-id="${role.id}">
+          ${icon(role.icon, 24, 'access-role-icon')}
+          <span class="access-role-label"><strong>${role.title}</strong><small>${role.desc}</small></span>
+          ${icon('chevron-right', 16)}
+        </button>`).join('')}</div>
+      </div>
+      <figure class="access-preview" aria-labelledby="access-preview-caption">
+        <figcaption id="access-preview-caption">Пример записи в физкарте</figcaption>
+        <div class="access-preview-window">
+          <p class="access-preview-title">Подтягивания</p>
+          <dl class="access-preview-results">
+            <div><dt>Факт</dt><dd>Результат подхода</dd></div>
+            <div><dt>Норматив</dt><dd>По вашей категории</dd></div>
+          </dl>
+        </div>
+      </figure>
+    </section></main>
+  </div></div>`;
+  actions(root, { pick: (element) => {
+    setRole(element.dataset.id);
+    go('#/login');
+  } });
+  root.querySelector('.skip-view').addEventListener('click', (event) => {
+    event.preventDefault();
+    root.querySelector('#access-main').focus();
   });
-  mountPhoneButton(root.querySelector('[data-entry-phone]'), 'btn ghost block mt16');
+  mountPhoneButton(root.querySelector('[data-entry-phone]'), 'btn ghost sm');
 }
 
 // =============================================================================================
@@ -98,7 +120,7 @@ async function openEds({ remember }) {
         const signature = await signCms(ws, ch.data, { storage: v.storage, keyType: v.keyType });
         const r = await post('/api/auth/eds/login', { id: ch.id, signature, remember, role: getRole() });
         if (r.registered) {
-          state.me = r.user; toast(`Добро пожаловать, ${r.user.full_name.split(' ')[1] || r.user.login}!`, 'ok');
+          state.me = r.user; toast('Вход выполнен', 'ok');
           go(r.user.onboarded ? '#/' : '#/register'); return;
         }
         // ИИН подтверждён подписью, но аккаунта нет — продолжаем регистрацию с предзаполненными данными
@@ -116,28 +138,27 @@ async function openEds({ remember }) {
 
 export async function login({ root }) {
   const role = getRole();
-  root.innerHTML = `<div class="auth solo"><div class="auth-inner">
-    <div class="auth-wordmark">ARLAN</div>
-    <a class="iconbtn" href="#/start" aria-label="Назад">${icon('arrow-left', 20)}</a>
-    <h1>Вход в систему</h1><p class="lead">Введите учётные данные<br>для доступа к подразделению</p>
-    <p class="center mb12"><span class="chip ${role === 'leader' ? 'gold' : role === 'veteran' ? 'green' : 'blue'}">Статус: ${ROLE_RU[role]}</span> <a class="small" href="#/start" style="margin-left:6px">изменить</a></p>
-    <form class="form" id="lf" novalidate autocomplete="on">
-      <div class="alert err hidden" data-err role="alert"></div>
-      <div class="fgroup" data-field="login"><div class="inp lbl-in">${icon('user', 22)}<span class="stack"><small>Логин</small><input name="login" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="логин, e-mail или ИИН" required></span></div><div class="ferr hidden"></div></div>
-      <div class="fgroup" data-field="password"><div class="inp lbl-in">${icon('lock', 22)}<span class="stack"><small>Пароль</small><input name="password" type="password" autocomplete="current-password" placeholder="••••••••" required></span><button type="button" class="end" data-act="eye" aria-label="Показать пароль">${icon('eye-off', 20)}</button></div><div class="ferr hidden"></div></div>
-      ${chk('remember', 'Запомнить меня', true)}
-      <button class="btn primary block" type="submit">Войти</button>
-      <a class="btn block" href="#/register" style="border-color:rgba(120,220,160,.55);color:#9ff0c5;background:rgba(53,211,154,.08)">${icon('user-plus', 18)} Регистрация</a>
-      <div class="center"><a href="#/forgot" class="linkbtn">Забыли пароль?</a></div>
-      <div class="center"><a href="#/vacancies" class="linkbtn">Вакансии — смотреть без входа</a></div>
-      <div class="or">или</div>
-      <button type="button" class="btn block" data-act="eds">${icon('key-round', 20)} Войти через ЭЦП</button>
-    </form>
-    <div class="shield-note">${icon('shield-check', 22)}<span>Доступ предоставляется в соответствии с вашей должностью и полномочиями. Вы автоматически будете перенаправлены в ваше подразделение.</span></div>
-    ${state.config.demo ? `<div class="demo-box"><b style="color:var(--text)">Демо-доступ</b> — пароль для всех: <code>Arlan2026</code>
-      <div class="chips">${DEMO.map(([l, r, t]) => `<button type="button" data-act="demo" data-login="${l}" data-role="${r}">${t}</button>`).join('')}</div></div>` : ''}
+  root.innerHTML = `<div class="auth access access-login"><div class="access-frame">
+    ${authMasthead(authUtilityLink('#/vacancies', 'Вакансии'))}
+    <main class="access-login-layout">
+      <section class="auth-inner access-auth-panel" aria-labelledby="access-login-title">
+        <div class="access-login-role"><span>Статус <strong data-current-role>${ROLE_RU[role]}</strong></span><a href="#/start">Изменить</a></div>
+        <h1 id="access-login-title">Вход в DAISAR</h1>
+        <form class="form" id="lf" novalidate autocomplete="on">
+          <div class="alert err hidden" data-err role="alert"></div>
+          <div class="fgroup" data-field="login"><div class="inp lbl-in"><span class="stack"><label for="access-login-field">Логин, e-mail или ИИН</label><input id="access-login-field" name="login" autocomplete="username" autocapitalize="none" spellcheck="false" required></span></div><div class="ferr hidden"></div></div>
+          <div class="fgroup" data-field="password"><div class="inp lbl-in"><span class="stack"><label for="access-password">Пароль</label><input id="access-password" name="password" type="password" autocomplete="current-password" required></span><button type="button" class="end" data-act="eye" aria-label="Показать пароль">${icon('eye-off', 20)}</button></div><div class="ferr hidden"></div></div>
+          <div class="access-form-options">${chk('remember', 'Запомнить меня', true)}<a href="#/forgot" class="linkbtn">Забыли пароль?</a></div>
+          <button class="btn primary block" type="submit">Войти</button>
+          <button type="button" class="btn block" data-act="eds">${icon('key-round', 18)} Войти через ЭЦП</button>
+        </form>
+        <div class="access-form-links"><a href="#/register">Создать аккаунт</a><span data-login-phone></span></div>
+        ${state.config.demo ? `<div class="demo-box"><strong>Демо-доступ</strong><small>Пароль для всех: <code>Arlan2026</code></small>
+          <div class="chips">${DEMO.map(([l, r, t]) => `<button type="button" data-act="demo" data-login="${l}" data-role="${r}">${t}</button>`).join('')}</div></div>` : ''}
+      </section>
+    </main>
   </div></div>`;
-  mountPhoneButton(root.querySelector('.auth-inner'), 'btn ghost block mt12');
+  mountPhoneButton(root.querySelector('[data-login-phone]'), 'btn ghost sm');
   const form = root.querySelector('#lf');
   bindClearOnInput(form);
   const errBox = root.querySelector('[data-err]');
@@ -145,13 +166,15 @@ export async function login({ root }) {
   actions(root, {
     eye: (el) => {
       const i = form.password; const show = i.type === 'password';
-      i.type = show ? 'text' : 'password'; el.innerHTML = icon(show ? 'eye' : 'eye-off', 20);
+      i.type = show ? 'text' : 'password';
+      el.innerHTML = icon(show ? 'eye' : 'eye-off', 20);
+      el.setAttribute('aria-label', show ? 'Скрыть пароль' : 'Показать пароль');
     },
     eds: () => openEds({ remember: form.remember.checked }),
     demo: (el) => {
       setRole(el.dataset.role);
       form.login.value = el.dataset.login; form.password.value = 'Arlan2026';
-      root.querySelector('.chip').textContent = `Статус: ${ROLE_RU[el.dataset.role]}`;
+      root.querySelector('[data-current-role]').textContent = ROLE_RU[el.dataset.role];
       errBox.classList.add('hidden');
     },
   });
@@ -166,7 +189,7 @@ export async function login({ root }) {
       try {
         const r = await post('/api/auth/login', { login: v.login.trim(), password: v.password, remember: v.remember, role: getRole() });
         state.me = r.user;
-        toast(`Добро пожаловать, ${r.user.full_name.split(' ')[1] || r.user.login}!`, 'ok');
+        toast('Вход выполнен', 'ok');
         const ret = sessionStorage.getItem('arlan_return'); sessionStorage.removeItem('arlan_return');
         go(r.user.onboarded ? (ret && ret !== '/' ? '#' + ret : '#/') : '#/register');
       } catch (err) { showErr(err.message); }
@@ -180,8 +203,10 @@ export async function login({ root }) {
 export async function forgot({ root }) {
   let step = 1, ident = '';
   const draw = (msg = '', demoCode = '') => {
-    root.innerHTML = `<div class="auth solo"><div class="auth-inner">
-      <a class="iconbtn" href="#/login" aria-label="Назад">${icon('arrow-left', 20)}</a>
+    root.innerHTML = `<div class="auth access access-simple"><div class="access-frame">
+      ${authMasthead()}
+      <main class="auth-inner access-auth-panel">
+      <a class="access-back" href="#/login">${icon('arrow-left', 18)} Вернуться ко входу</a>
       <h1>Восстановление пароля</h1>
       <p class="lead">${step === 1 ? 'Введите логин или e-mail — мы отправим код подтверждения' : 'Введите код и придумайте новый пароль'}</p>
       <form class="form" novalidate>
@@ -191,7 +216,7 @@ export async function forgot({ root }) {
           ? field({ name: 'login', label: 'Логин или e-mail', icon: 'user', required: true, value: ident })
           : `${field({ name: 'code', label: 'Код из 6 цифр', icon: 'key-round', inputmode: 'numeric', maxlength: 6 })}${field({ name: 'password', label: 'Новый пароль', icon: 'lock', type: 'password', hint: 'Не менее 8 символов, заглавная и строчная буквы, цифра' })}`}
         <button class="btn primary block" type="submit">${step === 1 ? 'Получить код' : 'Сменить пароль'}</button>
-      </form></div></div>`;
+      </form></main></div></div>`;
     const form = root.querySelector('form');
     bindClearOnInput(form);
     const errBox = form.querySelector('[data-err]');
@@ -235,10 +260,17 @@ export async function register({ root }) {
 
   const dots = () => `<div class="dots">${Array.from({ length: STEPS }, (_, i) => `<i class="${i + 1 < step ? 'done' : ''} ${i + 1 === step ? 'on' : ''}"></i>`).join('')}</div>`;
   const shell = (title, sub, inner, { right = '', back = true } = {}) => {
-    root.innerHTML = `<div class="auth"><div class="auth-inner" style="max-width:560px">
+    const stageNames = ['Личные данные', 'Служба', 'Аккаунт', 'Документы', 'Награды', 'Приватность', 'Завершение'];
+    root.innerHTML = `<div class="auth access access-registration"><div class="access-frame">
+    ${authMasthead()}
+    <main class="access-register-layout"><aside class="access-register-side">
+      <h2>Регистрация</h2>
+      <p>${ROLE_RU[SHARE.role]}</p>
+      <ol class="access-step-list">${stageNames.map((label, i) => `<li ${i + 1 === step ? 'aria-current="step"' : ''} class="${i + 1 < step ? 'is-done' : ''}"><span>${i + 1 < step ? icon('check', 14) : i + 1}</span>${label}</li>`).join('')}</ol>
+    </aside><div class="auth-inner access-auth-panel access-register-form">
       <div class="wiz-head">${back && (step > 1 && !(state.me && step === 4)) ? `<button class="iconbtn" data-act="back" aria-label="Назад">${icon('arrow-left', 20)}</button>` : step === 1 ? `<a class="iconbtn" href="#/login" aria-label="Назад">${icon('arrow-left', 20)}</a>` : '<span style="width:42px"></span>'}${dots()}<span class="tiny muted nowrap">${step}/${STEPS}</span></div>
       <div class="wiz-title"><div><h1>${title}</h1><p>${sub}</p></div>${right}</div>
-      ${inner}</div></div>`;
+      ${inner}</div></main></div></div>`;
   };
 
   const saveStep = (n, done = false) => patch('/api/me/onboarding', { step: n, done }).then(() => { if (state.me) { state.me.onboarding_step = n; if (done) state.me.onboarded = true; } });
@@ -248,7 +280,7 @@ export async function register({ root }) {
     const d = SHARE.data;
     shell('Первичные данные', 'Заполните основную информацию', `
       <form class="form" id="wf" novalidate>${personalFormHTML(d, meta, { lockIin: !!sessionStorage.getItem('arlan_eds_ticket') })}
-        <div class="wiz-foot"><button class="btn primary block" type="submit">Продолжить</button><p class="center tiny muted mt8">${icon('lock', 12)} Ваши данные защищены</p></div>
+        <div class="wiz-foot"><button class="btn primary block" type="submit">Продолжить</button></div>
       </form>`, {
       right: `<div class="avatar-pick"><span class="avatar" data-act="avatar" id="avprev">${SHARE.avatar ? `<img src="${esc(URL.createObjectURL(SHARE.avatar))}" alt="">` : icon('user-round', 40)}</span><span class="cam" data-act="avatar">${icon('camera', 15)}</span><input type="file" accept="image/*" class="sr" id="avfile" tabindex="-1"></div>`,
     });
@@ -331,7 +363,7 @@ export async function register({ root }) {
           }
           sessionStorage.removeItem('arlan_wiz'); sessionStorage.removeItem('arlan_eds_ticket'); SHARE.data = {}; SHARE.avatar = null;
           await saveStep(4);
-          toast('Аккаунт создан!', 'ok');
+          toast('Аккаунт создан', 'ok');
           step = 4; render();
         } catch (err) {
           if (err.field === 'login' || err.field === 'password') showFieldError(form, err.field, err.message);
@@ -380,7 +412,7 @@ export async function register({ root }) {
   const step7 = async () => {
     const r = await get(`/api/users/${state.me.id}`);
     const pct = r.completeness;
-    shell('Всё готово!', 'Профиль создан', `
+    shell('Регистрация завершена', 'Профиль создан', `
       <div class="card center" style="padding:26px 16px">
         <div style="width:74px;height:74px;margin:0 auto 12px;border-radius:50%;display:grid;place-items:center;background:rgba(53,211,154,.16);color:var(--green)">${icon('check-check', 38)}</div>
         <h2>${esc(state.me.full_name)}</h2><p class="muted mt8">${ROLE_RU[state.me.role]}</p>
@@ -407,7 +439,7 @@ export async function register({ root }) {
         await saveStep(7); step = 7; render();
       });
     },
-    finish: async (el) => { await withLoading(el, async () => { await saveStep(7, true); toast('Добро пожаловать в ARLAN!', 'ok'); go('#/'); confetti(120); }); },
+    finish: async (el) => { await withLoading(el, async () => { await saveStep(7, true); toast('Регистрация завершена', 'ok'); go('#/'); }); },
   };
   actions(root, handlers);
 
@@ -429,7 +461,9 @@ export async function register({ root }) {
 // Первичная настройка: создание первого администратора на пустой базе
 // =============================================================================================
 export async function setup({ root }) {
-  root.innerHTML = `<div class="auth solo"><div class="auth-inner" style="max-width:520px">
+  root.innerHTML = `<div class="auth access access-simple"><div class="access-frame">
+    ${authMasthead()}
+    <main class="auth-inner access-auth-panel">
     <h1>Первичная настройка</h1><p class="lead">Создайте аккаунт администратора (кадровой службы). Код настройки напечатан в консоли сервера при запуске.</p>
     <form class="form" id="sf" novalidate>
       <div class="alert err hidden" data-err role="alert"></div>
@@ -441,7 +475,7 @@ export async function setup({ root }) {
       ${field({ name: 'email', label: 'E-mail', icon: 'mail', type: 'email', autocomplete: 'email', required: true })}
       ${field({ name: 'password', label: 'Пароль', icon: 'lock', type: 'password', autocomplete: 'new-password', hint: 'Не менее 8 символов, заглавная и строчная буквы, цифра', required: true })}
       <button class="btn primary block" type="submit">Создать администратора</button>
-    </form></div></div>`;
+    </form></main></div></div>`;
   const form = root.querySelector('#sf');
   bindClearOnInput(form);
   form.addEventListener('submit', async (e) => {

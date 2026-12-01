@@ -48,7 +48,7 @@ const decode = (raw) => {
 
 const PORT = 3056, B = `http://localhost:${PORT}`;
 const srv = spawn(process.execPath, ['--no-warnings', 'server/index.js'], {
-  env: { ...process.env, ARLAN_DEMO: '1', PORT: String(PORT), ARLAN_DATA: path.join(tmp, 'data'), SMTP_HOST: '127.0.0.1', SMTP_PORT: '2525', SMTP_INSECURE: 'true', MAIL_FROM: 'ARLAN <noreply@arlan.test>' }, stdio: 'ignore',
+  env: { ...process.env, ARLAN_DEMO: '1', PORT: String(PORT), ARLAN_DATA: path.join(tmp, 'data'), SMTP_HOST: '127.0.0.1', SMTP_PORT: '2525', SMTP_INSECURE: 'true', MAIL_FROM: 'DAISAR <noreply@arlan.test>' }, stdio: 'ignore',
 });
 const call = async (url, body) => { const r = await fetch(B + url, { method: 'POST', headers: { 'X-Requested-With': 'arlan', 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, data: await r.json() }; };
 try {

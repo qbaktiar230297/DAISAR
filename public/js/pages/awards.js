@@ -16,7 +16,7 @@ export async function render({ root, query, alive }) {
   const draw = () => {
     const list = type ? all.filter(a => a.type === type) : all;
     const cnt = (t) => all.filter(a => a.type === t).length;
-    root.innerHTML = `<div class="page">${pageHeader({ title: isMe ? 'Награды и достижения' : 'Награды', sub: isMe ? '' : r.owner.full_name, back, right: isMe ? `<button class="btn primary sm" data-act="add">${icon('plus', 16)} Добавить</button>` : '' })}
+    root.innerHTML = `<div class="page workspace-secondary awards-page">${pageHeader({ title: isMe ? 'Награды и достижения' : 'Награды', sub: isMe ? '' : r.owner.full_name, back, right: isMe ? `<button class="btn primary sm" data-act="add">${icon('plus', 16)} Добавить</button>` : '' })}
       ${r.hidden ? `<div class="card locked">${icon('lock', 34)}<div>Пользователь скрыл свои награды</div></div>` : `
       ${isMe ? `<section class="workflow-section workflow-inline"><h2>Работа с фото наград</h2><div class="workflow-grid">${toolCard('award')}${toolCard('redact', '#/activity/docs/redact?from=awards')}</div></section>` : ''}
       <div class="seg" role="tablist"><button class="${!type ? 'on' : ''}" data-act="f" data-t="">Все · ${all.length}</button>${Object.entries(AWARD_RU).map(([k, l]) => `<button class="${type === k ? 'on' : ''}" data-act="f" data-t="${k}">${l} · ${cnt(k)}</button>`).join('')}</div>

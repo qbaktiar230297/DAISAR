@@ -138,7 +138,7 @@ export function runBackup(dir = backupDir) {
   const keep = Number.isSafeInteger(requestedKeep) && requestedKeep > 0 ? requestedKeep : 14;
   for (const name of listSnapshots(base).slice(keep)) {
     try { removeChild(base, path.join(base, name)); }
-    catch (error) { console.warn('[ARLAN] Не удалось удалить старую копию:', error.message); }
+    catch (error) { console.warn('[DAISAR] Не удалось удалить старую копию:', error.message); }
   }
   return dest;
 }
@@ -236,7 +236,7 @@ export function scheduleBackups() {
     backup = spawn(process.execPath, ['--no-warnings', path.join(root, 'scripts', 'backup.mjs'), 'scheduled'], {
       windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'],
     });
-    backup.once('error', error => console.error('[ARLAN] Не удалось запустить копирование:', error.message));
+    backup.once('error', error => console.error('[DAISAR] Не удалось запустить копирование:', error.message));
     backup.once('close', () => { backup = null; });
   };
   setTimeout(tick, 5000).unref();

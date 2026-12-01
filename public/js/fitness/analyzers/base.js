@@ -132,16 +132,19 @@ export class BaseAnalyzer {
   }
 
   // ---- основной шаг ----
-  update(frame) {
+  update(frame, { occludedHint = null } = {}) {
     this.events = []; this.completedNow = false;
     const t = isNum(frame?.t) ? frame.t : (this.t ?? 0);
     this.t = t;
     if (this.paused) return this.result('paused', 'tracking', null);
 
-    const hasPerson = !!frame?.lm;
-    if (!hasPerson) {
+    if (!frame?.lm || occludedHint) {
       const g = this.gate.update(t, false);
       if (g.invalidate) this.resetCycle();
+      if (occludedHint) {
+        this.metrics = {};
+        return this.result('low-visibility', g.state, null, occludedHint);
+      }
       return this.result('no-person', g.state, null, 'Человек не обнаружен');
     }
     const smooth = this.smoother.smooth(frame);

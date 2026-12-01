@@ -176,7 +176,7 @@ function photo(root, ctx) {
     g.save(); g.translate(w, 48); g.beginPath(); g.rect(0, 0, w, h); g.clip(); drawCover(g, after, w, h, ...offset()); g.restore();
     g.font = 'bold 24px sans-serif'; g.fillStyle = '#fff'; g.fillText('До', 14, 32); g.fillText('После', w + 14, 32);
     const suffix = code.replace(/[^a-zа-яё0-9_-]+/gi, '_').slice(0, 48);
-    download(await canvasBlob(output), `arlan-before-after${suffix ? '-' + suffix : ''}.png`);
+    download(await canvasBlob(output), `daisar-before-after${suffix ? '-' + suffix : ''}.png`);
   });
 }
 
@@ -286,7 +286,7 @@ function room(root, ctx) {
 
 function uniform(root, ctx) {
   const { bind, alive, report } = ctx;
-  root.innerHTML = `<p class="muted">Сфотографируйте форму спереди. Можно выделить участок груди. ARLAN предложит отметки по тексту или QR на бейдже и по ярким полосам. Итоговые галочки отмечает пользователь.</p>
+  root.innerHTML = `<p class="muted">Сфотографируйте форму спереди. Можно выделить участок груди. DAISAR предложит отметки по тексту или QR на бейдже и по ярким полосам. Итоговые галочки отмечает пользователь.</p>
     ${sourceMarkup('Фото формы')}
     <canvas class="vision-canvas select-area hidden" id="vc-preview" aria-label="Фото формы. Можно выделить область проверки."></canvas>
     <button class="btn primary" id="vc-run">Проверить видимые отметки</button>

@@ -23,7 +23,7 @@ export async function sendMail({ to, subject, text, html }) {
 }
 
 export async function sendResetCode(to, name, code) {
-  const app = process.env.APP_NAME || 'ARLAN';
+  const app = process.env.APP_NAME || 'DAISAR';
   return sendMail({
     to, subject: `${app}: код восстановления пароля`,
     text: `Здравствуйте, ${name}!\n\nКод для восстановления пароля: ${code}\nОн действует 15 минут. Если вы не запрашивали смену пароля, просто проигнорируйте это письмо.\n\n${app}`,
@@ -34,7 +34,7 @@ export async function sendResetCode(to, name, code) {
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export async function sendEmailCode(to, name, code) {
-  const app = process.env.APP_NAME || 'ARLAN';
+  const app = process.env.APP_NAME || 'DAISAR';
   return sendMail({
     to, subject: `${app}: подтверждение e-mail`,
     text: `Здравствуйте, ${name}!\n\nКод подтверждения e-mail: ${code}\nОн действует 15 минут.\n\n${app}`,

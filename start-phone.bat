@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-title ARLAN — доступ с телефона
+title DAISAR — доступ с телефона
 where node >nul 2>nul || (echo Node.js не найден. Установите Node.js 22.13 или новее: https://nodejs.org & pause & exit /b 1)
 if not exist node_modules\qrcode-terminal (echo Устанавливаю зависимости... & call npm install --omit=dev)
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\stop-old.ps1"

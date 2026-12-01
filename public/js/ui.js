@@ -46,14 +46,15 @@ export function avatar(u, size = '') {
   const px = { sm: 18, '': 22, lg: 40, xl: 56 }[size] ?? 22;
   return `<span class="avatar ${size}">${u?.avatar_url ? `<img src="${esc(u.avatar_url)}" alt="" loading="lazy">` : icon('user-round', px)}</span>`;
 }
-export function progress(pct, color = '', lg = false) {
-  return `<div class="progress ${color} ${lg ? 'lg' : ''}" role="progressbar" aria-valuenow="${pct ?? 0}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.max(0, Math.min(100, pct ?? 0))}%"></i></div>`;
+export function progress(pct, color = '', lg = false, label = 'Прогресс') {
+  const value = Math.max(0, Math.min(100, Number(pct) || 0));
+  return `<div class="progress ${color} ${lg ? 'lg' : ''}" role="progressbar" aria-label="${esc(label)}" aria-valuenow="${value}" aria-valuemin="0" aria-valuemax="100"><i style="width:${value}%"></i></div>`;
 }
 export function empty(ic, text, extra = '') {
-  return `<div class="empty">${icon(ic, 40)}<div>${text}</div>${extra}</div>`;
+  return `<div class="empty">${icon(ic, 24)}<div>${text}</div>${extra}</div>`;
 }
 export function skeleton(rows = 3, h = 70) {
-  return `<div class="col">${Array.from({ length: rows }, () => `<div class="skel" style="height:${h}px"></div>`).join('')}</div>`;
+  return `<div class="col" role="status"><span class="sr">Загрузка</span>${Array.from({ length: rows }, () => `<div class="skel" aria-hidden="true" style="height:${h}px"></div>`).join('')}</div>`;
 }
 export function pageHeader({ title, sub = '', back = null, right = '', centered = false }) {
   return `<div class="phead ${centered ? 'centered' : ''}">
@@ -62,23 +63,29 @@ export function pageHeader({ title, sub = '', back = null, right = '', centered 
     ${right ? `<div class="topbar-actions">${right}</div>` : ''}
   </div>`;
 }
+let fieldSequence = 0;
+
 export function field({ name, label = '', type = 'text', icon: ic = '', placeholder = '', value = '', options = null, required = false, autocomplete = '', max = null, min = null, inputmode = '', area = false, hint = '', rows = 3, maxlength = null, disabled = false, list = '' }) {
+  const id = `arlan-field-${++fieldSequence}`;
+  const fieldName = esc(name);
+  const title = label || placeholder;
+  const fieldAttrs = `id="${id}" name="${fieldName}" aria-errormessage="${id}-error"${hint ? ` aria-describedby="${id}-hint"` : ''}`;
   const v = esc(value);
   let control;
   if (options) {
-    control = `<select name="${name}" ${required ? 'required' : ''}><option value="">${esc(placeholder || 'Выберите')}</option>${options.map(o => {
+    control = `<select ${fieldAttrs} ${required ? 'required' : ''}><option value="">${esc(placeholder || 'Выберите')}</option>${options.map(o => {
       const val = typeof o === 'object' ? o.value : o, lab = typeof o === 'object' ? o.label : o;
       return `<option value="${esc(val)}" ${String(val) === String(value) ? 'selected' : ''}>${esc(lab)}</option>`;
     }).join('')}</select>`;
   } else if (area) {
-    control = `<textarea name="${name}" rows="${rows}" placeholder="${esc(placeholder)}" ${maxlength ? `maxlength="${maxlength}"` : ''}>${v}</textarea>`;
+    control = `<textarea ${fieldAttrs} rows="${rows}" placeholder="${esc(placeholder)}" ${maxlength ? `maxlength="${maxlength}"` : ''}>${v}</textarea>`;
   } else {
-    control = `<input name="${name}" type="${type}" value="${v}" placeholder="${esc(placeholder)}" ${required ? 'required' : ''} ${autocomplete ? `autocomplete="${autocomplete}"` : ''} ${max != null ? `max="${max}"` : ''} ${min != null ? `min="${min}"` : ''} ${inputmode ? `inputmode="${inputmode}"` : ''} ${maxlength ? `maxlength="${maxlength}"` : ''} ${disabled ? 'disabled' : ''} ${list ? `list="${list}"` : ''}>`;
+    control = `<input ${fieldAttrs} type="${type}" value="${v}" placeholder="${esc(placeholder)}" ${required ? 'required' : ''} ${autocomplete ? `autocomplete="${autocomplete}"` : ''} ${max != null ? `max="${max}"` : ''} ${min != null ? `min="${min}"` : ''} ${inputmode ? `inputmode="${inputmode}"` : ''} ${maxlength ? `maxlength="${maxlength}"` : ''} ${disabled ? 'disabled' : ''} ${list ? `list="${list}"` : ''}>`;
   }
-  return `<div class="fgroup" data-field="${name}">
-    ${label ? `<label>${esc(label)}</label>` : ''}
+  return `<div class="fgroup" data-field="${fieldName}">
+    ${title ? `<label for="${id}">${esc(title)}</label>` : ''}
     <div class="inp ${options ? 'sel' : ''} ${area ? 'area' : ''}">${ic ? icon(ic, 18) : ''}${control}${type === 'password' ? `<button type="button" class="end" data-eye aria-label="Показать пароль">${icon('eye-off', 18)}</button>` : ''}</div>
-    ${hint ? `<div class="fhint">${esc(hint)}</div>` : ''}<div class="ferr hidden"></div>
+    ${hint ? `<div class="fhint" id="${id}-hint">${esc(hint)}</div>` : ''}<div class="ferr hidden" id="${id}-error" aria-live="polite"></div>
   </div>`;
 }
 export function chk(name, label, checked = false) {
@@ -99,15 +106,17 @@ export function readForm(root) {
 }
 export function clearErrors(root) {
   root.querySelectorAll('.inp.err').forEach(e => e.classList.remove('err'));
+  root.querySelectorAll('[aria-invalid="true"]').forEach(e => e.removeAttribute('aria-invalid'));
   root.querySelectorAll('.ferr').forEach(e => { e.classList.add('hidden'); e.textContent = ''; });
 }
 export function showFieldError(root, field, msg) {
   const g = root.querySelector(`[data-field="${field}"]`);
   if (!g) return false;
   g.querySelector('.inp')?.classList.add('err');
+  g.querySelector('input, select, textarea')?.setAttribute('aria-invalid', 'true');
   const e = g.querySelector('.ferr');
   if (e) { e.textContent = msg; e.classList.remove('hidden'); }
-  g.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  g.scrollIntoView({ block: 'center' });
   return true;
 }
 export function bindClearOnInput(root) {
@@ -115,6 +124,7 @@ export function bindClearOnInput(root) {
     const g = e.target.closest('[data-field]');
     if (!g) return;
     g.querySelector('.inp')?.classList.remove('err');
+    e.target.removeAttribute('aria-invalid');
     const er = g.querySelector('.ferr'); if (er) { er.classList.add('hidden'); er.textContent = ''; }
   });
 }
@@ -152,16 +162,32 @@ export function toast(msg, kind = 'info') {
   setTimeout(() => { el.style.transition = '.3s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, kind === 'err' ? 5000 : 3000);
 }
 
+export function keepDialogFocus(event, dialog) {
+  if (event.key !== 'Tab') return;
+  const focusable = [...dialog.querySelectorAll('a[href], button, input:not([type="hidden"]), select, textarea, [tabindex], [contenteditable="true"]')]
+    .filter(el => el.tabIndex >= 0 && !el.matches(':disabled, [inert] *') && el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
+  const first = focusable[0];
+  const last = focusable.at(-1);
+  if (!first) { event.preventDefault(); dialog.focus(); return; }
+  const active = document.activeElement;
+  if (!focusable.includes(active) || active === (event.shiftKey ? first : last)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  }
+}
+
 export function modal({ title = '', html = '', buttons = [], onMount = null, onClose = null }) {
+  const opener = document.activeElement;
   const ov = document.createElement('div');
   ov.className = 'overlay';
-  ov.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+  ov.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title || 'Диалог')}" tabindex="-1">
     <div class="sh-head"><h3>${esc(title)}</h3><button class="iconbtn" data-close aria-label="Закрыть">${icon('x', 18)}</button></div>
     <div class="sh-body">${html}</div>
     ${buttons.length ? `<div class="sh-foot">${buttons.map((b, i) => `<button class="btn ${b.cls || ''}" data-btn="${i}">${b.label}</button>`).join('')}</div>` : ''}
   </div>`;
   document.body.appendChild(ov);
   document.body.style.overflow = 'hidden';
+  const dialog = ov.firstElementChild;
   const body = ov.querySelector('.sh-body');
   const close = () => {
     if (!ov.isConnected) return;
@@ -169,8 +195,13 @@ export function modal({ title = '', html = '', buttons = [], onMount = null, onC
     if (!document.querySelector('.overlay')) document.body.style.overflow = '';
     document.removeEventListener('keydown', onKey);
     onClose?.();
+    if (opener?.isConnected && (document.activeElement === document.body || document.activeElement === opener)) opener.focus({ preventScroll: true });
   };
-  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const onKey = (event) => {
+    if (event.defaultPrevented || [...document.querySelectorAll('.overlay')].at(-1) !== ov) return;
+    if (event.key === 'Escape') { event.preventDefault(); close(); }
+    else keepDialogFocus(event, dialog);
+  };
   document.addEventListener('keydown', onKey);
   ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
   ov.querySelector('[data-close]').addEventListener('click', close);
@@ -184,6 +215,7 @@ export function modal({ title = '', html = '', buttons = [], onMount = null, onC
       finally { if (btn.isConnected) { btn.disabled = false; btn.innerHTML = old; } }
     });
   });
+  ov.querySelector('[data-close]').focus({ preventScroll: true });
   onMount?.({ body, close });
   return { el: ov, body, close };
 }

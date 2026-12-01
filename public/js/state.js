@@ -28,7 +28,7 @@ export function paintCounters() {
     el.textContent = n > 99 ? '99+' : String(n);
     el.classList.toggle('hidden', n === 0);
   });
-  document.title = (messages + notifications > 0 ? `(${messages + notifications}) ` : '') + 'ARLAN — цифровой кабинет МВД РК';
+  document.title = (messages + notifications > 0 ? `(${messages + notifications}) ` : '') + 'DAISAR — цифровой кабинет МВД РК';
 }
 
 export async function refreshCounters() {

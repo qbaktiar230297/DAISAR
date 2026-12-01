@@ -55,6 +55,10 @@ export class Pose {
     this.lm = frame.lm || []; this.world = frame.world || null; this.minVis = minVis;
   }
   vis(i) { const p = this.lm[i]; return p && isNum(p.v) ? p.v : 0; }
+  inFrame(i, minVis = this.minVis) {
+    const p = this.lm[i];
+    return this.vis(i) >= minVis && isNum(p?.x) && isNum(p?.y) && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
+  }
   /** Точка в «квадратных» единицах (x умножен на aspect, единица = высота кадра). null, если неуверенная. */
   pt(i, minVis = this.minVis) {
     const p = this.lm[i];

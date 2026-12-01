@@ -12,7 +12,7 @@ function formImage(count) {
   g.strokeStyle = g.fillStyle = '#111';
   g.lineWidth = 2;
   g.strokeRect(1, 1, W - 2, H - 2);
-  g.font = 'bold 26px sans-serif'; g.fillText('ARLAN · Бланк ответов', 38, 64);
+  g.font = 'bold 26px sans-serif'; g.fillText('DAISAR · Бланк ответов', 38, 64);
   g.font = '16px sans-serif'; g.fillText('ФИО __________________________________', 38, 110);
   g.fillText('Закрасьте один круг в каждой строке.', 38, 154);
   for (const n of [0, 1]) LETTERS.forEach((letter, a) => g.fillText(letter, choiceX(n, a) - 5, 186));
@@ -43,7 +43,7 @@ export function scanAnswers(canvas, corners, count) {
 }
 
 export function exam(root, { bind, report }) {
-  root.innerHTML = `<p class="muted">Скачайте и распечатайте бланк ARLAN. Загрузите заполненный лист и отметьте четыре угла внешней рамки по часовой стрелке, начиная с верхнего левого.</p>
+  root.innerHTML = `<p class="muted">Скачайте и распечатайте бланк DAISAR. Загрузите заполненный лист и отметьте четыре угла внешней рамки по часовой стрелке, начиная с верхнего левого.</p>
     <label>Количество вопросов <input id="vd-count" type="number" min="1" max="30" value="20"></label>
     <div class="vision-actions"><button id="vd-form" class="btn">Скачать бланк</button>
       <label>Заполненный бланк <input type="file" id="vd-file" accept="image/*"></label></div>
@@ -57,7 +57,7 @@ export function exam(root, { bind, report }) {
   let image, corners = [];
   let scanned = [];
   const count = () => Math.max(1, Math.min(30, Math.floor(Number($('#vd-count').value) || 20)));
-  bind('#vd-form', async () => download(await canvasBlob(formImage(count())), `arlan-blank-${count()}.png`));
+  bind('#vd-form', async () => download(await canvasBlob(formImage(count())), `daisar-blank-${count()}.png`));
   file.onchange = async () => {
     image = null; corners = []; scanned = []; answers.textContent = ''; score.textContent = '';
     preview.classList.add('hidden'); $('#vd-reset').classList.add('hidden');

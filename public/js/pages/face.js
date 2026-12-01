@@ -20,18 +20,18 @@ export async function render({ root, alive, query }) {
   const variant = training?.variants && Object.hasOwn(training.variants, query.variant) ? query.variant : null;
   const trainingBack = training ? `#/fitness/${training.id}${variant ? '?variant=' + encodeURIComponent(variant) : ''}` : '#/fitness';
   const back = query.from === 'camera' ? cameraBack : trainingBack;
-  root.innerHTML = `<div class="page fit-face-page">${pageHeader({ title: 'Сверка лица', back })}
-    <div class="fit-face-layout">
-      <div class="fit-face-camera" data-live="false">
+  const secure = globalThis.isSecureContext !== false;
+  root.innerHTML = `<div class="page fit-face-page training-workspace">${pageHeader({ title: 'Сверка лица', sub: 'Добровольная сверка перед тренировкой', back })}
+    <div class="fit-face-layout training-split">
+      <div class="training-frame training-face-stage"><div class="training-camera-title"><span class="training-camera-state" role="status" data-camera-status data-state="${secure ? 'idle' : 'warn'}">${secure ? 'Камера выключена' : 'Нужен HTTPS'}</span><span class="training-camera-privacy">${icon('lock', 16)} Кадры остаются на устройстве</span></div><div class="fit-face-camera" data-live="false">
         <video muted playsinline autoplay aria-label="Изображение с фронтальной камеры"></video>
         <div class="fit-face-guide" aria-hidden="true"></div>
-        <div class="fit-face-idle">${icon('scan-face', 44)}<span>Фронтальная камера</span></div>
-      </div>
-      <section class="card fit-face-panel">
-        <p class="fit-face-local">${icon('lock', 16)} Только в этом браузере</p>
-        <h2>Ваш шаблон лица</h2>
-        <p class="muted small">Для добровольной сверки перед тренировкой. Браузер сохраняет числовой шаблон. Фото и видео остаются в памяти только во время обработки.</p>
-        <p class="muted small">Сверка не защищена от подмены изображением и не используется для входа или подтверждения зачёта.</p>
+        <div class="fit-face-idle">${icon('scan-face', 24)}<span>${secure ? 'Захват кадра для сверки' : 'Для доступа к камере откройте страницу по HTTPS или на localhost'}</span></div>
+      </div></div>
+      <section class="card fit-face-panel training-frame">
+        <h2>Шаблон лица</h2>
+        <p class="muted small">Для сверки браузер сохраняет числовой шаблон. Фото и видео остаются в памяти только во время обработки.</p>
+        <p class="muted small">Сверка может принять подставленное фото. Она не используется для входа или подтверждения зачёта.</p>
         <div id="face-status" class="fit-face-status" role="status" aria-live="polite"></div>
         <div id="face-controls" class="fit-face-actions"></div>
       </section>
@@ -40,6 +40,12 @@ export async function render({ root, alive, query }) {
   const camera = new CameraManager();
   const view = root.querySelector('.fit-face-camera');
   const status = root.querySelector('#face-status');
+  const cameraStatus = root.querySelector('[data-camera-status]');
+  const setCameraState = (text, kind) => {
+    cameraStatus.textContent = text;
+    cameraStatus.dataset.state = kind;
+    view.dataset.live = String(kind === 'live');
+  };
   const controls = root.querySelector('#face-controls');
   let saved = null, samples = [], model = null, mode = '', busy = false, generation = 0, unavailable = false;
 
@@ -49,7 +55,7 @@ export async function render({ root, alive, query }) {
     writing?.abort();
     writing = null;
     camera.stop();
-    view.dataset.live = 'false';
+    setCameraState(secure ? 'Камера выключена' : 'Нужен HTTPS', secure ? 'idle' : 'warn');
     model?.close().catch(() => {});
     model = null; mode = ''; samples = []; busy = false;
   }
@@ -111,10 +117,11 @@ export async function render({ root, alive, query }) {
       if (run !== generation || !current()) { await ready.close(); return; }
       model = ready;
       if (!await checkAccount() || run !== generation) return;
+      setCameraState('Подключение камеры', 'idle');
       await camera.start(video, { width: 960, height: 720 });
       if (run !== generation || !current()) return;
       mode = next;
-      view.dataset.live = 'true';
+      setCameraState('Камера включена', 'live');
       show(prompt());
     } catch (error) {
       if (run === generation && alive()) {
@@ -140,7 +147,7 @@ export async function render({ root, alive, query }) {
           return;
         }
         samples.push(sample);
-        if (samples.length === TEMPLATE_SAMPLES) { camera.stop(); view.dataset.live = 'false'; }
+        if (samples.length === TEMPLATE_SAMPLES) { camera.stop(); setCameraState('Камера выключена', 'idle'); }
         show(samples.length === TEMPLATE_SAMPLES ? 'Три кадра готовы. Сохраните шаблон.' : prompt());
       } else {
         const comparison = compareFaceSamples(saved, samples[0], sample);

@@ -1,9 +1,7 @@
 import { icon } from '../ui.js';
 import { copyCanvas, imageCanvas, onLeave, pickRectangle, surface } from './media.js';
 import { modelClient } from './model-client.js';
-
-const CORE = [[5,6],[5,7],[7,9],[6,8],[8,10],[5,11],[6,12],[11,12],[11,13],[12,14],[13,15],[14,16],[15,17],[16,20]];
-const MIN_SCORE = .30;
+import { drawWholeBody, visibleWholeBodyPoint } from './whole-body.js';
 
 export function mountPoseReview(host, video, alive) {
   host.innerHTML = `<details class="pose-review">
@@ -38,20 +36,7 @@ export function mountPoseReview(host, video, alive) {
     g.strokeRect(x * width + 1, y * height + 1, w * width - 2, h * height - 2);
     g.setLineDash([]);
     if (!points) return;
-    const at = p => [p.x * width, p.y * height];
-    const visible = p => p?.score >= MIN_SCORE && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
-    g.strokeStyle = '#73ffd1';
-    g.beginPath();
-    for (const [a, b] of CORE) {
-      if (!visible(points[a]) || !visible(points[b])) continue;
-      g.moveTo(...at(points[a])); g.lineTo(...at(points[b]));
-    }
-    g.stroke();
-    points.forEach((point, i) => {
-      if (!visible(point)) return;
-      g.fillStyle = i < 17 ? '#73ffd1' : i < 23 ? '#ffdf7b' : i < 91 ? '#a3ceff' : '#ffa9e9';
-      g.beginPath(); g.arc(...at(point), i < 23 ? 4 : 2, 0, Math.PI * 2); g.fill();
-    });
+    drawWholeBody(g, points, width, height);
   }
 
   function setRegion(next) {
@@ -102,14 +87,14 @@ export function mountPoseReview(host, video, alive) {
     try {
       const result = await client.run(source, { region });
       if (!alive() || document.hidden || marker !== revision) return;
-      const body = result.slice(0, 17).filter(p => p.score >= MIN_SCORE).length;
+      const body = result.slice(0, 17).filter(visibleWholeBodyPoint).length;
       if (body < 6) {
         points = null; paint();
         status.textContent = 'Поза распознана частично. Выделите спортсмена крупнее или выберите другой кадр.';
         return;
       }
       points = result; paint();
-      status.textContent = `RTMW-x · уверенно найдено точек: ${result.filter(p => p.score >= MIN_SCORE).length} из ${result.length}.`;
+      status.textContent = `RTMW-x · уверенно найдено точек: ${result.filter(visibleWholeBodyPoint).length} из ${result.length}.`;
     } catch {
       if (alive() && marker === revision) status.textContent = 'RTMW-x не запустилась. Попробуйте повторить на ПК. Обычный разбор видео доступен выше.';
     } finally {

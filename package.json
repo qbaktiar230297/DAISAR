@@ -1,8 +1,8 @@
 {
-  "name": "arlan-app",
+  "name": "daisar-app",
   "version": "1.0.0",
   "private": true,
-  "description": "ARLAN — цифровой кабинет сотрудников, кандидатов, руководителей и ветеранов МВД РК",
+  "description": "DAISAR — цифровой кабинет сотрудников, кандидатов, руководителей и ветеранов МВД РК",
   "type": "module",
   "engines": {
     "node": ">=22.13.0"

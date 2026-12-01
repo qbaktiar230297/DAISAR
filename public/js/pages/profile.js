@@ -8,16 +8,16 @@ import {
   personalFormHTML, bindPersonalForm, validatePersonal, serviceFieldsHTML, openAwardForm, openAwardViewer, awardThumb,
 } from '../components.js';
 import { refreshShellUser } from '../app.js';
-import { awardArt, ring } from '../fx.js';
+import { ring } from '../fx.js';
 import { mountDocs } from './activity.js';
 import { mountNpa, mountCourses } from './prep.js';
 
 const RAIL = [
-  ['npa', 'НПА', 'scale', 'r-npa'], ['plan', 'ПЛАН', 'folder-check', 'r-plan'], ['notes', 'ЗАМЕТКИ', 'notebook-pen', 'r-notes'],
-  ['courses', 'КУРСЫ', 'graduation-cap', 'r-courses'], ['favs', 'ИЗБРАННОЕ', 'star', 'r-favs'], ['docs', 'ДОКУМЕНТЫ', 'file-text', 'r-docs'],
+  ['npa', 'НПА', 'scale', 'r-npa'], ['plan', 'План', 'folder-check', 'r-plan'], ['notes', 'Заметки', 'notebook-pen', 'r-notes'],
+  ['courses', 'Курсы', 'graduation-cap', 'r-courses'], ['favs', 'Избранное', 'star', 'r-favs'], ['docs', 'Документы', 'file-text', 'r-docs'],
 ];
 const PANEL_TITLE = { npa: 'Нормативные правовые акты', plan: 'Личный план', notes: 'Заметки', courses: 'Курсы', favs: 'Избранное', docs: 'Документы' };
-const BUCKET_COLORS = { medal: '#f2b84b', prize: '#f6c765', badge: '#7fb4ff', certificate: '#cfe0ff' };
+const decimal = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 const lockedCard = (what, mine) => `<div class="card locked">${icon('lock', 30)}<div>${mine ? `Раздел «${what}» скрыт от других пользователей` : `Пользователь скрыл раздел «${what}»`}</div></div>`;
 
@@ -41,22 +41,24 @@ async function drawProfile(ctx, id, panel, { preview = false } = {}) {
   if (isMe) { state.me = { ...state.me, ...u }; }
 
   const tabs = [['education', 'Образование'], ['medical', 'Медицина'], ['biometrics', 'Биометрия']];
-  let tab = sessionStorage.getItem('arlan_proftab') || 'education';
+  const savedTab = sessionStorage.getItem('arlan_proftab');
+  let tab = tabs.some(([key]) => key === savedTab) ? savedTab : 'education';
 
-  const rail = isMe ? `<nav class="rail" aria-label="Разделы профиля">${RAIL.map(([k, l, ic, cls]) => `<a href="#/profile/${k}" class="${cls} ${panel === k ? 'on' : ''}" aria-label="${l}">${icon(ic, 26)}<span>${l}</span></a>`).join('')}</nav>` : '';
+  const rail = isMe ? `<nav class="rail" aria-label="Разделы профиля">${RAIL.map(([k, l, ic, cls]) => `<a href="#/profile/${k}" class="${cls} ${panel === k ? 'on' : ''}" ${panel === k ? 'aria-current="page"' : ''}>${icon(ic, 18)}<span>${l}</span></a>`).join('')}</nav>` : '';
 
   const heroPhoto = u.avatar_url ? `<div class="photo" style="background-image:url('${esc(u.avatar_url)}')"></div>` : `<div class="photo empty-photo">${icon('user-round', 110)}</div>`;
-  const hero = `<div class="hero">${heroPhoto}
-    <div class="txt"><div class="tiny" style="color:var(--gold);letter-spacing:.12em;font-weight:700">Ф.И.О.</div>
-      <div class="cap">${esc(u.full_name)}</div>
+  const hero = `<div class="hero profile-identity">
+    <div class="profile-photo">${heroPhoto}${isMe ? `<button class="btn sm icon cam" data-act="avatar" aria-label="Сменить фото">${icon('camera', 18)}</button><input type="file" accept="image/*" class="sr" id="avf" aria-label="Выбрать фото профиля" tabindex="-1">` : ''}</div>
+    <div class="txt">
+      <h2 class="cap">${esc(u.full_name)}</h2>
       <div class="rank">${esc(u.rank || ROLE_RU[u.role])}</div>
       ${u.position ? `<div class="small muted mt8">${esc(u.position)}</div>` : ''}
       ${u.department ? `<div class="tiny muted">${esc(u.department)}</div>` : ''}
-      <div class="row wrap mt8"><span class="chip ${u.role === 'leader' ? 'gold' : u.role === 'veteran' ? 'green' : 'blue'}">${ROLE_RU[u.role]}</span>${['employee', 'leader'].includes(u.role) ? (u.verified ? `<span class="chip green" title="Статус подтверждён кадровой службой">${icon('badge-check', 13)} Подтверждён</span>` : '<span class="chip red">Не подтверждён</span>') : ''}</div></div>
-    ${isMe ? `<button class="btn sm icon cam" data-act="avatar" aria-label="Сменить фото">${icon('camera', 18)}</button><input type="file" accept="image/*" class="sr" id="avf" tabindex="-1">` : ''}</div>`;
+      <div class="work-meta mt8"><span>${ROLE_RU[u.role]}</span>${['employee', 'leader'].includes(u.role) ? (u.verified ? '<span class="work-meta-separator" aria-hidden="true">·</span><span>Статус подтверждён</span>' : '<span class="work-meta-separator" aria-hidden="true">·</span><span class="work-urgent">Статус не подтверждён</span>') : ''}</div></div>
+  </div>`;
 
   const visIcon = (k) => (isMe && !u.visibility[k] ? ` ${icon('lock', 11)}` : '');
-  const segHTML = () => `<div class="seg mt12" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-act="tab" data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}${visIcon(k)}</button>`).join('')}</div>`;
+  const segHTML = () => `<div class="seg mt12 profile-detail-tabs" role="tablist" aria-label="Сведения профиля">${tabs.map(([k, l]) => `<button type="button" role="tab" id="profile-tab-${k}" aria-controls="tabbody" aria-selected="${k === tab}" tabindex="${k === tab ? 0 : -1}" data-act="tab" data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}${visIcon(k)}</button>`).join('')}</div>`;
 
   const kv = (k, v, full) => `<div class="${full ? 'full' : ''}"><div class="k">${k}</div><div class="v">${v ? esc(v) : '<span class="dim">—</span>'}</div></div>`;
   const panelBody = () => {
@@ -76,16 +78,15 @@ async function drawProfile(ctx, id, panel, { preview = false } = {}) {
     }
     if (u.hidden.includes('biometrics')) return lockedCard('Биометрия', false);
     const h = Number(p.height), w = Number(p.weight);
-    const bmi = h && w ? (w / ((h / 100) ** 2)).toFixed(1) : '';
+    const bmi = h && w ? decimal.format(w / ((h / 100) ** 2)) : '';
     return `<div class="card mt8"><div class="info-grid">${kv('Рост', p.height ? `${p.height} см` : '')}${kv('Вес', p.weight ? `${p.weight} кг` : '')}${kv('Индекс массы тела', bmi)}${kv('Группа крови', p.blood)}${kv('Спортивный разряд / звание', p.sport_rank, true)}</div>
       ${isMe ? `<a class="btn sm mt12" href="#/profile/edit">${icon('pencil', 15)} Редактировать</a>` : ''}</div>`;
   };
 
   const counts = data.awards.counts;
   const awardsSection = !data.awards.visible ? lockedCard('Награды и достижения', false) : `
-    <div class="card tight"><div class="buckets">${['medal', 'prize', 'badge', 'certificate'].map(t => `<a class="bucket ${counts[t] ? '' : 'zero'}" href="#/awards?type=${t}&user=${u.id}">
-        <span class="cnt">${counts[t]}</span><span class="bic">${awardArt(t)}</span><span>${AWARD_RU[t]}</span></a>`).join('')}</div></div>
-    ${data.awards.latest.length ? `<div class="award-strip mt12">${data.awards.latest.map(a => `<button class="mini" data-act="open-award" data-id="${a.id}" style="background:none;border:0;color:inherit;padding:0">${awardThumb(a)}<div class="ellipsis mt8" style="max-width:92px">${esc(a.title)}</div></button>`).join('')}</div>` : (isMe ? `<div class="empty">${icon('medal', 34)}<div>Добавьте награды — их увидят другие пользователи</div></div>` : '')}`;
+    <div class="work-frame profile-award-types">${['medal', 'prize', 'badge', 'certificate'].map(t => `<a href="#/awards?type=${t}&user=${u.id}">${icon(AWARD_ICON[t], 16)}<span>${AWARD_RU[t]}</span><strong>${counts[t]}</strong></a>`).join('')}</div>
+    ${data.awards.latest.length ? `<div class="award-strip profile-recent-awards mt12">${data.awards.latest.map(a => `<button class="mini" data-act="open-award" data-id="${a.id}" title="${esc(a.title)}">${awardThumb(a)}<span>${esc(a.title)}</span></button>`).join('')}</div>` : (isMe ? `<div class="empty">${icon('medal', 34)}<div>Добавьте награды — их увидят другие пользователи</div></div>` : '')}`;
 
   const sk = data.skills;
   const bar = (label, pct, color, tick) => `<a class="bar" href="#/skills?user=${u.id}"><div class="top"><span class="tick ${tick}">${icon('check', 20)}</span><span>${label}</span><span class="pct">${pct == null ? '—' : pct}${pct == null ? '' : '<small>%</small>'}</span></div>${progress(pct ?? 0, color)}</a>`;
@@ -100,10 +101,9 @@ async function drawProfile(ctx, id, panel, { preview = false } = {}) {
     if ((data.completeness ?? 100) < 80) tips.push(`Профиль заполнен на ${data.completeness}% — <a href="#/profile/edit">дополните данные</a>.`);
     if (sk.extra.skills.length === 0) tips.push('Укажите дополнительные навыки (языки, вождение и др.) в «Отчёте».');
   }
-  const analytics = isMe && sk ? `<div class="panel-title"><span>Аналитика / Советы</span></div>
-    <div class="card advice"><div class="row between"><ul class="tips grow">${tips.slice(0, 3).map(t => `<li>${t}</li>`).join('') || '<li>Отличные результаты! Так держать.</li>'}</ul>
-      <div class="mini" aria-hidden="true">${[sk.sport.pct, sk.tests.pct, sk.shooting.pct, sk.interview.pct ?? 0, sk.extra.pct].map(v => `<i style="height:${Math.max(6, v * .48)}px"></i>`).join('')}</div></div>
-      <a class="btn primary block" href="#/skills">Посмотреть отчет ${icon('chevron-right', 18)}</a></div>` : '';
+  const analytics = isMe && sk ? `<div class="panel-title"><span>Рекомендации по подготовке</span></div>
+    <div class="card advice"><ul class="tips">${tips.slice(0, 3).map(t => `<li>${t}</li>`).join('')}</ul>
+      <a class="btn" href="#/skills">Посмотреть отчёт ${icon('chevron-right', 16)}</a></div>` : '';
 
   const actionsRow = isMe ? '' : `<div class="row wrap mt12">
     <a class="btn primary grow" href="#/messages/${u.id}">${icon('message-square', 18)} Написать</a>
@@ -112,29 +112,55 @@ async function drawProfile(ctx, id, panel, { preview = false } = {}) {
     ${u.show_contacts && (u.email || u.phone) ? `<div class="card tight mt12"><div class="info-grid">${u.phone ? kv('Телефон', u.phone) : ''}${u.email ? kv('E-mail', u.email) : ''}</div></div>` : ''}`;
 
   const awardsTotal = Object.values(counts).reduce((a, b) => a + b, 0);
-  const statRow = (data.awards.visible || data.skills_visible) ? `<div class="stat-row">
-    <div class="s g"><b>${data.skills_visible ? sk.level.toFixed(1) : '—'}</b><span>Уровень</span></div>
-    <div class="s"><b>${data.awards.visible ? awardsTotal : '—'}</b><span>Наград</span></div>
-    <div class="s"><b>${data.skills_visible ? sk.professional + '%' : '—'}</b><span>Навыки</span></div></div>` : '';
+  const statRow = (data.awards.visible || data.skills_visible) ? `<dl class="stat-row">
+    <div class="s"><dt>Уровень</dt><dd>${data.skills_visible ? `${decimal.format(sk.level)} / 10` : '—'}</dd></div>
+    <div class="s"><dt>Награды</dt><dd>${data.awards.visible ? awardsTotal : '—'}</dd></div>
+    <div class="s"><dt>Навыки</dt><dd>${data.skills_visible ? sk.professional + '%' : '—'}</dd></div></dl>` : '';
   const compl = isMe && data.completeness < 100 ? `<div class="card compl mt12"><div class="row between"><b>Профиль заполнен на ${data.completeness}%</b><a class="small" href="#/profile/edit">Заполнить</a></div>${progress(data.completeness, data.completeness >= 80 ? 'green' : 'gold')}
     <div class="row wrap mt8" style="gap:6px">${(data.missing || []).slice(0, 8).map(m => `<a class="chip" href="${esc(m.link)}">${icon('plus', 12)} ${esc(m.label)}</a>`).join('')}</div></div>` : '';
-  const overview = `${hero}${statRow}${compl}${actionsRow}${segHTML()}<div id="tabbody">${panelBody()}</div>`;
-  const right = `<div class="panel-title"><span>Награды / Достижения</span>${isMe ? `<button class="btn sm" data-act="add-award" aria-label="Добавить награду">${icon('plus', 16)}<span class="hide-m">Добавить</span></button>` : ''}</div>${awardsSection}
+  const overview = `<div class="profile-detail-card"><h2>Сведения</h2>${segHTML()}<div id="tabbody" role="tabpanel" aria-labelledby="profile-tab-${tab}">${panelBody()}</div></div>${actionsRow}`;
+  const right = `<div class="panel-title"><span>Награды и достижения</span>${isMe ? `<button class="btn sm" data-act="add-award" aria-label="Добавить награду">${icon('plus', 16)}<span class="hide-m">Добавить</span></button>` : ''}</div>${awardsSection}
     <div class="panel-title"><span>Показатели</span></div>${barsSection}`;
 
   const head = panel
     ? pageHeader({ title: PANEL_TITLE[panel], back: '#/profile' })
     : `<div class="phead"><a class="iconbtn" href="${isMe ? '#/' : preview ? '#/settings' : '#/people'}" aria-label="Назад">${icon('arrow-left', 20)}</a><div class="titles"><h1>Профиль</h1></div><button class="iconbtn" data-act="print" aria-label="Личное дело (печать / PDF)" title="Личное дело (печать / PDF)">${icon('printer', 20)}</button>${isMe ? `<a class="iconbtn" href="#/settings" aria-label="Настройки">${icon('settings', 22)}</a>` : ''}</div>`;
 
-  root.innerHTML = `<div class="page">${head}
+  root.innerHTML = `<div class="page work-page profile-page">${head}
     ${preview ? `<div class="alert info mb12">${icon('eye', 18)}<span class="grow">Режим просмотра: так ваш профиль видят другие пользователи.</span><a class="btn sm" href="#/settings">Настройки</a></div>` : ''}
+    ${panel ? '' : `<div class="profile-masthead ${statRow ? '' : 'profile-masthead-single'}">
+      ${hero}${statRow ? `<div class="profile-stat-panel work-frame"><h2 class="work-frame-head">Показатели профиля</h2>${statRow}</div>` : ''}
+    </div>`}
     <div class="prof ${isMe ? '' : 'norail'}">${rail}<div class="prof-main">
-      ${panel ? `<div id="panel">${skeleton(3)}</div>` : `<div class="prof-body"><div class="lcol">${overview}</div><div class="rcol">${right}${analytics}</div></div>`}
+      ${panel ? `<div id="panel">${skeleton(3)}</div>` : `<div class="prof-body"><div class="lcol">${overview}${compl}</div><div class="rcol">${right}${analytics}</div></div>`}
     </div></div></div>`;
 
   const refresh = () => drawProfile(ctx, id, panel, { preview });
+  const selectTab = (el) => {
+    tab = el.dataset.tab;
+    sessionStorage.setItem('arlan_proftab', tab);
+    root.querySelectorAll('[role=tab][data-tab]').forEach(button => {
+      const active = button === el;
+      button.classList.toggle('on', active);
+      button.setAttribute('aria-selected', active);
+      button.tabIndex = active ? 0 : -1;
+    });
+    const details = root.querySelector('#tabbody');
+    details.setAttribute('aria-labelledby', el.id);
+    details.innerHTML = panelBody();
+  };
+  root.querySelector('.profile-detail-tabs')?.addEventListener('keydown', event => {
+    const choices = [...event.currentTarget.querySelectorAll('[role=tab]')];
+    const current = choices.indexOf(event.target);
+    if (current < 0 || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? choices.length - 1
+      : (current + (event.key === 'ArrowRight' ? 1 : -1) + choices.length) % choices.length;
+    selectTab(choices[next]);
+    choices[next].focus();
+  });
   const h = {
-    tab: (el) => { tab = el.dataset.tab; sessionStorage.setItem('arlan_proftab', tab); root.querySelectorAll('[data-act=tab]').forEach(b => b.classList.toggle('on', b === el)); root.querySelector('#tabbody').innerHTML = panelBody(); },
+    tab: selectTab,
     avatar: () => {
       if (!u.avatar_url) return root.querySelector('#avf').click();
       modal({ title: 'Фото профиля', html: `<div class="col"><button class="btn block" data-pick>${icon('camera', 18)} Загрузить новое фото</button><button class="btn danger block" data-rm>${icon('trash-2', 18)} Удалить фото</button></div>`,
@@ -178,15 +204,16 @@ async function printDossier(u, data) {
   const row = (k, v) => (v ? `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>` : '');
   const dt = (s) => (s ? fmtDate(s) : '');
   const html = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Личное дело — ${esc(u.full_name)}</title><style>
-    *{box-sizing:border-box} body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:0;padding:28px 34px;font-size:12.5px;line-height:1.45}
-    header{display:flex;align-items:center;gap:16px;border-bottom:3px solid #0b2a63;padding-bottom:12px;margin-bottom:16px}
-    h1{font-size:20px;margin:0;color:#0b2a63;letter-spacing:.04em} .org{color:#555;font-size:12px} h2{font-size:14px;color:#0b2a63;border-bottom:1px solid #c9d3e6;padding-bottom:4px;margin:18px 0 8px}
+    *{box-sizing:border-box} body{font-family:system-ui,sans-serif;color:#182936;margin:0;padding:28px 34px;font-size:12.5px;line-height:1.45}
+    header{display:flex;align-items:center;gap:16px;border-bottom:1px solid #a9bac8;padding-bottom:12px;margin-bottom:16px}
+    h1{font:600 24px/1.15 Georgia,serif;margin:0;color:#182936} .org{color:#415769;font-size:12px}
+    h2{font-size:14px;color:#182936;border-bottom:1px solid #c9d3e6;padding-bottom:4px;margin:18px 0 8px}
     .top{display:flex;gap:18px} .photo{width:120px;height:150px;object-fit:cover;border:1px solid #aab;border-radius:4px;flex:none} .nophoto{width:120px;height:150px;border:1px dashed #aab;display:flex;align-items:center;justify-content:center;color:#889;font-size:11px}
     .name{font-size:18px;font-weight:bold} table{border-collapse:collapse;width:100%} th{text-align:left;color:#444;font-weight:normal;width:38%;padding:3px 8px 3px 0;vertical-align:top} td{padding:3px 0}
     .grid th,.grid td{border:1px solid #c9d3e6;padding:5px 7px;width:auto} .grid th{background:#eef2f9;font-weight:bold}
     footer{margin-top:22px;color:#666;font-size:11px;border-top:1px solid #c9d3e6;padding-top:8px;display:flex;justify-content:space-between}
     @page{size:A4;margin:14mm} @media print{body{padding:0}}</style></head><body>
-    <header><div><h1>ЛИЧНОЕ ДЕЛО</h1><div class="org">${esc(state.config.org || 'ARLAN — цифровой кабинет')}</div></div></header>
+    <header><div><h1>Личное дело</h1><div class="org">${esc(state.config.org || 'DAISAR — цифровой кабинет')}</div></div></header>
     <div class="top">${u.avatar_url ? `<img class="photo" src="${o}${esc(u.avatar_url)}" alt="">` : '<div class="nophoto">фото</div>'}
       <div style="flex:1"><div class="name">${esc(u.full_name)}</div><table>${row('Статус', ROLE_RU[u.role] + (['employee', 'leader'].includes(u.role) ? (u.verified ? ' (подтверждён)' : ' (не подтверждён)') : ''))}${row('Звание', u.rank)}${row('Должность', u.position)}${row('Подразделение', u.department)}
         ${row('Дата рождения', dt(p.birth_date))}${row('Место рождения', p.birth_place)}${row('На службе с', dt(p.service_start))}${row('Годы службы', p.service_years)}${u.show_contacts ? row('Телефон', u.phone) + row('E-mail', u.email) : ''}</table></div></div>
@@ -196,7 +223,7 @@ async function printDossier(u, data) {
       <tr><td>${sk.level.toFixed(1)} / 10</td><td>${sk.professional}%</td><td>${sk.sport.pct}%</td><td>${sk.tests.pct}%</td><td>${sk.shooting.pct}%</td><td>${sk.interview.pct ?? '—'}${sk.interview.pct == null ? '' : '%'}</td><td>${sk.service.pct ?? '—'}${sk.service.pct == null ? '' : '%'}</td></tr></table>
       <table class="grid" style="margin-top:8px"><tr><th>Норматив</th><th>Результат</th><th>Оценка</th></tr>${[...sk.sport.items, ...sk.shooting.items].map(i => `<tr><td>${esc(i.title)}</td><td>${esc(i.display || '—')}</td><td>${esc(i.grade || 'не сдавал(а)')}</td></tr>`).join('')}</table>` : ''}
     ${data.awards.visible ? `<h2>Награды и достижения (${awards.length})</h2>${awards.length ? `<table class="grid"><tr><th>Вид</th><th>Наименование</th><th>Кем выдано</th><th>Дата</th></tr>${awards.map(a => `<tr><td>${esc(AWARD_ONE[a.type])}</td><td>${esc(a.title)}</td><td>${esc(a.issuer || '')}</td><td>${dt(a.date)}</td></tr>`).join('')}</table>` : '<p>Нет сведений.</p>'}` : ''}
-    <footer><span>Сформировано ${new Date().toLocaleString('ru-RU')} в системе ARLAN</span><span>${esc(state.me.full_name)}</span></footer></body></html>`;
+    <footer><span>Сформировано ${new Date().toLocaleString('ru-RU')} в системе DAISAR</span><span>${esc(state.me.full_name)}</span></footer></body></html>`;
   w.document.open(); w.document.write(html); w.document.close();
   const go = () => { w.focus(); w.print(); };
   const imgs = [...w.document.images];
@@ -302,7 +329,7 @@ export async function edit(ctx) {
   const lockDept = ['employee', 'leader'].includes(me.user.role) && me.user.verified;
   const u = me.user;
   const vals = { ...u.profile, phone: u.phone || '', email: u.email || '', iin: u.iin || '', position: u.position || '', rank: u.rank, department: u.department };
-  root.innerHTML = `<div class="page">${pageHeader({ title: 'Редактировать профиль', back: '#/profile' })}
+  root.innerHTML = `<div class="page work-page profile-form-page">${pageHeader({ title: 'Редактировать профиль', back: '#/profile' })}
     <form class="form card" id="ef" novalidate><div class="alert err hidden" data-err></div>
       ${personalFormHTML(vals, meta, { edit: true })}
       <div class="wiz-section">${icon('shield-check', 18)} Служба</div>

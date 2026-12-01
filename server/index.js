@@ -215,12 +215,12 @@ const PORT = Number(process.env.PORT) || 3001;
 const HOST = process.env.HOST || '0.0.0.0';
 server.on('error', (e) => {
   if (e.code !== 'EADDRINUSE') throw e;
-  console.log(`\n  Порт ${PORT} уже занят: сервер ARLAN (или другая программа) уже запущен.\n  Откройте http://localhost:${PORT} — сайт работает.\n  Чтобы перезапустить сервер, закройте окно, где он запущен (или перезагрузите компьютер), и запустите снова.\n`);
+  console.log(`\n  Порт ${PORT} уже занят: сервер DAISAR (или другая программа) уже запущен.\n  Откройте http://localhost:${PORT} — сайт работает.\n  Чтобы перезапустить сервер, закройте окно, где он запущен (или перезагрузите компьютер), и запустите снова.\n`);
   process.exit(1);
 });
 server.listen(PORT, HOST, () => {
   const proto = useTls ? 'https' : 'http';
-  console.log(`\n  ARLAN — цифровой кабинет МВД\n  Локально:  ${proto}://localhost:${PORT}   <- открывайте этот адрес на этом компьютере (вход через ЭЦП работает только так или по HTTPS)`);
+  console.log(`\n  DAISAR — цифровой кабинет МВД\n  Локально:  ${proto}://localhost:${PORT}   <- открывайте этот адрес на этом компьютере (вход через ЭЦП работает только так или по HTTPS)`);
   for (const list of Object.values(os.networkInterfaces())) {
     for (const i of list || []) if (i.family === 'IPv4' && !i.internal) console.log(`  В сети:    ${proto}://${i.address}:${PORT}  (для телефона и других устройств; вход через ЭЦП — только по HTTPS)`);
   }

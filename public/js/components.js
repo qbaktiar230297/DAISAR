@@ -1,6 +1,6 @@
 import { get, post, patch, del, uploadRaw } from './api.js';
 import { validateIin, birthFromIin } from './iin.js';
-import { awardArt, confetti } from './fx.js';
+import { awardArt } from './fx.js';
 import { state, loadMeta } from './state.js';
 import {
   icon, esc, field, chk, modal, confirmDialog, toast, uploadZone, readForm, clearErrors, showFieldError, bindClearOnInput, maskPhone, maskDigits,
@@ -11,7 +11,7 @@ import {
 // Форма «Первичные данные» (используется и в регистрации, и в редактировании профиля)
 // ---------------------------------------------------------------------------------------------
 export function personalFormHTML(v = {}, meta, { edit = false, lockIin = false } = {}) {
-  const f = (name, label, o = {}) => field({ name, placeholder: label, label: '', value: v[name] ?? '', ...o });
+  const f = (name, label, o = {}) => field({ name, label, value: v[name] ?? '', ...o });
   return `
     <div class="wiz-section">${icon('user', 18)} Личные данные</div>
     <div class="grid2">${f('last_name', 'Фамилия', { required: true, autocomplete: 'family-name' })}${f('first_name', 'Имя', { required: true, autocomplete: 'given-name' })}</div>
@@ -172,7 +172,7 @@ export function openDocForm({ onSaved = () => {}, reviewPending = false, draftFi
       <div class="fgroup" data-field="file"><label>Файл</label><div data-zone></div><div class="ferr hidden"></div></div>
       ${reviewPending ? chk('share_with_hr', 'Показать этот документ кадровой службе на время проверки статуса') : ''}
       <div class="scan-note hidden" id="scanNote" role="status"></div>
-      <p class="tiny muted">${icon('sparkles', 12)} Сфотографируйте документ или выберите снимок: название, категория и срок действия распознаются на вашем устройстве и подставятся сами. Всё нужно проверить.</p>
+      <p class="small muted">При загрузке снимка DAISAR попробует заполнить название, категорию и срок на вашем устройстве. Проверьте поля перед сохранением.</p>
     </form>`,
     buttons: [
       { label: 'Отмена', cls: 'ghost' },
@@ -199,10 +199,10 @@ export function docRowHTML(d, reviewPending = false) {
   const soon = d.expires && new Date(d.expires) < new Date(Date.now() + 60 * 86400000);
   const expired = d.expires && new Date(d.expires) < new Date();
   return `<div class="li">
-    <span class="tile-ic" style="width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:rgba(47,123,255,.15);color:#6aaeff;flex:none">${icon(d.file?.mime === 'application/pdf' ? 'file-text' : 'image', 22)}</span>
+    <span class="doc-type-mark">${icon(d.file?.mime === 'application/pdf' ? 'file-text' : 'image', 18)}</span>
     <div class="grow"><div style="font-weight:600" class="ellipsis">${esc(d.title)}</div>
       <div class="muted tiny">${esc(d.category)}${d.file ? ' · ' + fmtBytes(d.file.size) : ''}${d.expires ? ` · до ${fmtDate(d.expires)}` : ''}</div>
-      ${expired ? '<span class="chip red mt8">Срок истёк</span>' : soon ? '<span class="chip gold mt8">Скоро истекает</span>' : ''}
+      ${expired ? '<span class="doc-expiry is-expired tiny">Срок истёк</span>' : soon ? '<span class="doc-expiry tiny">Срок скоро истечёт</span>' : ''}
       ${reviewPending && d.file ? `<div class="mt8"><button type="button" class="btn sm ${d.share_with_hr ? 'ghost' : ''}" data-act="share-doc" data-id="${d.id}" data-share="${d.share_with_hr ? '0' : '1'}">${d.share_with_hr ? 'Отозвать у кадровой службы' : 'Передать кадровой службе'}</button></div>` : ''}</div>
     ${d.file ? `<a class="btn sm icon" href="${esc(d.file.url)}" target="_blank" rel="noopener" aria-label="Открыть">${icon('external-link', 16)}</a>` : ''}
     <button class="btn sm icon danger" data-act="del-doc" data-id="${d.id}" aria-label="Удалить">${icon('trash-2', 16)}</button>
@@ -281,7 +281,7 @@ async function scanIntoForm(file, body) {
     set('title', p.title); set('expires', p.expires);
     const got = [p.kind && esc(p.kind), p.number && `№ ${esc(p.number)}`, p.issued && `выдан ${fmtDate(p.issued)}`, p.expires && `действует до ${fmtDate(p.expires)}`].filter(Boolean);
     show(got.length
-      ? `${icon('sparkles', 14)} <span><b>Распознано:</b> ${got.join(' · ')}.<br><span class="muted">${esc(engine)} · уверенность ${confidence}%. Проверьте название и срок — при плохом снимке возможны ошибки.</span></span>`
+      ? `${icon('file-check', 16)} <span><b>Данные со снимка</b><br>${got.join(' · ')}<br><span class="muted">${esc(engine)} · уверенность ${confidence}%. Проверьте название и срок.</span></span>`
       : `${icon('info', 14)} <span>Данные на снимке распознать не удалось (уверенность ${confidence}%). Попробуйте снять ровнее и при хорошем свете или заполните поля вручную.</span>`, got.length ? 'ok' : 'warn');
   } catch (e) { show(`${icon('triangle-alert', 14)} <span>${esc(e.message || 'Не удалось распознать снимок')}. Заполните поля вручную.</span>`, 'warn'); }
 }

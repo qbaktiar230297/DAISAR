@@ -28,10 +28,10 @@ export async function render({ root, path, query, alive }) {
   const workoutQuery = exercise ? `&exercise=${exercise.id}${variant ? `&variant=${encodeURIComponent(variant)}` : ''}` : '';
   if (exercise) back = `#/fitness/${exercise.id}${variant ? `?variant=${encodeURIComponent(variant)}` : ''}`;
   if (id === 'photo' && query.code) back = `#/equipment?code=${encodeURIComponent(query.code)}`;
-  root.innerHTML = `<div class="page wide vision-page workflow-page">
+  root.innerHTML = `<div class="page wide workspace-secondary vision-page workflow-page">
     ${pageHeader({ title: tool.title, sub: section, back: back || '#/' })}
     <div class="workflow-intro" data-engine="${tool.engine}">
-      <span class="workflow-icon">${icon(tool.icon, 24)}</span><p>${esc(tool.description)}</p>
+      <p>${esc(tool.description)}</p>
       ${id === 'face' && canTrain ? `<a class="btn" href="#/fitness/face?from=camera${workoutQuery}">${icon('scan-face', 16)} Сверить со своим шаблоном</a>` : ''}
     </div>
     <div class="workflow-body"><p class="muted" role="status">Загрузка…</p></div>

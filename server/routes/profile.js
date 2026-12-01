@@ -170,7 +170,7 @@ export default function register(r) {
     run(`INSERT INTO email_codes (user_id, email, code_hash, expires_at, attempts) VALUES (?,?,?,?,0)
          ON CONFLICT(user_id) DO UPDATE SET email = excluded.email, code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0`, ctx.user.id, ctx.user.email, sha256(`${ctx.user.id}:${code}`), Date.now() + 15 * 60 * 1000);
     try { await sendEmailCode(ctx.user.email, ctx.user.full_name || ctx.user.login, code); }
-    catch (e) { console.error('[ARLAN] Не удалось отправить письмо:', e.message); throw new HttpError(502, 'Не удалось отправить письмо. Попробуйте позже.'); }
+    catch (e) { console.error('[DAISAR] Не удалось отправить письмо:', e.message); throw new HttpError(502, 'Не удалось отправить письмо. Попробуйте позже.'); }
     return { ok: true, email: ctx.user.email };
   });
   r('POST', '/api/me/email/confirm', async (ctx) => {

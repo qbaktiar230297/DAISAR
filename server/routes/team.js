@@ -30,7 +30,7 @@ function assistantAnswer(q, user) {
   const s = q.toLowerCase();
   const L = (label, href) => ({ label, href });
   const rules = [
-    [/привет|здравств|добрый|салем|сәлем/, () => ({ text: `Здравствуйте, ${user.full_name?.split(' ')[1] || user.login}! Я помощник ARLAN. Спросите про нормативы, тесты, награды, документы или посмотрите свой прогресс.`, links: [] })],
+    [/привет|здравств|добрый|салем|сәлем/, () => ({ text: `Здравствуйте, ${user.full_name?.split(' ')[1] || user.login}! Я помощник DAISAR. Спросите про нормативы, тесты, награды, документы или посмотрите свой прогресс.`, links: [] })],
     [/прогресс|результат|показател|статист|как мои дела|рейтинг/, () => {
       const sk = computeSkills(user.id);
       const parts = [['Спорт', sk.sport.pct, '#/prep/sport'], ['Тесты', sk.tests.pct, '#/prep/tests'], ['Стрельба', sk.shooting.pct, '#/prep/shooting']].sort((a, b) => a[1] - b[1]);

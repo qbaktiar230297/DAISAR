@@ -120,7 +120,7 @@ export default function register(r) {
     if (staff) {
       for (const a of all('SELECT id FROM users WHERE is_admin = 1')) notify(a.id, `Новая заявка на подтверждение статуса «${ROLE_RU[b.role]}»: ${fullName}`, '#/admin');
     }
-    notify(id, 'Добро пожаловать в ARLAN! Завершите заполнение профиля, чтобы открыть все возможности.', '#/profile');
+    notify(id, 'Добро пожаловать в DAISAR! Завершите заполнение профиля, чтобы открыть все возможности.', '#/profile');
     const user = get('SELECT * FROM users WHERE id = ?', id);
     signIn(ctx, id, true, false);
     return { user: userView(user, user) };
@@ -203,11 +203,11 @@ export default function register(r) {
     run('INSERT INTO reset_codes (user_id, code_hash, expires_at) VALUES (?,?,?)', u.id, sha256(`${u.id}:${code}`), Date.now() + 15 * 60 * 1000);
     if (mailConfigured()) {
       try { await sendResetCode(u.email, u.full_name || u.login, code); }
-      catch (e) { console.error('[ARLAN] Не удалось отправить письмо:', e.message); throw new HttpError(502, 'Не удалось отправить письмо. Попробуйте позже или обратитесь в кадровую службу.'); }
+      catch (e) { console.error('[DAISAR] Не удалось отправить письмо:', e.message); throw new HttpError(502, 'Не удалось отправить письмо. Попробуйте позже или обратитесь в кадровую службу.'); }
       out.message = `Код отправлен на ${maskEmail(u.email)}. Он действует 15 минут.`;
       return out;
     }
-    console.log(`[ARLAN] Код восстановления для ${u.login}: ${code} (действует 15 минут)`);
+    console.log(`[DAISAR] Код восстановления для ${u.login}: ${code} (действует 15 минут)`);
     if (process.env.ARLAN_DEMO_RESET !== '0') { out.demo_code = code; out.message = 'Демо-режим: SMTP не настроен (см. .env.example), код показан ниже.'; }
     else out.message = 'Отправка почты не настроена. Обратитесь в кадровую службу.';
     return out;

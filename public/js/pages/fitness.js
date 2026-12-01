@@ -1,15 +1,15 @@
-// AI Тренировки: выбор упражнения, тренировочный экран с камерой и скелетом, история и статистика.
+// Тренировки по камере: выбор упражнения, тренировочный экран с камерой и скелетом, история и статистика.
 // Распознавание выполняется в браузере (MediaPipe); видео никуда не передаётся, сохраняются только итоги тренировки.
 import { post } from '../api.js';
 import { toolSection } from '../work-tools.js';
 import { state } from '../state.js';
 import { icon, esc, pageHeader, actions, modal, toast, progress, empty, confirmDialog } from '../ui.js';
-import { confetti } from '../fx.js';
 import { EXERCISES as CORE_EXERCISES, EXTRA_EXERCISES, MODES, GOAL_PRESETS } from '../fitness/config.js';
 import { TrainerController } from '../fitness/controller.js';
 import { PoseDetector } from '../fitness/detector.js';
 import { SkeletonRenderer, project, unproject, videoRect } from '../fitness/draw.js';
 import { formatTime } from '../fitness/session.js';
+import { mountLiveDetail } from '../fitness/live-detail.js';
 import { computeStats, stamp } from '../fitness/stats.js';
 import { loadHistory, saveWorkout, removeWorkout, pendingCount } from '../fitness/storage.js';
 
@@ -36,7 +36,7 @@ const loadPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY
 const savePrefs = (p) => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* */ } };
 
 const NORM_MAX = { pushups: 200, pullups: 60 }; // верхние границы норматива на сервере
-const PRIVACY = 'Видео обрабатывается на вашем устройстве и никуда не отправляется. Сохраняются только итоги тренировки: упражнение, повторения и время.';
+const PRIVACY = 'В журнале сохраняются результаты тренировки: упражнение, счёт и длительность.';
 
 const fmtDay = (iso) => { const d = new Date(iso); return Number.isNaN(+d) ? '' : d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); };
 const exName = (w) => `${EXERCISES[w.exercise].title}${w.variant ? ` · ${VARIANT_RU[w.variant]}` : ''}`;
@@ -54,26 +54,26 @@ export async function hub({ root, alive }) {
   const card = (id) => {
     const d = EXERCISES[id], e = st.byExercise[id];
     const start = id === 'abs'
-      ? `<div class="fit-variants"><a class="btn primary sm" href="#/fitness/abs?variant=crunch">${icon('play', 15)} Скручивания</a><a class="btn primary sm" href="#/fitness/abs?variant=situp">${icon('play', 15)} Подъёмы корпуса</a></div>`
-      : `<a class="btn primary block" href="#/fitness/${id}">${icon('play', 16)} Начать</a>`;
-    return `<div class="card fit-card"><div class="row"><span class="eic fit-ic">${icon(EX_ICON[id], 28)}</span>
-      <div class="grow"><div class="fit-name">${esc(d.title)} <span class="muted tiny">${esc(d.en)}</span></div><div class="muted small">${esc(d.short)}</div></div></div>
-      <div class="fit-cam small muted">${icon('camera', 14)} ${esc(d.camera)}</div>
-      <div class="row between small mt8"><span class="muted">${isSec(id) ? 'Всего секунд' : 'Всего повторений'}: <b style="color:var(--text)">${e.reps}</b></span><span class="muted">Лучший: <b style="color:var(--text)">${e.best ? amount(id, e.best) : '—'}</b></span></div>
-      <div class="mt12">${start}</div></div>`;
+      ? `<div class="fit-variants"><a class="btn sm" href="#/fitness/abs?variant=crunch">Скручивания</a><a class="btn sm" href="#/fitness/abs?variant=situp">Подъёмы корпуса</a></div>`
+      : `<a class="btn sm" href="#/fitness/${id}" aria-label="Открыть упражнение «${esc(d.title)}»">Открыть ${icon('chevron-right', 16)}</a>`;
+    return `<article class="fit-card training-exercise-entry">
+      <div class="training-exercise-copy"><h3>${esc(d.title)}</h3><p>${esc(d.short)}</p><p class="dim">${esc(d.camera)}</p></div>
+      <dl class="training-exercise-metrics"><div><dt>${isSec(id) ? 'Всего секунд' : 'Всего повторений'}</dt><dd>${items ? e.reps : '—'}</dd></div><div><dt>Лучший результат</dt><dd>${e.workouts ? amount(id, e.best) : '—'}</dd></div></dl>
+      <div class="training-exercise-action">${start}</div></article>`;
   };
-  root.innerHTML = `<div class="page fit-hub">${pageHeader({ title: 'AI Тренировки', sub: 'Камера считает повторения и показывает технику', back: '#/prep/sport' })}
-    <section class="card fit-overview mb12">
-      <div><div class="fit-local">${icon('shield-check', 16)} Обработка на устройстве</div><h2>Прогресс за 7 дней</h2>
-        <div class="fit-kpis"><div><strong>${items ? st.week.workouts : '—'}</strong><span>Тренировки</span></div><div><strong>${items ? st.week.reps : '—'}</strong><span>Повторения</span></div>
-          <div><strong>${st.last ? amount(st.last.exercise, st.last.reps) : '—'}</strong><span>${st.last ? esc(exName(st.last)) : 'Последний результат'}</span></div></div></div>
-      <div class="fit-overview-actions"><a class="btn" href="#/fitness/history">${icon('chart-column', 18)} История тренировок</a><a class="btn" href="#/fitness/camera">${icon('scan-face', 18)} Сканер лица</a></div>
+  root.innerHTML = `<div class="page fit-hub training-workspace">
+    ${pageHeader({ title: 'Тренировки по камере', sub: 'Подсчёт повторений и времени удержания', back: '#/prep/sport', right: `<a class="btn sm" href="#/fitness/history">${icon('chart-column', 18)} История</a>` })}
+    <section class="training-frame training-session-overview" aria-labelledby="fitness-week-title">
+      <div class="training-overview-copy"><h2 id="fitness-week-title">Последние 7 дней</h2><div class="fit-local">Кадры остаются на устройстве</div></div>
+      <div class="fit-kpis"><div><strong>${items ? st.week.workouts : '—'}</strong><span>Тренировки</span></div><div><strong>${items ? st.week.reps : '—'}</strong><span>Повторения</span></div>
+        <div><strong>${st.last ? amount(st.last.exercise, st.last.reps) : '—'}</strong><span>${st.last ? esc(exName(st.last)) : 'Последний результат'}</span></div></div>
+      <a class="btn sm" href="#/fitness/camera">Проверить ракурс лица</a>
     </section>
-    <h2 class="workflow-heading">Упражнения с камерой</h2>
-    <div class="fit-grid">${ORDER.map(card).join('')}</div>
+    <section aria-labelledby="fitness-ex-title"><h2 class="workflow-heading" id="fitness-ex-title">Упражнения</h2>
+    <div class="training-frame training-exercise-ledger">${ORDER.map(card).join('')}</div></section>
     ${toolSection('Дополнительные тренировки', ['rope', 'lunges', 'balance', 'circuit'])}
     ${toolSection('Работа с видео', ['video', 'demo'])}
-    <p class="muted small mt16">${icon('info', 14)} Подсчёт — оценка по камере, а не официальная сдача норматива. Результат отжиманий и подтягиваний можно записать в нормативы вручную после тренировки.</p></div>`;
+    <p class="muted small mt16">Камера даёт предварительную оценку. Результаты отжиманий, подтягиваний и планки можно записать в физическую карту после тренировки.</p></div>`;
 }
 
 // =====================================================================================
@@ -82,23 +82,23 @@ export async function hub({ root, alive }) {
 export async function historyPage({ root, alive }) {
   const items = await history();
   if (!alive()) return;
-  if (items === null) { root.innerHTML = `<div class="page">${pageHeader({ title: 'История тренировок', back: '#/fitness' })}<div class="card">${empty('triangle-alert', 'Не удалось загрузить историю. Проверьте соединение и обновите страницу.')}</div></div>`; return; }
+  if (items === null) { root.innerHTML = `<div class="page training-workspace training-history">${pageHeader({ title: 'История тренировок', back: '#/fitness' })}<div class="card">${empty('triangle-alert', 'Не удалось загрузить историю. Проверьте соединение и обновите страницу.')}</div></div>`; return; }
   const st = computeStats(items);
   const maxDay = Math.max(1, ...st.perDay.map(d => d.reps));
   const pend = await pendingCount(state.me.id);
   if (!alive()) return;
-  root.innerHTML = `<div class="page">${pageHeader({ title: 'История тренировок', sub: 'AI Тренировки', back: '#/fitness', right: `<a class="btn primary sm" href="#/fitness">${icon('plus', 16)} Тренировка</a>` })}
+  root.innerHTML = `<div class="page training-workspace training-history">${pageHeader({ title: 'История тренировок', sub: 'Тренировки по камере', back: '#/fitness', right: `<a class="btn primary sm" href="#/fitness">${icon('plus', 16)} Тренировка</a>` })}
     ${pend ? `<div class="alert info mb12">${icon('info', 18)}<span>На устройстве: ${pend}. Ожидающие записи повторно отправятся при подключении и открытии истории.</span></div>` : ''}
-    <div class="stat-row mb12"><div class="stat card"><div class="muted small">Тренировок</div><div class="v">${st.total.workouts}</div></div>
-      <div class="stat card"><div class="muted small">Повторений</div><div class="v">${st.total.reps}</div></div>
-      <div class="stat card"><div class="muted small">За 7 дней</div><div class="v">${st.week.reps}</div><div class="tiny muted">активных дней: ${st.week.activeDays}</div></div>
-      <div class="stat card"><div class="muted small">За 30 дней</div><div class="v">${st.month.reps}</div><div class="tiny muted">активных дней: ${st.month.activeDays}</div></div></div>
-    <div class="card mb12"><div class="sect-title"><span>Активность за 7 дней</span></div><div class="fit-bars">${st.perDay.map(d => `<div class="fb"><i style="height:${Math.round(d.reps / maxDay * 100)}%" title="${d.reps}"></i><span>${d.day.slice(8)}</span><b>${d.reps || ''}</b></div>`).join('')}</div></div>
+    <div class="training-frame training-history-metrics"><div class="stat"><div class="muted small">Тренировок</div><div class="v">${st.total.workouts}</div></div>
+      <div class="stat"><div class="muted small">Повторений</div><div class="v">${st.total.reps}</div></div>
+      <div class="stat"><div class="muted small">За 7 дней</div><div class="v">${st.week.reps}</div><div class="tiny muted">активных дней: ${st.week.activeDays}</div></div>
+      <div class="stat"><div class="muted small">За 30 дней</div><div class="v">${st.month.reps}</div><div class="tiny muted">активных дней: ${st.month.activeDays}</div></div></div>
+    <section class="training-frame training-activity-chart"><h2>Активность за 7 дней</h2><div class="fit-bars">${st.perDay.map(d => `<div class="fb"><i style="height:${Math.round(d.reps / maxDay * 100)}%" title="${d.reps}"></i><span>${d.day.slice(8)}</span><b>${d.reps || ''}</b></div>`).join('')}</div></section>
     <div class="sect-title"><span>По упражнениям</span></div>
-    <div class="fit-grid mb12">${[...ORDER, ...Object.keys(EXTRA_EXERCISES).filter(id => st.byExercise[id].workouts)].map(id => { const e = st.byExercise[id]; return `<div class="card"><div class="row"><span class="eic fit-ic">${icon(EX_ICON[id], 24)}</span><div class="grow"><b>${esc(EXERCISES[id].title)}</b><div class="muted small">Тренировок: ${e.workouts} · ${isSec(id) ? 'секунд' : 'повторений'}: ${e.reps}</div></div></div>
-      <div class="row between small mt8"><span class="muted">Лучший результат</span><b>${e.best ? amount(id, e.best) : '—'}</b></div>${e.last ? `<div class="row between small"><span class="muted">Последняя</span><span>${fmtDay(e.last.started_at || e.last.created_at)} · ${amount(id, e.last.reps)}</span></div>` : ''}</div>`; }).join('')}</div>
+    <div class="training-frame training-matrix training-lists">${[...ORDER, ...Object.keys(EXTRA_EXERCISES).filter(id => st.byExercise[id].workouts)].map(id => { const e = st.byExercise[id]; return `<div class="training-exercise-tile"><div class="row"><span class="training-symbol">${icon(EX_ICON[id], 24)}</span><div class="grow"><b>${esc(EXERCISES[id].title)}</b><div class="muted small">Тренировок: ${e.workouts} · ${isSec(id) ? 'секунд' : 'повторений'}: ${e.reps}</div></div></div>
+      <div class="row between small mt8"><span class="muted">Лучший результат</span><b>${e.workouts ? amount(id, e.best) : '—'}</b></div>${e.last ? `<div class="row between small"><span class="muted">Последняя</span><span>${fmtDay(e.last.started_at || e.last.created_at)} · ${amount(id, e.last.reps)}</span></div>` : ''}</div>`; }).join('')}</div>
     <div class="sect-title"><span>Все тренировки</span></div>
-    ${st.list.length ? `<div class="col">${st.list.map(w => `<div class="card row fit-row"><span class="eic fit-ic">${icon(EX_ICON[w.exercise], 22)}</span><div class="grow" style="min-width:0"><b class="ellipsis" style="display:block">${esc(exName(w))}</b>
+    ${st.list.length ? `<div class="training-frame training-workout-rows">${st.list.map(w => `<div class="row fit-row"><span class="eic fit-ic">${icon(EX_ICON[w.exercise], 22)}</span><div class="grow" style="min-width:0"><b class="ellipsis" style="display:block">${esc(exName(w))}</b>
         <div class="muted small">${fmtDay(w.started_at || w.created_at)} · ${dur(w.duration_sec || 0)} · ${esc(MODES[w.mode] || '')}${w.origin === 'video' ? ' · по записи' : ''}${w.goal ? ` · цель ${w.goal}` : ''}${w.pose_model ? ` · ${esc(MODEL_LABELS[w.pose_model] || '')}` : ''}${w.needs_attention ? ' · требуется внимание' : w.pending ? ' · не отправлено' : ''}</div>
         ${w.vision_stats ? `<div class="muted tiny">${w.exercise === 'rope' ? `Лучшая серия: ${esc(w.vision_stats.longest)} · темп: ${esc(w.vision_stats.pace || '—')}` : `Левая: ${amount(w.exercise, esc(w.vision_stats.left))} · правая: ${amount(w.exercise, esc(w.vision_stats.right))}`}</div>` : ''}</div>
         <div class="right"><b class="fit-big sm">${amount(w.exercise, w.reps)}</b><div class="tiny muted">${w.attempts && !isSec(w.exercise) ? `не засчитано: ${w.attempts}` : isSec(w.exercise) ? 'удержание' : 'повторений'}</div></div>
@@ -124,47 +124,65 @@ export async function train({ root, params, query, alive }) {
   const PRESETS = def.goalPresets || GOAL_PRESETS;
   let goal = Number(prefs[`goal_${def.id}`]) || (isSec(def.id) ? 30 : 10);
   const portrait = innerHeight > innerWidth;
+  const secure = globalThis.isSecureContext !== false;
 
-  root.innerHTML = `<div class="page wide fit-page">${pageHeader({ title: def.title, sub: `${def.en} · AI-тренер`, back: '#/fitness', right: `<a class="iconbtn" href="#/fitness/history" aria-label="История">${icon('chart-column', 20)}</a>` })}
-    <div class="fit-layout">
-      <div class="fit-main">
-        <div class="fit-wrap" id="wrap"><div class="fit-stage" id="stage" style="--ar:${portrait ? 0.75 : 1.5}">
+  root.innerHTML = `<div class="page wide fit-page training-workspace training-live">${pageHeader({ title: def.title, sub: 'Тренировка по камере', back: '#/fitness', right: `<a class="btn sm" href="#/fitness/history">${icon('chart-column', 18)} История</a>` })}
+    <div class="fit-wrap fit-layout training-split" id="wrap">
+      <div class="fit-main training-frame">
+          <div class="training-camera-title">
+            <span class="training-camera-state" role="status" id="cameraStatus">Камера выключена</span>
+            <span class="training-camera-privacy">${icon('lock', 16)} Кадры остаются на устройстве</span>
+          </div>
+          <div class="fit-hud" id="hud">
+            <dl class="training-comparison training-live-results" aria-label="Текущий подход">
+              <div><dt>Факт</dt><dd id="hCount" aria-live="polite">0</dd></div>
+              <div><dt>Цель</dt><dd id="hGoal">${goal}${isSec(def.id) ? ' с' : ' повт.'}</dd></div>
+              <div><dt>Время</dt><dd id="hTimer">00:00</dd></div>
+            </dl>
+            <div class="training-camera-feedback"><span id="hPhase">Подготовка</span><span id="hTrack" hidden></span><span class="hud-msg" id="hMsg" role="status" hidden></span></div>
+          </div>
+          <div class="training-camera-media"><div class="fit-stage" id="stage" style="--ar:${portrait ? 0.75 : 1.5}">
           <video id="vid" playsinline muted autoplay></video>
           <canvas class="fit-skeleton" aria-hidden="true"></canvas>
-          <div class="fit-barline" id="barline" hidden><span>перекладина</span></div>
-          <div class="fit-idle" id="idle">${icon('camera-off', 44)}<div class="fit-idle-t">Камера выключена</div><div class="muted small" id="idleHint">${esc(def.camera)}</div>
-            <button class="btn primary lg" id="idleCamera" data-act="cam">${icon('camera', 18)} Включить камеру</button><div class="muted tiny mt8" style="max-width:340px">${PRIVACY}</div></div>
-          <div class="fit-idle" id="done" hidden>${icon('check', 44)}<div class="fit-idle-t">Тренировка завершена</div><div class="muted small">Камера выключена</div></div>
-          <div class="fit-loading hidden" id="loading"><span class="spin"></span><span id="loadTxt">Загрузка модели…</span></div>
-          <div class="fit-hud" id="hud" hidden>
-            <div class="hud-top"><span class="chip" id="hPhase">—</span><span class="chip" id="hTrack">—</span><span class="hud-timer" id="hTimer">00:00</span></div>
-            <div class="hud-count" aria-live="polite"><b id="hCount">0</b><span id="hGoal"></span></div>
-            <div class="hud-msg" id="hMsg" role="status"></div>
+          <div class="fit-barline" id="barline" aria-hidden="true" hidden></div>
+          <span class="fit-barpoint" id="barFirst" aria-hidden="true" hidden></span>
+          <span class="fit-barpoint fit-barpoint-cursor" id="barCursor" aria-hidden="true" hidden></span>
+          <div class="fit-idle" id="idle">
+            <div class="training-idle-copy">
+              <div class="fit-idle-t">Положение камеры</div><div class="small muted" id="idleHint">${esc(def.camera)}</div>
+              <button class="btn primary" id="idleCamera" data-act="cam">${icon('camera', 16)} Включить камеру</button>
+            </div>
           </div>
-        </div>
-        <div class="fit-ctrl" id="ctrl"></div></div>
-        <div class="alert err hidden mt12" id="err" role="alert"></div>
+          <div class="fit-idle" id="done" hidden><div class="fit-idle-t">Тренировка завершена</div></div>
+          <div class="fit-loading hidden" id="loading"><span class="spin"></span><span id="loadTxt">Загрузка модели…</span></div>
+          </div></div>
+          <div class="fit-ctrl" id="ctrl"></div>
+          <div class="alert err hidden mt12" id="err" role="alert"></div>
       </div>
-      <aside class="fit-side">
+      <aside class="fit-side training-frame training-inspector" aria-labelledby="training-settings-title">
+        <h2 class="training-settings-title" id="training-settings-title">Настройки тренировки</h2>
         <div class="card" id="setup">
+          <h2>Настройки подхода</h2>
           ${def.variants ? `<div class="lbl">Вариант</div><div class="seg mb12" id="variantSeg">${Object.entries(def.variants).map(([k, l]) => `<button class="${k === variant ? 'on' : ''}" data-act="variant" data-v="${k}">${l}</button>`).join('')}</div>` : ''}
           <div class="lbl">Режим подсчёта</div><div class="seg mb12" id="modeSeg">${Object.entries(MODES).map(([k, l]) => `<button class="${k === mode ? 'on' : ''}" data-act="mode" data-v="${k}">${l}</button>`).join('')}</div>
           <div class="tiny muted mb12" id="modeHint"></div>
           <div class="lbl">Цель, ${isSec(def.id) ? 'секунд удержания' : 'повторений'}</div><div class="fit-goals" id="goals">${PRESETS.map(g => `<button class="${g === goal ? 'on' : ''}" data-act="goal" data-v="${g}">${g}</button>`).join('')}<input id="goalIn" type="number" inputmode="numeric" min="1" max="1000" placeholder="своя" aria-label="Своя цель"></div>
         </div>
-        <div class="card" id="ready"><div class="lbl">Проверка камеры</div><p class="muted small">Камера работает после вашего выбора. Кадры обрабатываются на устройстве, в историю отправляется только итог.</p><div id="readyList" class="muted small">Включите камеру, чтобы проверить, что тело видно целиком.</div>
-          <div class="muted tiny mt8">Нужны в кадре: ${esc(def.needText)}.</div>
-          <a class="btn sm mt12" id="cameraSetup" href="${cameraSetup(variant)}">${icon('scan-face', 16)} Проверить ракурс лица</a></div>
-        <div class="card" id="tools"><div class="lbl">Дополнительно</div>
+        <div class="card" id="ready"><h2>Проверка камеры</h2><div id="readyList" class="muted small">Включите камеру, чтобы проверить, что тело видно целиком.</div>
+          <div class="muted tiny mt8">В кадре должны помещаться ${esc(def.needText)}. Отойдите от камеры, если часть тела уходит за край.</div>
+          <a class="btn sm mt12" id="cameraSetup" href="${cameraSetup(variant)}">${icon('scan-face', 16)} Проверить ракурс лица</a>
+          <div class="lbl mt12">Модель подсчёта</div><div class="fit-models" id="modelSeg">${Object.entries(MODEL_LABELS).map(([id, label]) => `<button class="btn sm ${id === model ? 'on' : ''}" aria-pressed="${id === model}" data-act="model" data-v="${id}">${label}</button>`).join('')}</div>
+          <div class="tiny muted mt8">Heavy может точнее определять суставы. При задержках попробуйте «Быстрая».</div>
+          <div class="tiny muted mt8" id="perf"></div>
+        </div>
+        <div class="card" id="liveDetail"></div>
+        <details class="card training-advanced" id="tools"><summary>Дополнительные настройки ${icon('chevron-down', 16)}</summary><div class="training-advanced-content">
           <div class="fit-tools">
-            ${isSec(def.id) ? '' : `<button class="btn ghost sm" data-act="calib" id="bCalib" disabled>${icon('target', 15)} Пробное движение</button>`}
-            ${def.id === 'pullups' ? `<button class="btn ghost sm" data-act="bar" id="bBar" disabled>${icon('flag', 15)} Отметить перекладину</button>` : ''}</div>
-          <div class="tiny muted mt8" id="toolHint">${isSec(def.id) ? 'Секунды копятся, пока корпус ровный. Если положение нарушено дольше допуска, попытка завершается и результат фиксируется.' : def.id === 'pullups' ? 'Модель не видит перекладину. Без отметки подбородок сравнивается с линией кистей. Если отметить перекладину, камеру нельзя двигать.' : 'Пробное движение один раз калибрует вашу амплитуду и не попадает в счёт.'}</div>
-          <div class="lbl mt12">Модель позы</div><div class="fit-models" id="modelSeg">${Object.entries(MODEL_LABELS).map(([id, label]) => `<button class="btn sm ${id === model ? 'on' : ''}" aria-pressed="${id === model}" data-act="model" data-v="${id}">${label}</button>`).join('')}</div>
-          <div class="tiny muted mt8">Heavy точнее определяет позу и требует больше ресурсов.</div>
-          <div class="tiny muted mt8" id="perf"></div></div>
+            ${isSec(def.id) ? '' : `<button class="btn ghost sm" data-act="calib" id="bCalib" disabled>${icon('target', 15)} Пробное движение</button>`}</div>
+          <div class="tiny muted mt8" id="toolHint">${isSec(def.id) ? 'Секунды копятся, пока корпус ровный. Если положение нарушено дольше допуска, попытка завершается и результат фиксируется.' : def.id === 'pullups' ? 'Укажите две точки на перекладине по обе стороны от места подтягивания. С клавиатуры используйте стрелки и Enter. После разметки держите камеру неподвижно.' : 'Пробное движение один раз калибрует вашу амплитуду и не попадает в счёт.'}</div>
+        </div></details>
         <a class="card fit-face-link" href="#/fitness/face?from=${def.id}">${icon('scan-face', 20)}<span><b>Сверка лица</b><small>По желанию перед тренировкой</small></span>${icon('chevron-right', 16)}</a>
-        <div class="card tiny muted">${icon('info', 14)} Подсчёт — оценка по одной камере и может ошибаться при плохом свете, ракурсе или перекрытии суставов. Это не официальная проверка техники.</div>
+        <p class="training-inspector-note small muted">${PRIVACY}</p>
       </aside>
     </div></div>`;
 
@@ -172,14 +190,16 @@ export async function train({ root, params, query, alive }) {
   const wrap = $('wrap'), stage = $('stage'), video = $('vid'), ctrl = $('ctrl'), bar = $('barline');
   const renderer = new SkeletonRenderer(stage.querySelector('.fit-skeleton'));
   let frameFit = getComputedStyle(video).objectFit;
-  let ui = { stage: null, reps: -1, phase: null, track: null, msg: null, readySig: null, goalShown: false, saved: false };
-  let wake = null, barMode = false, fsFallback = false, disposed = false, lastSummary = null, wasCameraActive = false;
+  let ui = { stage: null, phase: null, track: null, msg: null, readySig: null, goalShown: false, saved: false };
+  let wake = null, fsFallback = false, disposed = false, lastSummary = null, wasCameraActive = false;
+  let barCursor = null, barFirst = null, barFrameSize = null;
 
   const ro = new ResizeObserver(() => fit());
   ro.observe(stage);
   video.addEventListener('loadedmetadata', setAspect); video.addEventListener('resize', setAspect);
   window.addEventListener('orientationchange', orientationChanged);
   const ctl = new TrainerController({ video, renderer, model, getFit: () => frameFit, detectorFactory: () => new PoseDetector(), onState: (s) => paint(s) });
+  const liveDetail = mountLiveDetail($('liveDetail'), video, { alive, getFrame: () => ctl.frameForDetail(), isMirrored: () => ctl.camera.mirrored });
   ctl.coach.setEnabled(prefs.sound !== false);
   ctl.showSkeleton = prefs.skeleton !== false;
   ctl.selectExercise(def.id, { variant, mode, goal });
@@ -193,7 +213,12 @@ export async function train({ root, params, query, alive }) {
     renderer.resize(video.clientWidth, video.clientHeight);
     paintBar();
   }
-  function setAspect() { if (video.videoWidth && video.videoHeight) { stage.style.setProperty('--ar', (video.videoWidth / video.videoHeight).toFixed(4)); requestAnimationFrame(fit); } }
+  function setAspect() {
+    if (!video.videoWidth || !video.videoHeight) return;
+    if (barFrameSize && barFrameSize !== cameraFrameSize()) clearBar();
+    stage.style.setProperty('--ar', (video.videoWidth / video.videoHeight).toFixed(4));
+    requestAnimationFrame(fit);
+  }
 
   function orientationChanged() {
     clearBar();
@@ -210,7 +235,11 @@ export async function train({ root, params, query, alive }) {
       <button class="btn ghost sm" data-act="skeleton">${icon(s.showSkeleton ? 'eye' : 'eye-off', 15)} <span>${s.showSkeleton ? 'Скрыть скелет' : 'Показать скелет'}</span></button>
       <button class="btn ghost sm" data-act="fs">${icon(isFs() ? 'minimize' : 'maximize', 15)} <span>${isFs() ? 'Свернуть' : 'На весь экран'}</span></button></div>`;
     let main = '';
-    if (s.stage === 'preview' && s.cameraActive) main = `<div class="fit-auto"><div class="fit-auto-t" id="autoTxt">Встаньте в кадр: тренировка начнётся сама</div><div class="progress"><i id="autoBar" style="width:0%"></i></div></div><button class="btn ghost" data-act="camoff">${icon('camera-off', 16)} Выключить</button>`;
+    if (s.stage === 'preview' && s.cameraActive) {
+      main = `<div class="fit-auto"><div class="fit-auto-t" id="autoTxt" role="status">Встаньте в кадр: тренировка начнётся сама</div><div class="progress"><i id="autoBar" style="width:0%"></i></div></div><button class="btn ghost" data-act="camoff">${icon('camera-off', 16)} Выключить</button>`;
+      if (def.id === 'pullups') main += `<button type="button" class="btn ghost" data-act="bar" id="bBar" aria-pressed="false" disabled>${icon('flag', 15)} <span>Отметить перекладину</span></button>
+        <button type="button" class="btn ghost" data-act="barclear" id="bBarClear" hidden>Сбросить отметку</button>`;
+    }
     else if (s.stage === 'running') main = `<button class="btn lg" data-act="pause">${icon('pause', 18)} Пауза</button><button class="btn primary" data-act="finish">${icon('flag', 16)} Завершить</button><button class="btn ghost" data-act="reset">${icon('rotate-ccw', 16)} Сбросить</button>`;
     else if (s.stage === 'paused') main = `<button class="btn primary lg" data-act="resume">${icon('play', 18)} Продолжить</button><button class="btn" data-act="finish">${icon('flag', 16)} Завершить</button><button class="btn ghost" data-act="reset">${icon('rotate-ccw', 16)} Сбросить</button>`;
     else if (s.stage === 'done') main = `${lastSummary ? '<button class="btn primary" data-act="summary">Итоги тренировки</button>' : ''}<button class="btn lg" data-act="again">${icon('rotate-ccw', 18)} Новая тренировка</button>`;
@@ -228,33 +257,48 @@ export async function train({ root, params, query, alive }) {
     const stg = s.stage + (s.cameraIssue || '') + (s.loading || '') + (s.enabling ? '+e' : '') + (s.cameraActive ? '+c' : '') + (s.sound ? 's' : '') + (s.showSkeleton ? 'k' : '') + (isFs() ? 'f' : '') + (s.stats?.degraded && s.activeModel !== 'lite' ? 'l' : '');
     if (ui.stage !== stg) { ui.stage = stg; renderCtrl(s); }
     const cam = s.cameraActive;
-    if (wasCameraActive && !cam) clearBar();
+    liveDetail.update(cam && !s.enabling && !s.loading && !s.cameraIssue && s.stage !== 'done');
+    if ((barCursor && (!ctl.barEditing || s.cameraIssue || s.loading)) || (wasCameraActive && !cam)) {
+      if (!cam) barFrameSize = null;
+      endBarEditing();
+    }
     wasCameraActive = cam;
     video.style.transform = s.facing === 'user' ? 'scaleX(-1)' : '';
     $('idle').hidden = cam || s.stage === 'done';
+    let cameraState = 'Камера выключена';
+    let stateKind = 'idle';
+    if (!secure) { cameraState = 'Нужен HTTPS'; stateKind = 'warn'; }
+    else if (s.enabling) cameraState = 'Подключение камеры';
+    else if (s.cameraIssue) { cameraState = 'Кадры не поступают'; stateKind = 'warn'; }
+    else if (cam) { cameraState = 'Камера включена'; stateKind = 'live'; }
+    else if (s.error) { cameraState = 'Камера недоступна'; stateKind = 'warn'; }
+    setText('cameraStatus', cameraState);
+    $('cameraStatus').dataset.state = stateKind;
     const idleButton = $('idleCamera');
     idleButton.dataset.act = s.enabling ? 'camoff' : 'cam';
     const idleLabel = s.enabling ? 'Отменить запрос камеры' : 'Включить камеру';
     if (idleButton.textContent.trim() !== idleLabel) idleButton.innerHTML = icon('camera', 18) + ' ' + idleLabel;
-    setText('idleHint', s.suspension || def.camera);
+    setText('idleHint', secure ? (s.suspension || def.camera) : 'Откройте страницу по HTTPS или на localhost, чтобы дать доступ к камере.');
     $('done').hidden = s.stage !== 'done';
-    $('hud').hidden = !cam || s.stage === 'done'; stage.classList.toggle('on', cam);
+    stage.classList.toggle('on', cam);
     $('loading').classList.toggle('hidden', !s.loading);
     if (s.loading) setText('loadTxt', s.loading);
     const errBox = $('err');
     if (s.error) { errBox.innerHTML = `${icon('circle-x', 18)}<span>${esc(s.error.message)} <a href="#/prep/sport">Подготовка без камеры</a></span>`; errBox.classList.remove('hidden'); } else errBox.classList.add('hidden');
     const locked = s.stage === 'running' || s.stage === 'paused';
-    $('setup').classList.toggle('locked', locked || (s.stage === 'done' && !!lastSummary));
+    const setupLocked = locked || !!barCursor || (s.stage === 'done' && !!lastSummary);
+    $('setup').classList.toggle('locked', setupLocked);
+    $('setup').inert = setupLocked;
     const hintMode = $('modeHint'); const mh = mode === 'strict' ? 'Строгий: больше амплитуда, дольше удержание, меньше прощается. Подходит для зачётных повторений.' : 'Стандартный: допускает естественный разброс движений.';
     if (hintMode.textContent !== mh) hintMode.textContent = mh;
 
     const sess = s.session; const reps = sess?.reps ?? 0;
-    if (ui.reps !== reps) { const c = $('hCount'); c.textContent = String(reps); if (ui.reps >= 0 && reps > ui.reps) { c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop'); } ui.reps = reps; }
-    setText('hGoal', isSec(def.id) ? (sess?.goal ? `/ ${sess.goal} с` : ' с') : (sess?.goal ? `/ ${sess.goal}` : ''));
+    setText('hCount', amount(def.id, reps));
+    setText('hGoal', `${sess?.goal || goal}${isSec(def.id) ? ' с' : ' повт.'}`);
     setText('hTimer', formatTime(sess?.elapsedMs || 0));
 
     // фаза и статус
-    const res = s.result; let phase = '—', track = '', lvl = 'blue';
+    const res = s.result; let phase = 'Подготовка', track = '', lvl = 'blue';
     if (s.stage === 'preview') {
       const rd = s.readiness; phase = s.calibrating ? 'Пробное движение' : 'Подготовка';
       track = s.calibrating ? 'Выполните одно полное движение' : rd ? rd.message : 'Определяю положение…'; lvl = s.calibrating ? 'gold' : rd ? (rd.ready ? 'ok' : 'warn') : 'info';
@@ -269,28 +313,42 @@ export async function train({ root, params, query, alive }) {
     if (s.cameraIssue && s.stage === 'preview') { track = s.cameraIssue; lvl = 'warn'; }
     if (ui.phase !== phase) { ui.phase = phase; setText('hPhase', phase); }
     const trKey = track + lvl;
-    if (ui.track !== trKey) { ui.track = trKey; const t = $('hTrack'); t.textContent = track; t.className = `chip ${lvlClass(lvl)}`; t.hidden = !track; }
+    if (ui.track !== trKey) { ui.track = trKey; const t = $('hTrack'); t.textContent = track; t.dataset.kind = lvl; t.hidden = !track; }
     const msg = s.suspension ? null : res?.message; const mKey = msg ? msg.text + msg.level : '';
-    if (ui.msg !== mKey) { ui.msg = mKey; const m = $('hMsg'); m.textContent = msg?.text || ''; m.className = `hud-msg ${msg ? lvlClass(msg.level) : ''}`; }
+    if (ui.msg !== mKey) { ui.msg = mKey; const m = $('hMsg'); m.textContent = msg?.text || ''; m.className = `hud-msg ${msg ? lvlClass(msg.level) : ''}`; m.hidden = !msg; }
 
     // проверка камеры
     const rd = s.readiness; const sig = s.cameraIssue || (s.stage === 'preview' && rd ? rd.items.map(i => i.id + i.ok).join() + rd.message : s.stage);
     if (ui.readySig !== sig) {
       ui.readySig = sig; const list = $('readyList');
       if (s.cameraIssue) list.textContent = s.cameraIssue + ' Перезапустите камеру или проверьте подключение.';
-      else if (s.stage === 'preview' && rd) list.innerHTML = `<div class="fit-rd">${rd.person ? `<span class="rd ok">${icon('check', 15)} Человек обнаружен</span>` : `<span class="rd bad">${icon('x', 15)} Человек не обнаружен</span>`}${rd.items.map(i => `<span class="rd ${i.ok ? 'ok' : 'bad'}">${icon(i.ok ? 'check' : 'x', 15)} ${esc(i.label)}</span>`).join('')}</div><div class="${rd.ready ? 'fit-ready' : 'fit-notready'} mt8">${esc(rd.message)}</div>`;
+      else if (s.stage === 'preview' && rd) list.innerHTML = `<div class="${rd.ready ? 'fit-ready' : 'fit-notready'}">${esc(rd.message)}</div>${rd.items.length ? `<ul class="fit-rd" aria-label="Видимость частей тела">${rd.items.map(i => `<li class="rd"><span>${esc(i.label)}</span><span class="${i.ok ? 'ok' : 'bad'}">${i.ok ? 'В кадре' : 'Не видно'}</span></li>`).join('')}</ul>` : ''}`;
       else if (s.stage === 'preview') list.textContent = 'Определяю положение тела…';
-      else list.textContent = cam ? 'Камера включена.' : 'Включите камеру, чтобы проверить, что тело видно целиком.';
+      else list.textContent = cam ? 'Камера включена.' : 'Включите камеру, чтобы проверить ракурс.';
     }
     if (s.stage === 'preview') {
       const ap = Math.round((s.autoProgress || 0) * 100);
       const bar = $('autoBar'); if (bar && bar.style.width !== ap + '%') bar.style.width = ap + '%';
-      setText('autoTxt', s.cameraIssue || (s.loading ? s.loading : s.calibrating ? 'Выполните одно полное движение' : rd ? (rd.ready ? 'Тело найдено. Не двигайтесь, сейчас начнём…' : rd.message) : 'Определяю положение тела…'));
+      setText('autoTxt', s.cameraIssue || (s.loading ? s.loading : barCursor ? barInstruction() : s.calibrating ? 'Выполните одно полное движение' : rd ? (rd.ready ? 'Тело найдено. Не двигайтесь, сейчас начнём…' : rd.message) : 'Определяю положение тела…'));
     }
-    const bc = $('bCalib'); if (bc) { bc.disabled = !(s.stage === 'preview' && cam && !s.enabling && !s.cameraIssue); bc.innerHTML = s.calibrating ? `${icon('check', 15)} Готово — применить` : `${icon('target', 15)} Пробное движение`; }
-    const bb = $('bBar'); if (bb) bb.disabled = !(s.stage === 'preview' && cam && !s.enabling && !s.cameraIssue);
-    for (const b of $('modelSeg').querySelectorAll('button')) b.disabled = !!s.loading || locked;
-    const perf = s.cameraActive && s.activeModel ? [`Активна модель ${MODEL_LABELS[s.activeModel]}`, s.stats?.fps ? `${s.stats.fps} кадр/с` : ''].filter(Boolean).join(' · ') : '';
+    const canEditBar = s.stage === 'preview' && cam && !s.enabling && !s.cameraIssue && !s.loading && !s.calibrating;
+    const bc = $('bCalib'); if (bc) { bc.disabled = !(s.stage === 'preview' && cam && !s.enabling && !s.cameraIssue) || !!barCursor; bc.innerHTML = s.calibrating ? `${icon('check', 15)} Готово — применить` : `${icon('target', 15)} Пробное движение`; }
+    const bb = $('bBar');
+    if (bb) {
+      bb.disabled = !canEditBar || !video.videoWidth || !video.videoHeight;
+      bb.setAttribute('aria-pressed', String(!!barCursor));
+      const label = barCursor ? 'Отменить разметку' : ctl.analyzer.barCalibrated ? 'Изменить отметку' : 'Отметить перекладину';
+      if (bb.querySelector('span').textContent !== label) bb.querySelector('span').textContent = label;
+      $('bBarClear').hidden = !canEditBar || !!barCursor || !ctl.analyzer.barCalibrated;
+    }
+    for (const b of $('modelSeg').querySelectorAll('button')) b.disabled = !!s.loading || locked || !!barCursor;
+    const requested = ctl.model;
+    const fallback = requested !== 'auto' && requested !== s.activeModel;
+    const perf = s.cameraActive && s.activeModel ? [
+      `${fallback ? 'Резервная модель' : 'Активная модель'}: ${MODEL_LABELS[s.activeModel]}`,
+      s.stats?.fps ? `${s.stats.fps} кадр/с` : '',
+      s.stats?.degraded ? 'Устройство не успевает обрабатывать все кадры' : '',
+    ].filter(Boolean).join(' · ') : '';
     setText('perf', perf);
 
     // цель
@@ -298,8 +356,8 @@ export async function train({ root, params, query, alive }) {
   }
 
   function goalReached(n) {
-    confetti(120); ctl.pause();
-    modal({ title: 'Цель достигнута!', html: `<div class="center"><div class="fit-big">${n}</div><div class="muted">${isSec(def.id) ? 'секунд удержания' : 'повторений'} за ${formatTime(ctl.session.elapsedMs)}</div><p class="mt12">Завершить тренировку или продолжить?</p></div>`,
+    ctl.pause();
+    modal({ title: 'Цель достигнута', html: `<div class="center"><div class="fit-big">${n}</div><div class="muted">${isSec(def.id) ? 'секунд удержания' : 'повторений'} за ${formatTime(ctl.session.elapsedMs)}</div><p class="mt12">Завершить тренировку или продолжить?</p></div>`,
       buttons: [{ label: 'Продолжить', cls: 'ghost', onClick: () => ctl.resume() }, { label: 'Завершить', cls: 'primary', onClick: () => finish() }], onClose: () => {} });
   }
 
@@ -347,7 +405,10 @@ export async function train({ root, params, query, alive }) {
   async function acquireWake() { try { wake = await navigator.wakeLock?.request('screen'); } catch { wake = null; } }
   function releaseWake() { try { wake?.release?.(); } catch { /* */ } wake = null; }
   let curVariant = variant;
-  function reselect() { ctl.selectExercise(def.id, { variant: curVariant, mode, goal, barY: ctl.analyzer?.barY ?? null }); ui.reps = -1; ui.goalShown = false; }
+  function reselect() {
+    ctl.selectExercise(def.id, { variant: curVariant, mode, goal, barY: ctl.analyzer?.barY, barLine: ctl.analyzer?.barLine });
+    ui.goalShown = false;
+  }
 
   actions(root, {
     cam: async () => { ui.stage = null; await ctl.enableCamera(); },
@@ -357,7 +418,7 @@ export async function train({ root, params, query, alive }) {
     pause: () => ctl.pause(),
     resume: () => ctl.resume(),
     finish: () => finish(),
-    reset: async () => { if (ctl.session.reps > 0 && !(await confirmDialog('Счётчик и таймер обнулятся, результат не сохранится.', { title: 'Сбросить тренировку?', okLabel: 'Сбросить', danger: true }))) return; ctl.reset(); ui.reps = -1; ui.goalShown = false; },
+    reset: async () => { if (ctl.session.reps > 0 && !(await confirmDialog('Счётчик и таймер обнулятся, результат не сохранится.', { title: 'Сбросить тренировку?', okLabel: 'Сбросить', danger: true }))) return; ctl.reset(); ui.goalShown = false; },
     summary: () => { if (lastSummary) showSummary(lastSummary); },
     again: async () => {
       if (lastSummary && !(await confirmDialog('Начать новую тренировку без сохранения предыдущей?', { okLabel: 'Начать' }))) return;
@@ -393,7 +454,21 @@ export async function train({ root, params, query, alive }) {
       if (!ctl.analyzer.calibrating) { ctl.startCalibration(); toast('Выполните одно полное повторение — оно не попадёт в счёт', 'info'); return; }
       const r = ctl.finishCalibration(); toast(r.applied ? 'Диапазон движения откалиброван' : (r.reason || 'Калибровка не применена'), r.applied ? 'ok' : 'info');
     },
-    bar: () => { barMode = !barMode; stage.classList.toggle('picking', barMode); if (barMode) toast('Нажмите на видео в том месте, где находится перекладина', 'info'); else clearBar(); },
+    bar: () => {
+      if (barCursor) return endBarEditing({ restoreFocus: true, emit: true });
+      if (!video.videoWidth || !video.videoHeight || !ctl.setBarEditing(true)) return;
+      barCursor = { x: ctl.camera.mirrored ? 0.75 : 0.25, y: 0.25 };
+      barFrameSize = cameraFrameSize();
+      stage.classList.add('picking');
+      stage.setAttribute('tabindex', '0');
+      stage.setAttribute('role', 'region');
+      stage.setAttribute('aria-label', 'Разметка перекладины');
+      stage.setAttribute('aria-describedby', 'autoTxt toolHint');
+      paintBar();
+      ctl.emit();
+      stage.focus();
+    },
+    barclear: () => { clearBar(); ctl.emit(); $('bBar').focus(); },
   });
 
   function setGoal(g) {
@@ -407,35 +482,90 @@ export async function train({ root, params, query, alive }) {
   if (!PRESETS.includes(goal)) $('goalIn').value = goal;
 
   // отметка перекладины (подтягивания)
+  function cameraFrameSize() { return `${video.videoWidth}x${video.videoHeight}`; }
+  function barInstruction() {
+    return barFirst ? 'Укажите вторую точку на другом конце перекладины' : 'Укажите первую точку на перекладине';
+  }
   function clearBar() {
-    ctl.analyzer?.setBar?.(null);
-    barMode = false;
+    ctl.clearBarReference();
+    barFrameSize = null;
+    endBarEditing();
+  }
+  function endBarEditing({ restoreFocus = false, emit = false } = {}) {
+    ctl.setBarEditing(false);
+    barCursor = barFirst = null;
     stage.classList.remove('picking');
-    bar.hidden = true;
+    for (const attr of ['tabindex', 'role', 'aria-label', 'aria-describedby']) stage.removeAttribute(attr);
+    paintBar();
+    if (emit) ctl.emit();
+    if (restoreFocus) $('bBar')?.focus();
   }
   function paintBar() {
-    const y = ctl.analyzer?.barY;
-    if (!Number.isFinite(y) || !video.videoWidth || !video.videoHeight) return;
+    const first = $('barFirst'), cursor = $('barCursor');
+    first.hidden = !barFirst;
+    cursor.hidden = !barCursor;
+    bar.hidden = true;
+    if (!video.videoWidth || !video.videoHeight) return;
     const rect = displayedVideo();
-    const marker = project({ x: 0, y }, rect);
-    bar.style.left = `${marker.x}px`;
-    bar.style.top = `${marker.y}px`;
-    bar.style.width = `${rect.w}px`;
+    const at = point => project(point, rect, ctl.camera.mirrored);
+    for (const [pin, point] of [[first, barFirst], [cursor, barCursor]]) {
+      if (!point) continue;
+      const { x, y } = at(point);
+      pin.style.left = `${x}px`; pin.style.top = `${y}px`;
+    }
+    const line = ctl.analyzer?.barLine;
+    const y = ctl.analyzer?.barY;
+    if ((!line && !Number.isFinite(y)) || barCursor) return;
+    const a = at(line?.start || { x: 0, y }), b = at(line?.end || { x: 1, y });
+    const dx = b.x - a.x, dy = b.y - a.y;
+    bar.style.left = `${a.x}px`; bar.style.top = `${a.y}px`;
+    bar.style.width = `${Math.hypot(dx, dy)}px`;
+    bar.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
     bar.hidden = false;
   }
+  function markBar(point) {
+    if (!barFirst) {
+      barFirst = point;
+      const x = point.x < 0.5 ? 0.75 : 0.25;
+      barCursor = { x, y: point.y };
+      paintBar();
+      ctl.emit();
+      return;
+    }
+    if (!ctl.analyzer.setBarLine(barFirst, point)) {
+      toast('Выберите вторую точку дальше от первой, по другую сторону места подтягивания.', 'info');
+      return;
+    }
+    endBarEditing({ restoreFocus: true, emit: true });
+    toast('Перекладина отмечена. Не двигайте камеру.', 'ok');
+  }
   stage.addEventListener('click', (e) => {
-    if (!barMode || !video.videoWidth || !video.videoHeight || e.target.closest('button')) return;
+    if (!barCursor || !video.videoWidth || !video.videoHeight || e.target.closest('button')) return;
     const bounds = video.getBoundingClientRect();
-    const point = unproject(e.clientX - bounds.left, e.clientY - bounds.top, displayedVideo());
+    const point = unproject(e.clientX - bounds.left, e.clientY - bounds.top, displayedVideo(), ctl.camera.mirrored);
     if (!point) {
       toast('Отметьте перекладину внутри изображения камеры.', 'info');
       return;
     }
-    ctl.analyzer.setBar(point.y);
-    barMode = false;
-    stage.classList.remove('picking');
+    markBar(point);
+  });
+  stage.addEventListener('keydown', (e) => {
+    if (!barCursor || e.target !== stage) return;
+    if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (e.key === 'Escape') endBarEditing({ restoreFocus: true, emit: true });
+      else markBar(barCursor);
+      return;
+    }
+    const offsets = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    const direction = offsets[e.key];
+    if (!direction) return;
+    e.preventDefault();
+    const size = e.shiftKey ? 0.05 : 0.01;
+    const x = barCursor.x + direction[0] * size * (ctl.camera.mirrored ? -1 : 1);
+    const y = barCursor.y + direction[1] * size;
+    barCursor = { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
     paintBar();
-    toast('Перекладина отмечена. Не двигайте камеру.', 'ok');
   });
 
   // полный экран (с запасным вариантом для iOS)
@@ -467,6 +597,7 @@ export async function train({ root, params, query, alive }) {
     window.removeEventListener('pagehide', onHide); window.removeEventListener('hashchange', onHide); window.removeEventListener('orientationchange', orientationChanged);
     document.body.classList.remove('fit-fs');
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    liveDetail.clear();
     ctl.dispose();
   }
 

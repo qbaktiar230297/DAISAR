@@ -1,15 +1,16 @@
-.vision-page { --vision-accent: #9cdece; }
-.card.vision-panel { padding: clamp(15px, 3vw, 25px); }
+.vision-page { --vision-accent: var(--blue); }
+.card.vision-panel { padding: clamp(16px, 3vw, 24px); }
 .vision-panel, .vision-tool-body, .vision-results { display: grid; gap: 12px; justify-items: start; }
 .vision-tool-body, .vision-results, .vision-diff, .vision-sport-stage { width: 100%; min-width: 0; }
 .vision-panel :is(label, p) { max-width: 100%; }
 .vision-panel p { margin: 0; }
-.vision-panel label { display: grid; gap: 4px; font-weight: 600; font-size: 14px; }
+.vision-panel label { display: grid; gap: 4px; font-weight: 550; font-size: .875rem; }
+.vision-page .workflow-intro p { margin: 0; max-width: 72ch; }
 .vision-panel label:has(input[type=checkbox]) { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
 .vision-panel small { display: block; color: var(--muted); font-weight: 400; }
 .vision-panel :is(input:not([type=checkbox]), select, textarea) {
-  width: 100%; max-width: 100%; min-height: 42px;
-  background: #08162b; padding: 8px 10px; border: 1px solid var(--line2); border-radius: 9px;
+  width: 100%; max-width: 100%; min-height: 44px;
+  background: var(--surface2); padding: 8px 12px; border: 1px solid var(--line2); border-radius: 8px;
   color: var(--text); font: inherit; font-size: 16px;
 }
 .vision-panel input[type=file] { width: min(100%, 320px); }
@@ -17,43 +18,43 @@
 .vision-panel textarea { min-height: 120px; resize: vertical; }
 .vision-panel time { color: var(--muted); font-size: 13px; }
 .vision-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; width: 100%; min-width: 0; }
-.vision-actions .btn { min-height: 42px; }
+.vision-actions .btn { min-height: 44px; }
 .vision-columns, .vision-sport-stage.with-demo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: 100%; align-items: start; }
-.vision-video { width: 100%; position: relative; aspect-ratio: 4 / 3; max-height: 58vh; background: #060e1b; overflow: hidden; border-radius: 14px; }
+.vision-video { width: 100%; position: relative; aspect-ratio: 4 / 3; max-height: 58vh; background: var(--bg0); overflow: hidden; border-radius: 14px; }
 .vision-video video, .vision-video canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .vision-video canvas { pointer-events: none; }
 .vision-face-preview :is(video, canvas) { transform: scaleX(-1); }
 .vision-face-preview[data-live=false] :is(video, canvas), .vision-face-preview[data-live=true] .vision-face-idle { display: none; }
-.vision-face-idle { display: grid; height: 100%; place-content: center; justify-items: center; gap: 10px; color: var(--muted); }
+.vision-face-idle { display: grid; height: 100%; place-content: center; justify-items: center; gap: 8px; color: var(--muted); }
 .vision-demo canvas, .vision-canvas, .vision-video-result {
   display: block; max-width: 100%; max-height: 68vh; height: auto;
-  border-radius: 12px; border: 1px solid var(--line2); background: #08162b;
+  border-radius: 12px; border: 1px solid var(--line2); background: var(--surface2);
 }
 .vision-demo .btn { margin-top: 8px; }
 .vision-canvas.select-area { touch-action: none; cursor: crosshair; }
-.vision-metrics { display: flex; flex-wrap: wrap; gap: 8px; }
+.vision-metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,112px),1fr)); gap: 1px; width: 100%; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--line); }
 .vision-metrics[hidden] { display: none; }
-.vision-metrics > div { padding: 10px 14px; background: #08182e; border: 1px solid var(--line); border-radius: 10px; min-width: 100px; }
+.vision-metrics > div { min-width: 0; padding: 8px 12px; background: var(--surface); }
 .vision-metrics strong, .vision-metrics span { display: block; }
-.vision-metrics strong { color: var(--vision-accent); font-size: 24px; font-variant-numeric: tabular-nums; }
+.vision-metrics strong { color: var(--text); font: 500 20px/1.2 var(--font-mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .vision-metrics span, .vision-status { color: var(--muted); font-size: 14px; }
 .vision-status:empty { display: none; }
-.vision-status.vision-error { color: #ffaaa8; }
+.vision-status.vision-error { color: var(--red); }
 .vision-panel #vc-result, .vision-panel #vd-result { width: 100%; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .vision-panel .li.wrap { flex-wrap: wrap; }
 .vision-panel .li .grow { flex: 1 0 140px; }
 .vision-panel .li select { width: auto; }
 .vision-results .li { width: 100%; }
-.vision-diff > div { display: flex; gap: 10px; padding: 6px 10px; overflow-wrap: anywhere; }
-.vision-diff .added { background: #16423d; color: #b5f0dd; }
-.vision-diff .removed { background: #492536; color: #ffd2db; }
+.vision-diff > div { display: flex; gap: 8px; padding: 6px 10px; overflow-wrap: anywhere; }
+.vision-diff .added { background: var(--surface2); color: var(--green); }
+.vision-diff .removed { background: var(--surface2); color: var(--red); }
 .vision-answers { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(105px, 1fr)); gap: 8px; }
-.vision-answers .vision-review { color: #ffd58d; }
+.vision-answers .vision-review { color: var(--gold); }
 .vision-equipment { display: flex; flex-direction: column; align-items: flex-start; margin: 4px; max-width: 100%; white-space: normal; }
 .vision-equipment > span { font-size: 12px; color: var(--muted); }
 #vs-pose-review { width: 100%; min-width: 0; }
-.pose-review { padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface2); }
-.pose-review > summary { cursor: pointer; color: var(--blue); font-weight: 700; }
-.pose-review[open] > summary { margin-bottom: 10px; }
-.pose-review > :is(.vision-actions, .vision-canvas, .vision-status) { margin-top: 10px; }
+.pose-review { padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface2); }
+.pose-review > summary { cursor: pointer; color: var(--blue); font-weight: 550; }
+.pose-review[open] > summary { margin-bottom: 8px; }
+.pose-review > :is(.vision-actions, .vision-canvas, .vision-status) { margin-top: 8px; }
 @media (max-width: 590px) { .vision-columns { grid-template-columns: 1fr; } }
