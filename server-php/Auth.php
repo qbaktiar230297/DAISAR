@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/Database.php';
 require_once __DIR__ . '/Iin.php';
 require_once __DIR__ . '/Mail.php';
+require_once __DIR__ . '/Eds.php';
 
 final class Auth
 {
@@ -87,7 +88,23 @@ final class Auth
         }
         $this->clearLoginLimit($identifier);
 
-        $remember = !empty($body['remember']);
+        return $this->issueSession($user, !empty($body['remember']));
+    }
+
+    public function loginEds(array $identity, array $body, string $dataDir): array
+    {
+        $user = $this->database->one('SELECT * FROM users WHERE iin = ?', [$identity['iin']]);
+        if ($user === null) {
+            return ['registered' => false, 'identity' => $identity, 'ticket' => Eds::issueTicket($dataDir, $identity['iin'])];
+        }
+        if (!empty($body['role']) && in_array($body['role'], ['employee', 'candidate', 'leader', 'veteran'], true) && $body['role'] !== $user['role']) throw new DomainException('Выберите статус этого аккаунта на предыдущем экране.', 403);
+        if ($user['blocked']) throw new DomainException('Аккаунт заблокирован. Обратитесь в кадровую службу.', 403);
+        if (!$user['auth_eds']) $this->database->run('UPDATE users SET auth_eds = ? WHERE id = ?', [$identity['iin'], $user['id']]);
+        return ['registered' => true] + $this->issueSession($user, !empty($body['remember']));
+    }
+
+    private function issueSession(array $user, bool $remember): array
+    {
         $ttl = $remember ? 30 * 86400 : 12 * 3600;
         $token = bin2hex(random_bytes(32));
         $browser = $_COOKIE[self::DEVICE_COOKIE] ?? '';
@@ -312,9 +329,9 @@ final class Auth
         return [
             'demo' => false,
             'setup_required' => $setupRequired,
-            'eds' => false,
+            'eds' => Eds::enabled(),
             'mail' => Mail::configured(),
-            'ai' => (bool)getenv('OPENAI_API_KEY') && (bool)ini_get('allow_url_fopen'),
+            'ai' => getenv('AI_EXTERNAL_ALLOWED') === '1' && (bool)getenv('OPENAI_API_KEY') && (bool)ini_get('allow_url_fopen'),
             'org' => getenv('ORG_NAME') ?: 'МВД Республики Казахстан',
             'features' => ['fitness', 'vacancies', 'plank', 'readiness', 'workout-idempotency-v1'],
         ];
@@ -395,8 +412,8 @@ final class Auth
         if (strlen($password) < 8 || strlen($password) > 100 || !preg_match('/[a-zа-яё]/u', $password) || !preg_match('/[A-ZА-ЯЁ]/u', $password) || !preg_match('/\d/', $password)) {
             throw new DomainException('Пароль должен содержать не менее 8 символов, строчную и заглавную букву и цифру', 400);
         }
-        if (!empty($body['eds_ticket'])) {
-            throw new DomainException('Подтверждение ЭЦП пока недоступно', 503);
+        if (!empty($body['eds_ticket']) && !Eds::consumeTicket((string)(getenv('ARLAN_DATA') ?: dirname(__DIR__) . '/data'), $body['eds_ticket'], $iin)) {
+            throw new DomainException('Подтверждение ЭЦП устарело. Повторите вход через ЭЦП.', 400);
         }
         $profile = $body['profile'] ?? [];
         if (!is_array($profile) || array_is_list($profile)) {
@@ -454,6 +471,7 @@ final class Auth
             throw $error;
         }
         $this->database->run('INSERT INTO notifications (user_id, text, link, created_at) VALUES (?,?,?,?)', [$id, 'Добро пожаловать в DAISAR! Завершите заполнение профиля, чтобы открыть все возможности.', '#/profile', $now]);
+        if (!empty($body['eds_ticket'])) $this->database->run('UPDATE users SET auth_eds = ? WHERE id = ?', [$iin, $id]);
         return $this->login(['login' => $login, 'password' => $password, 'remember' => true]);
     }
 

@@ -63,15 +63,43 @@ if ($path === '/api/public-url') {
 if ($path === '/api/auth/eds/status') {
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
-    echo json_encode(['enabled' => false]);
+    require_once __DIR__ . '/Eds.php';
+    echo json_encode(['enabled' => Eds::enabled()]);
     return true;
 }
 
 if ($path === '/api/auth/eds/challenge' || $path === '/api/auth/eds/login') {
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
-    http_response_code(503);
-    echo json_encode(['error' => 'Вход через ЭЦП не настроен на сервере'], JSON_UNESCAPED_UNICODE);
+    try {
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') throw new DomainException('Метод не поддерживается', 405);
+        if (($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'arlan') throw new DomainException('Запрос отклонён', 403);
+        require_once __DIR__ . '/Auth.php';
+        $dataDir = getenv('ARLAN_DATA') ?: dirname(__DIR__) . '/data';
+        if (!Eds::enabled()) throw new DomainException('Вход через ЭЦП не настроен на сервере', 503);
+        Eds::rateLimit($dataDir, $path === '/api/auth/eds/challenge' ? 'challenge' : 'login', $_SERVER['REMOTE_ADDR'] ?? '', $path === '/api/auth/eds/challenge' ? 30 : 15);
+        if ($path === '/api/auth/eds/challenge') $result = Eds::challenge($dataDir);
+        else {
+            $input = file_get_contents('php://input', false, null, 0, 1000001);
+            if ($input === false || strlen($input) > 1000000) throw new DomainException('Запрос слишком большой', 413);
+            $body = daisarDecodeJson($input);
+            $bytes = Eds::takeChallenge($dataDir, $body['id'] ?? null);
+            if ($bytes === null) throw new DomainException('Запрос устарел. Повторите вход через ЭЦП.', 400);
+            $who = Eds::verify((string)($body['signature'] ?? ''), $bytes);
+            $result = (new Auth(new Database($dataDir . '/arlan.db')))->loginEds($who, $body, $dataDir);
+        }
+        echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    } catch (JsonException | InvalidArgumentException $error) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Некорректный запрос'], JSON_UNESCAPED_UNICODE);
+    } catch (DomainException $error) {
+        http_response_code($error->getCode() ?: 400);
+        echo json_encode(['error' => $error->getMessage()], JSON_UNESCAPED_UNICODE);
+    } catch (Throwable $error) {
+        error_log('[DAISAR PHP] ' . $error->getMessage());
+        http_response_code(503);
+        echo json_encode(['error' => 'Сервис временно недоступен'], JSON_UNESCAPED_UNICODE);
+    }
     return true;
 }
 

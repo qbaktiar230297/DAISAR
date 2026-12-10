@@ -3,13 +3,14 @@ declare(strict_types=1);
 
 $base = sys_get_temp_dir() . '/daisar-php-http-' . bin2hex(random_bytes(8));
 mkdir($base, 0700);
+mkdir($base . '/trust', 0700);
 $socket = stream_socket_server('tcp://127.0.0.1:0', $errno, $error);
 if ($socket === false) throw new RuntimeException($error);
 $address = stream_socket_get_name($socket, false);
 fclose($socket);
 $port = (int)substr(strrchr($address, ':'), 1);
 $command = ['php', '-S', '127.0.0.1:' . $port, '-t', dirname(__DIR__, 2) . '/public', dirname(__DIR__) . '/router.php'];
-$process = proc_open($command, [['pipe', 'r'], ['file', $base . '/server.log', 'a'], ['file', $base . '/server.log', 'a']], $pipes, null, array_merge(getenv(), ['ARLAN_DATA' => $base, 'ARLAN_SETUP_CODE' => 'synthetic-only']));
+$process = proc_open($command, [['pipe', 'r'], ['file', $base . '/server.log', 'a'], ['file', $base . '/server.log', 'a']], $pipes, null, array_merge(getenv(), ['ARLAN_DATA' => $base, 'ARLAN_SETUP_CODE' => 'synthetic-only', 'EDS_ROOTS_DIR' => $base . '/trust']));
 if (!is_resource($process)) throw new RuntimeException('PHP test server did not start');
 try {
     $url = 'http://127.0.0.1:' . $port;

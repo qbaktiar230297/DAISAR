@@ -14,7 +14,7 @@ final class Ai
         $this->content = json_decode(file_get_contents(__DIR__ . '/content.json'), true, 64, JSON_THROW_ON_ERROR);
     }
 
-    public static function enabled(): bool { return (bool)getenv('OPENAI_API_KEY') && (bool)ini_get('allow_url_fopen'); }
+    public static function enabled(): bool { return getenv('AI_EXTERNAL_ALLOWED') === '1' && (bool)getenv('OPENAI_API_KEY') && (bool)ini_get('allow_url_fopen'); }
     private static function clean(mixed $value, int $length): string { return mb_substr(trim(is_scalar($value) ? (string)$value : ''), 0, $length); }
 
     public function systemPrompt(array $user): string

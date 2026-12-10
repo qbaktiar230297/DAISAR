@@ -33,6 +33,7 @@ try {
         usleep(100000);
     }
     putenv('OPENAI_API_KEY=test-only-key');
+    putenv('AI_EXTERNAL_ALLOWED=1');
     putenv('OPENAI_BASE_URL=http://127.0.0.1:' . $port);
     $db = new Database($base . '/database/test.db');
     $id = random_int(100000, 2000000000);
@@ -52,5 +53,5 @@ try {
     echo "ai synthetic transport smoke: OK\n";
 } finally {
     proc_terminate($process); proc_close($process);
-    putenv('OPENAI_API_KEY'); putenv('OPENAI_BASE_URL');
+    putenv('OPENAI_API_KEY'); putenv('OPENAI_BASE_URL'); putenv('AI_EXTERNAL_ALLOWED');
 }
