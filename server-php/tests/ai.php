@@ -33,6 +33,8 @@ try {
         usleep(100000);
     }
     putenv('OPENAI_API_KEY=test-only-key');
+    putenv('AI_EXTERNAL_ALLOWED=0');
+    if (Ai::enabled()) throw new RuntimeException('External AI enabled without explicit opt-in');
     putenv('AI_EXTERNAL_ALLOWED=1');
     putenv('OPENAI_BASE_URL=http://127.0.0.1:' . $port);
     $db = new Database($base . '/database/test.db');
