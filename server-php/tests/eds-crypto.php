@@ -23,6 +23,9 @@ try {
     }
     copy($dir . '/trusted-root.pem', $trust . '/root.pem');
     putenv('EDS_ROOTS_DIR=' . $trust);
+    putenv('EDS_ENABLED=0');
+    if (Eds::enabled()) throw new RuntimeException('EDS activated without explicit opt-in');
+    putenv('EDS_ENABLED=1');
     if (!Eds::enabled()) throw new RuntimeException('Trust root not detected');
     $challenge = 'DAISAR-LOGIN:synthetic-nonce';
     file_put_contents($dir . '/content', $challenge);
@@ -75,6 +78,7 @@ try {
     echo "EDS synthetic CMS verification: OK\n";
 } finally {
     putenv('EDS_ROOTS_DIR');
+    putenv('EDS_ENABLED');
     putenv('ARLAN_DATA');
     // This folder contains only generated test keys and certificates.
     $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);

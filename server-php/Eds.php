@@ -179,7 +179,7 @@ final class Eds
 
     public static function enabled(): bool
     {
-        if (!function_exists('openssl_cms_verify')) return false;
+        if (getenv('EDS_ENABLED') !== '1' || !function_exists('openssl_cms_verify')) return false;
         [$roots] = self::certificates();
         return count($roots) > 0;
     }
