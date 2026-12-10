@@ -47,6 +47,21 @@ if ($path === '/api/legal') {
     return true;
 }
 
+if ($path === '/api/auth/eds/status') {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo json_encode(['enabled' => false]);
+    return true;
+}
+
+if ($path === '/api/auth/eds/challenge' || $path === '/api/auth/eds/login') {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    http_response_code(503);
+    echo json_encode(['error' => 'Вход через ЭЦП не настроен на сервере'], JSON_UNESCAPED_UNICODE);
+    return true;
+}
+
 $authRoutes = [
     'GET /api/auth/me',
     'POST /api/auth/login',
