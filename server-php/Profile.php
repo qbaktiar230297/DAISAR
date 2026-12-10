@@ -1,0 +1,170 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/Auth.php';
+
+final class Profile
+{
+    public function __construct(private Database $database, private Auth $auth) {}
+
+    public function visibility(array $user, array $body): array
+    {
+        $defaults = [
+            'awards' => true, 'award_scans' => false, 'education' => true,
+            'skills' => true, 'service' => true, 'contacts' => false,
+            'biometrics' => false, 'medical' => false,
+        ];
+        $saved = json_decode($user['visibility'] ?: '{}', true) ?: [];
+        $current = array_replace($defaults, array_intersect_key($saved, $defaults));
+        $changed = false;
+        foreach ($defaults as $key => $_) {
+            if (!array_key_exists($key, $body)) {
+                continue;
+            }
+            if (!is_bool($body[$key])) {
+                throw new DomainException('Укажите видимость раздела', 400);
+            }
+            $changed = $changed || $current[$key] !== $body[$key];
+            $current[$key] = $body[$key];
+        }
+        if ($changed) {
+            $this->database->transaction(function () use ($user, $current): void {
+                $this->database->run('UPDATE users SET visibility = ? WHERE id = ?', [json_encode($current), $user['id']]);
+                $this->audit($user, 'privacy.update');
+            });
+        }
+        return ['visibility' => $current];
+    }
+
+    public function onboarding(array $user, array $body): array
+    {
+        $step = max(1, min(7, (int)($body['step'] ?? 4) ?: 4));
+        $done = !empty($body['done']) ? 1 : 0;
+        $this->database->run('UPDATE users SET onboarding_step = ?, onboarded = ? WHERE id = ?', [$step, $done, $user['id']]);
+        return ['ok' => true];
+    }
+
+    public function update(array $user, array $body): array
+    {
+        $groups = [
+            ['last_name', 'first_name', 'middle_name', 'birth_date', 'birth_place'],
+            ['address'],
+            ['education', 'specialty', 'qualification', 'extra_education', 'experience', 'awards_text'],
+            ['service_start', 'badge_no', 'unit', 'prev_service', 'retire_date', 'service_years', 'desired_direction'],
+            ['height', 'weight', 'blood', 'sport_rank', 'hobbies'],
+            ['med_status', 'med_date', 'med_notes', 'allergies'],
+            ['bio'],
+        ];
+        $allowed = array_flip(array_merge(...$groups));
+        $profile = json_decode($user['profile'] ?: '{}', true) ?: [];
+        $profileChanged = false;
+        foreach (array_intersect_key($body, $allowed) as $key => $value) {
+            $value = trim((string)($value ?? ''));
+            $max = in_array($key, ['bio', 'med_notes', 'extra_education', 'experience', 'awards_text', 'hobbies', 'prev_service'], true) ? 1500 : 200;
+            if (mb_strlen($value) > $max) {
+                throw new DomainException('Слишком длинное значение', 400);
+            }
+            if (in_array($key, ['birth_date', 'med_date', 'service_start', 'retire_date'], true) && $value !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) {
+                throw new DomainException('Неверный формат даты', 400);
+            }
+            if ($key === 'height' && $value !== '' && ((float)$value < 80 || (float)$value > 250)) {
+                throw new DomainException('Рост — от 80 до 250 см', 400);
+            }
+            if ($key === 'weight' && $value !== '' && ((float)$value < 25 || (float)$value > 300)) {
+                throw new DomainException('Вес — от 25 до 300 кг', 400);
+            }
+            $profileChanged = $profileChanged || ($profile[$key] ?? '') !== $value;
+            $profile[$key] = $value;
+        }
+        if (!empty($profile['birth_date']) && !empty($user['iin']) && $profile['birth_date'] !== Iin::birthDate($user['iin'])) {
+            throw new DomainException('Дата рождения не совпадает с ИИН', 400);
+        }
+        $updates = ['profile' => json_encode($profile, JSON_UNESCAPED_UNICODE)];
+        if (array_intersect(['last_name', 'first_name', 'middle_name'], array_keys($body))) {
+            if (empty($profile['last_name']) || empty($profile['first_name'])) {
+                throw new DomainException('Фамилия и имя обязательны', 400);
+            }
+            $updates['full_name'] = trim($profile['last_name'] . ' ' . $profile['first_name'] . ' ' . ($profile['middle_name'] ?? ''));
+        }
+        if (array_key_exists('email', $body)) {
+            $email = strtolower(trim((string)$body['email']));
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 120) {
+                throw new DomainException('Введите корректный e-mail', 400);
+            }
+            if ($this->database->one('SELECT 1 FROM users WHERE email = ? AND id != ?', [$email, $user['id']])) {
+                throw new DomainException('Этот e-mail уже используется', 409);
+            }
+            $updates['email'] = $email;
+            if ($email !== $user['email']) {
+                $updates['email_verified'] = 0;
+            }
+        }
+        if (array_key_exists('phone', $body)) {
+            $digits = preg_replace('/\D/', '', (string)$body['phone']);
+            if (strlen($digits) === 11 && ($digits[0] === '7' || $digits[0] === '8')) {
+                $digits = substr($digits, 1);
+            }
+            if ($digits !== '' && strlen($digits) !== 10) {
+                throw new DomainException('Телефон: формат +7 700 000 00 00', 400);
+            }
+            $updates['phone'] = $digits === '' ? '' : '+7' . $digits;
+        }
+        foreach (['rank' => 80, 'position' => 120, 'department' => 160] as $field => $max) {
+            if (array_key_exists($field, $body)) {
+                $updates[$field] = mb_substr(trim((string)$body[$field]), 0, $max);
+            }
+        }
+        if (isset($updates['department']) && $updates['department'] !== $user['department'] && in_array($user['role'], ['employee', 'leader'], true)) {
+            if ($user['verified']) {
+                throw new DomainException('Подразделение меняет кадровая служба', 403);
+            }
+            $rows = $this->database->all('SELECT name FROM departments');
+            if ($rows) {
+                $match = null;
+                foreach ($rows as $row) {
+                    if (mb_strtolower($row['name']) === mb_strtolower($updates['department'])) {
+                        $match = $row['name'];
+                        break;
+                    }
+                }
+                if ($match === null) {
+                    throw new DomainException('Выберите подразделение из списка', 400);
+                }
+                $updates['department'] = $match;
+            }
+        }
+        $changed = $profileChanged;
+        foreach ($updates as $key => $value) {
+            $changed = $changed || ($user[$key] ?? null) !== $value;
+        }
+        $this->database->transaction(function () use ($updates, $user, $changed): void {
+            $assignments = implode(', ', array_map(static fn(string $key): string => $key . ' = ?', array_keys($updates)));
+            $this->database->run('UPDATE users SET ' . $assignments . ' WHERE id = ?', [...array_values($updates), $user['id']]);
+            if ($changed) {
+                $this->audit($user, 'profile.update');
+            }
+        });
+        $fresh = $this->database->one('SELECT * FROM users WHERE id = ?', [$user['id']]);
+        return ['user' => $this->auth->userView($fresh), 'completeness' => $this->completeness($fresh)];
+    }
+
+    private function completeness(array $user): int
+    {
+        $profile = json_decode($user['profile'] ?: '{}', true) ?: [];
+        $checks = [
+            $user['full_name'], $user['email'], $user['phone'], $user['iin'], $user['avatar_id'],
+            $profile['birth_date'] ?? '', $profile['birth_place'] ?? '', $profile['address'] ?? '',
+            $profile['education'] ?? '', $profile['specialty'] ?? '', $profile['height'] ?? '',
+            $profile['weight'] ?? '', $profile['blood'] ?? '', $user['position'] ?: $user['department'],
+        ];
+        return (int)round(count(array_filter($checks)) / count($checks) * 100);
+    }
+
+    private function audit(array $user, string $action): void
+    {
+        $this->database->run('INSERT INTO audit_log (actor_id, actor_name, action, target, detail, created_at, target_user_id) VALUES (?,?,?,?,?,?,?)', [
+            $user['id'], $user['full_name'] ?: $user['login'], $action,
+            $user['full_name'] ?: $user['login'], '', gmdate('Y-m-d\TH:i:s.000\Z'), $user['id'],
+        ]);
+    }
+}
