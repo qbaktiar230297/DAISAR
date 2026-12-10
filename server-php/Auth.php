@@ -314,7 +314,7 @@ final class Auth
             'setup_required' => $setupRequired,
             'eds' => false,
             'mail' => Mail::configured(),
-            'ai' => false,
+            'ai' => (bool)getenv('OPENAI_API_KEY') && (bool)ini_get('allow_url_fopen'),
             'org' => getenv('ORG_NAME') ?: 'МВД Республики Казахстан',
             'features' => ['fitness', 'vacancies', 'plank', 'readiness', 'workout-idempotency-v1'],
         ];

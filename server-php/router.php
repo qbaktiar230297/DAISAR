@@ -47,6 +47,19 @@ if ($path === '/api/legal') {
     return true;
 }
 
+if ($path === '/api/public-url') {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
+        http_response_code(405);
+        echo json_encode(['error' => 'Метод не поддерживается'], JSON_UNESCAPED_UNICODE);
+    } else {
+        // На постоянном PHP-хостинге временного локального туннеля нет.
+        echo json_encode(['url' => null]);
+    }
+    return true;
+}
+
 if ($path === '/api/auth/eds/status') {
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
@@ -913,6 +926,38 @@ if ($path === '/api/fitcard' || $path === '/api/fitcard/record' || $path === '/a
         elseif ($method === 'POST' && preg_match('#^/api/credits/(\d+)/decide$#', $path, $match)) $result = $fitcard->decide($user, (int)$match[1], $body);
         else throw new DomainException('Не найдено', 404);
         echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    } catch (JsonException | InvalidArgumentException $error) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Некорректный запрос'], JSON_UNESCAPED_UNICODE);
+    } catch (DomainException $error) {
+        http_response_code($error->getCode() ?: 400);
+        echo json_encode(['error' => $error->getMessage()], JSON_UNESCAPED_UNICODE);
+    } catch (Throwable $error) {
+        error_log('[DAISAR PHP] ' . $error->getMessage());
+        http_response_code(503);
+        echo json_encode(['error' => 'Сервис временно недоступен'], JSON_UNESCAPED_UNICODE);
+    }
+    return true;
+}
+
+if (in_array($path, ['/api/ai/explain', '/api/ai/plan', '/api/ai/chat'], true)) {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    try {
+        if ($method !== 'POST') throw new DomainException('Метод не поддерживается', 405);
+        if (($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'arlan') throw new DomainException('Запрос отклонён', 403);
+        require_once __DIR__ . '/Auth.php';
+        require_once __DIR__ . '/Ai.php';
+        $dataDir = getenv('ARLAN_DATA') ?: dirname(__DIR__) . '/data';
+        $database = new Database($dataDir . '/arlan.db');
+        $user = (new Auth($database))->currentUser();
+        if ($user === null) throw new DomainException('Требуется вход в систему', 401);
+        $input = file_get_contents('php://input', false, null, 0, 1000001);
+        if ($input === false || strlen($input) > 1000000) throw new DomainException('Запрос слишком большой', 413);
+        $body = daisarDecodeJson($input);
+        $ai = new Ai($database);
+        if ($path === '/api/ai/chat') $ai->chat($user, $body);
+        else echo json_encode($path === '/api/ai/explain' ? $ai->explain($user, $body) : $ai->plan($user, $body), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     } catch (JsonException | InvalidArgumentException $error) {
         http_response_code(400);
         echo json_encode(['error' => 'Некорректный запрос'], JSON_UNESCAPED_UNICODE);
