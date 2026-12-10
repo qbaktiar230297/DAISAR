@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 
+ini_set('display_errors', '0');
+ini_set('log_errors', '1');
+
 // Первая точка входа для локальной проверки PHP-переноса.
 // Не подключать к публичному домену до переноса авторизации и остальных маршрутов.
 $public = dirname(__DIR__) . '/public';

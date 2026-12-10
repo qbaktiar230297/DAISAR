@@ -1,6 +1,13 @@
 Options -Indexes
 DirectoryIndex index.php
 
+<IfModule mod_mime.c>
+AddType application/wasm .wasm
+AddType text/javascript .mjs
+AddType application/manifest+json .webmanifest
+AddType application/octet-stream .onnx .task .tflite
+</IfModule>
+
 <IfModule mod_rewrite.c>
 RewriteEngine On
 RewriteCond %{REQUEST_FILENAME} !-f
