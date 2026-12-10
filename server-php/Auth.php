@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/Database.php';
 require_once __DIR__ . '/Iin.php';
+require_once __DIR__ . '/Mail.php';
 
 final class Auth
 {
@@ -220,6 +221,88 @@ final class Auth
         return ['ok' => true];
     }
 
+    public function forgot(array $body): array
+    {
+        $identifier = mb_substr(trim(is_scalar($body['login'] ?? null) ? (string)$body['login'] : ''), 0, 120);
+        $this->limitLogin('forgot|' . ($_SERVER['REMOTE_ADDR'] ?? ''), 6, 3600);
+        $out = ['ok' => true, 'message' => 'Если аккаунт существует, код подтверждения отправлен.'];
+        $user = $this->database->one('SELECT * FROM users WHERE login = ? OR email = ? OR (iin IS NOT NULL AND iin = ?)', [$identifier, $identifier, $identifier]);
+        if ($user === null) return $out;
+        $demo = getenv('ARLAN_DEMO_RESET') === '1';
+        if (!Mail::configured() && !$demo) return ['ok' => true, 'message' => 'Отправка почты не настроена. Обратитесь в кадровую службу.'];
+        $code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $hash = hash('sha256', $user['id'] . ':' . $code);
+        $this->database->transaction(function () use ($user, $hash): void {
+            $this->database->run('UPDATE reset_codes SET used = 1 WHERE user_id = ?', [$user['id']]);
+            $this->database->run('INSERT INTO reset_codes (user_id, code_hash, expires_at) VALUES (?, ?, ?)', [$user['id'], $hash, time() * 1000 + 15 * 60 * 1000]);
+        });
+        if (Mail::configured()) {
+            Mail::sendCode($user['email'], $user['full_name'] ?: $user['login'], $code, 'reset');
+            $email = $user['email'];
+            $parts = explode('@', $email, 2);
+            $out['message'] = 'Код отправлен на ' . mb_substr($parts[0], 0, 1) . '***@' . ($parts[1] ?? '') . '. Он действует 15 минут.';
+        } else {
+            $out['demo_code'] = $code;
+            $out['message'] = 'Демо-режим: SMTP не настроен, код показан ниже.';
+        }
+        return $out;
+    }
+
+    public function reset(array $body): array
+    {
+        $identifier = mb_substr(trim(is_scalar($body['login'] ?? null) ? (string)$body['login'] : ''), 0, 120);
+        $code = mb_substr(trim(is_scalar($body['code'] ?? null) ? (string)$body['code'] : ''), 0, 12);
+        $this->limitLogin('reset|' . ($_SERVER['REMOTE_ADDR'] ?? '') . '|' . $identifier, 8, 900);
+        $error = self::passwordError($body['password'] ?? null);
+        if ($error !== null) throw new DomainException($error, 400);
+        $user = $this->database->one('SELECT * FROM users WHERE login = ? OR email = ? OR (iin IS NOT NULL AND iin = ?)', [$identifier, $identifier, $identifier]);
+        $record = $user ? $this->database->one('SELECT * FROM reset_codes WHERE user_id = ? AND used = 0 ORDER BY id DESC LIMIT 1', [$user['id']]) : null;
+        if ($record === null || (int)$record['expires_at'] < time() * 1000) throw new DomainException('Код недействителен или истёк. Запросите новый.', 400);
+        if ((int)$record['attempts'] >= 5) throw new DomainException('Превышено число попыток. Запросите новый код.', 400);
+        if (!hash_equals($record['code_hash'], hash('sha256', $user['id'] . ':' . $code))) {
+            $this->database->run('UPDATE reset_codes SET attempts = attempts + 1 WHERE id = ?', [$record['id']]);
+            throw new DomainException('Неверный код', 400);
+        }
+        $password = self::hashPassword($body['password']);
+        $this->database->transaction(function () use ($user, $record, $password): void {
+            $this->database->run('UPDATE users SET pass_hash = ?, pass_salt = ? WHERE id = ?', [$password['hash'], $password['salt'], $user['id']]);
+            $this->database->run('UPDATE reset_codes SET used = 1 WHERE id = ?', [$record['id']]);
+            $this->database->run('DELETE FROM sessions WHERE user_id = ?', [$user['id']]);
+            $this->database->run('DELETE FROM sign_in_devices WHERE user_id = ?', [$user['id']]);
+        });
+        $this->database->run('INSERT INTO notifications (user_id, text, link, created_at) VALUES (?, ?, ?, ?)', [$user['id'], 'Пароль был изменён. Если это были не вы — срочно смените пароль.', '#/settings', gmdate('Y-m-d\TH:i:s.000\Z')]);
+        return ['ok' => true];
+    }
+
+    public function sendEmailCode(array $user): array
+    {
+        if (!Mail::configured()) throw new DomainException('Отправка почты не настроена на сервере', 503);
+        if ($user['email_verified']) throw new DomainException('E-mail уже подтверждён', 400);
+        $this->limitLogin('mailv|' . $user['id'], 5, 3600);
+        $code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $this->database->run('INSERT INTO email_codes (user_id, email, code_hash, expires_at, attempts) VALUES (?, ?, ?, ?, 0) ON CONFLICT(user_id) DO UPDATE SET email = excluded.email, code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0', [$user['id'], $user['email'], hash('sha256', $user['id'] . ':' . $code), time() * 1000 + 15 * 60 * 1000]);
+        Mail::sendCode($user['email'], $user['full_name'] ?: $user['login'], $code, 'verify');
+        return ['ok' => true, 'email' => $user['email']];
+    }
+
+    public function confirmEmailCode(array $user, array $body): array
+    {
+        $this->limitLogin('mailc|' . $user['id'], 10, 3600);
+        $record = $this->database->one('SELECT * FROM email_codes WHERE user_id = ?', [$user['id']]);
+        if ($record === null || $record['email'] !== $user['email'] || (int)$record['expires_at'] < time() * 1000) throw new DomainException('Код недействителен или истёк. Запросите новый.', 400);
+        if ((int)$record['attempts'] >= 5) throw new DomainException('Превышено число попыток. Запросите новый код.', 400);
+        $code = mb_substr(trim(is_scalar($body['code'] ?? null) ? (string)$body['code'] : ''), 0, 10);
+        if (!hash_equals($record['code_hash'], hash('sha256', $user['id'] . ':' . $code))) {
+            $this->database->run('UPDATE email_codes SET attempts = attempts + 1 WHERE user_id = ?', [$user['id']]);
+            throw new DomainException('Неверный код', 400);
+        }
+        $this->database->transaction(function () use ($user): void {
+            $this->database->run('UPDATE users SET email_verified = 1 WHERE id = ?', [$user['id']]);
+            $this->database->run('DELETE FROM email_codes WHERE user_id = ?', [$user['id']]);
+        });
+        return ['ok' => true];
+    }
+
     public function config(string $dataDir): array
     {
         $setupRequired = (int)$this->database->one('SELECT COUNT(*) AS n FROM users')['n'] === 0;
@@ -230,7 +313,7 @@ final class Auth
             'demo' => false,
             'setup_required' => $setupRequired,
             'eds' => false,
-            'mail' => false,
+            'mail' => Mail::configured(),
             'ai' => false,
             'org' => getenv('ORG_NAME') ?: 'МВД Республики Казахстан',
             'features' => ['fitness', 'vacancies', 'plank', 'readiness', 'workout-idempotency-v1'],

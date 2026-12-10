@@ -34,13 +34,18 @@ final class Skills
         return count($values) ? (int)round(array_sum($values) / count($values)) : 0;
     }
 
-    private function pct(string $id, int|float $value): int
+    public function pct(string $id, int|float $value): int
     {
         $norm = $this->norms[$id];
         return (int)round(max(0, min(100, ($value - $norm['worst']) / ($norm['best'] - $norm['worst']) * 100)));
     }
 
-    private function grade(?int $pct): string
+    public function norm(string $id): array { return $this->norms[$id]; }
+    public function thresholds(): array { return $this->thresholds; }
+    public function exercise(string $id): array { return $this->content['EXERCISES'][$id]; }
+    public function sportIds(): array { return $this->content['SPORT_IDS']; }
+
+    public function grade(?int $pct): string
     {
         if ($pct === null) return '—';
         if ($pct >= $this->thresholds['excellent']) return 'Отлично';
@@ -49,7 +54,7 @@ final class Skills
         return 'Не сдан';
     }
 
-    private function display(string $id, int|float|null $value): string
+    public function display(string $id, int|float|null $value): string
     {
         if ($value === null) return '—';
         $exercise = $this->content['EXERCISES'][$id];

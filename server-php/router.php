@@ -51,6 +51,8 @@ $authRoutes = [
     'POST /api/auth/logout',
     'POST /api/setup',
     'POST /api/auth/register',
+    'POST /api/auth/forgot',
+    'POST /api/auth/reset',
     'GET /api/auth/config',
     'GET /api/departments',
     'GET /api/me/sessions',
@@ -58,6 +60,8 @@ $authRoutes = [
     'POST /api/me/sessions/revoke',
     'POST /api/me/sessions/revoke-others',
     'POST /api/auth/password',
+    'POST /api/me/email/send',
+    'POST /api/me/email/confirm',
     'POST /api/auth/delete',
     'PATCH /api/me/visibility',
     'PATCH /api/me/onboarding',
@@ -107,6 +111,13 @@ if (in_array($method . ' ' . $path, $authRoutes, true)) {
             $result = match ($path) {
                 '/api/setup' => $auth->setup($body, $dataDir),
                 '/api/auth/register' => $auth->register($body),
+                '/api/auth/forgot' => $auth->forgot($body),
+                '/api/auth/reset' => $auth->reset($body),
+                '/api/me/email/send', '/api/me/email/confirm' => (function () use ($path, $auth, $body): array {
+                    $user = $auth->currentUser();
+                    if ($user === null) throw new DomainException('Требуется вход в систему', 401);
+                    return $path === '/api/me/email/send' ? $auth->sendEmailCode($user) : $auth->confirmEmailCode($user, $body);
+                })(),
                 '/api/auth/password', '/api/auth/delete', '/api/me/sessions/revoke' => (function () use ($path, $auth, $body, $dataDir): array {
                     $user = $auth->currentUser();
                     if ($user === null) throw new DomainException('Требуется вход в систему', 401);
@@ -372,7 +383,7 @@ if ($path === '/api/announcements' || preg_match('#^/api/announcements/\d+$#', $
     return true;
 }
 
-if ($path === '/api/users' || $path === '/api/search') {
+if ($path === '/api/users' || $path === '/api/search' || preg_match('#^/api/users/\d+$#', $path)) {
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
     try {
@@ -384,7 +395,12 @@ if ($path === '/api/users' || $path === '/api/search') {
         $user = (new Auth($database))->currentUser();
         if ($user === null) throw new DomainException('Требуется вход в систему', 401);
         $directory = new UserDirectory($database);
-        $result = $path === '/api/users' ? $directory->users($user, (string)($_GET['q'] ?? ''), (string)($_GET['role'] ?? '')) : $directory->search($user, (string)($_GET['q'] ?? ''));
+        if ($path === '/api/users') $result = $directory->users($user, (string)($_GET['q'] ?? ''), (string)($_GET['role'] ?? ''));
+        elseif ($path === '/api/search') $result = $directory->search($user, (string)($_GET['q'] ?? ''));
+        else {
+            require_once __DIR__ . '/ProfileView.php';
+            $result = (new ProfileView($database, $dataDir))->get($user, (int)basename($path), ($_GET['public'] ?? '') === '1');
+        }
         echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     } catch (DomainException $error) {
         http_response_code($error->getCode() ?: 400);
@@ -736,6 +752,87 @@ if (str_starts_with($path, '/api/vision/')) {
     return true;
 }
 
+if (str_starts_with($path, '/api/admin/')) {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    try {
+        if ($method !== 'GET' && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'arlan') throw new DomainException('Запрос отклонён', 403);
+        require_once __DIR__ . '/Auth.php';
+        require_once __DIR__ . '/Admin.php';
+        $dataDir = getenv('ARLAN_DATA') ?: dirname(__DIR__) . '/data';
+        $database = new Database($dataDir . '/arlan.db');
+        $user = (new Auth($database))->currentUser();
+        if ($user === null) throw new DomainException('Требуется вход в систему', 401);
+        $admin = new Admin($database);
+        $body = [];
+        if ($method !== 'GET' && $method !== 'DELETE') {
+            $input = file_get_contents('php://input', false, null, 0, 1000001);
+            if ($input === false || strlen($input) > 1000000) throw new DomainException('Запрос слишком большой', 413);
+            $body = daisarDecodeJson($input);
+        }
+        if ($path === '/api/admin/pending' && $method === 'GET') $result = $admin->pending($user);
+        elseif ($path === '/api/admin/departments' && $method === 'GET') $result = $admin->departments($user);
+        elseif ($path === '/api/admin/departments' && $method === 'POST') $result = $admin->createDepartment($user, $body);
+        elseif ($method === 'PATCH' && preg_match('#^/api/admin/departments/(\d+)$#', $path, $match)) $result = $admin->updateDepartment($user, (int)$match[1], $body);
+        elseif ($method === 'DELETE' && preg_match('#^/api/admin/departments/(\d+)$#', $path, $match)) $result = $admin->deleteDepartment($user, (int)$match[1]);
+        elseif ($method === 'POST' && preg_match('#^/api/admin/verify/(\d+)$#', $path, $match)) $result = $admin->verify($user, (int)$match[1], $body);
+        elseif ($method === 'POST' && preg_match('#^/api/admin/users/(\d+)/department$#', $path, $match)) $result = $admin->moveUser($user, (int)$match[1], $body);
+        elseif ($method === 'POST' && preg_match('#^/api/admin/users/(\d+)/block$#', $path, $match)) $result = $admin->blockUser($user, (int)$match[1], $body);
+        elseif ($method === 'POST' && preg_match('#^/api/admin/users/(\d+)/role$#', $path, $match)) $result = $admin->changeRole($user, (int)$match[1], $body);
+        elseif ($path === '/api/admin/users' && $method === 'GET') $result = $admin->users($user, $_GET['q'] ?? null);
+        elseif ($path === '/api/admin/audit' && $method === 'GET') $result = $admin->auditLog($user, $_GET);
+        elseif ($path === '/api/admin/norms' && $method === 'GET') $result = $admin->norms($user);
+        elseif ($path === '/api/admin/norms' && $method === 'PUT') $result = $admin->updateNorms($user, $body);
+        elseif ($path === '/api/admin/norms/reset' && $method === 'POST') $result = $admin->resetNorms($user);
+        else throw new DomainException('Не найдено', 404);
+        echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    } catch (JsonException | InvalidArgumentException $error) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Некорректный запрос'], JSON_UNESCAPED_UNICODE);
+    } catch (DomainException $error) {
+        http_response_code($error->getCode() ?: 400);
+        echo json_encode(['error' => $error->getMessage()], JSON_UNESCAPED_UNICODE);
+    } catch (Throwable $error) {
+        error_log('[DAISAR PHP] ' . $error->getMessage());
+        http_response_code(503);
+        echo json_encode(['error' => 'Сервис временно недоступен'], JSON_UNESCAPED_UNICODE);
+    }
+    return true;
+}
+
+if ($path === '/api/dept/readiness' || $path === '/api/dept/readiness/remind') {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    try {
+        if ($method !== 'GET' && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'arlan') throw new DomainException('Запрос отклонён', 403);
+        require_once __DIR__ . '/Auth.php';
+        require_once __DIR__ . '/DepartmentReadiness.php';
+        $dataDir = getenv('ARLAN_DATA') ?: dirname(__DIR__) . '/data';
+        $database = new Database($dataDir . '/arlan.db');
+        $user = (new Auth($database))->currentUser();
+        if ($user === null) throw new DomainException('Требуется вход в систему', 401);
+        $readiness = new DepartmentReadiness($database);
+        if ($path === '/api/dept/readiness' && $method === 'GET') $result = $readiness->dashboard($user);
+        elseif ($path === '/api/dept/readiness/remind' && $method === 'POST') {
+            $input = file_get_contents('php://input', false, null, 0, 1000001);
+            if ($input === false || strlen($input) > 1000000) throw new DomainException('Запрос слишком большой', 413);
+            $result = $readiness->remind($user, daisarDecodeJson($input));
+        } else throw new DomainException('Не найдено', 404);
+        echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    } catch (JsonException | InvalidArgumentException $error) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Некорректный запрос'], JSON_UNESCAPED_UNICODE);
+    } catch (DomainException $error) {
+        http_response_code($error->getCode() ?: 400);
+        echo json_encode(['error' => $error->getMessage()], JSON_UNESCAPED_UNICODE);
+    } catch (Throwable $error) {
+        error_log('[DAISAR PHP] ' . $error->getMessage());
+        http_response_code(503);
+        echo json_encode(['error' => 'Сервис временно недоступен'], JSON_UNESCAPED_UNICODE);
+    }
+    return true;
+}
+
 if (str_starts_with($path, '/api/dept')) {
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
@@ -758,6 +855,45 @@ if (str_starts_with($path, '/api/dept')) {
         elseif ($path === '/api/dept/metrics' && $method === 'PUT') $result = $department->updateMetrics($user, $body);
         elseif ($path === '/api/dept/evaluate' && $method === 'POST') $result = $department->evaluate($user, $body);
         elseif ($method === 'POST' && preg_match('#^/api/dept/requests/(\d+)/decide$#', $path, $match)) $result = $department->decideRequest($user, (int)$match[1], $body);
+        else throw new DomainException('Не найдено', 404);
+        echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    } catch (JsonException | InvalidArgumentException $error) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Некорректный запрос'], JSON_UNESCAPED_UNICODE);
+    } catch (DomainException $error) {
+        http_response_code($error->getCode() ?: 400);
+        echo json_encode(['error' => $error->getMessage()], JSON_UNESCAPED_UNICODE);
+    } catch (Throwable $error) {
+        error_log('[DAISAR PHP] ' . $error->getMessage());
+        http_response_code(503);
+        echo json_encode(['error' => 'Сервис временно недоступен'], JSON_UNESCAPED_UNICODE);
+    }
+    return true;
+}
+
+if ($path === '/api/fitcard' || $path === '/api/fitcard/record' || $path === '/api/shooting/record' || $path === '/api/credits' || preg_match('#^/api/credits/\d+/decide$#', $path)) {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    try {
+        if ($method !== 'GET' && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'arlan') throw new DomainException('Запрос отклонён', 403);
+        require_once __DIR__ . '/Auth.php';
+        require_once __DIR__ . '/Fitcard.php';
+        $dataDir = getenv('ARLAN_DATA') ?: dirname(__DIR__) . '/data';
+        $database = new Database($dataDir . '/arlan.db');
+        $user = (new Auth($database))->currentUser();
+        if ($user === null) throw new DomainException('Требуется вход в систему', 401);
+        $fitcard = new Fitcard($database);
+        $body = [];
+        if ($method === 'POST') {
+            $input = file_get_contents('php://input', false, null, 0, 1000001);
+            if ($input === false || strlen($input) > 1000000) throw new DomainException('Запрос слишком большой', 413);
+            $body = daisarDecodeJson($input);
+        }
+        if ($path === '/api/fitcard' && $method === 'GET') $result = $fitcard->card($user, $_GET['user'] ?? null);
+        elseif ($path === '/api/fitcard/record' && $method === 'POST') $result = $fitcard->record($user, $body);
+        elseif ($path === '/api/shooting/record' && $method === 'POST') $result = $fitcard->shooting($user, $body);
+        elseif ($path === '/api/credits' && $method === 'GET') $result = $fitcard->credits($user);
+        elseif ($method === 'POST' && preg_match('#^/api/credits/(\d+)/decide$#', $path, $match)) $result = $fitcard->decide($user, (int)$match[1], $body);
         else throw new DomainException('Не найдено', 404);
         echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     } catch (JsonException | InvalidArgumentException $error) {
