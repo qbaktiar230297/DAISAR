@@ -139,6 +139,40 @@ final class WorkBasics
                 return ['bookmarked' => true];
             }
         }
+        if ($path === '/api/requests') {
+            if ($method === 'GET') {
+                $requests = $this->db->all('SELECT * FROM requests WHERE user_id = ? ORDER BY id DESC LIMIT 50', [$uid]);
+                $titles = array_column($this->content['REQUEST_TYPES'], 'title', 'id');
+                foreach ($requests as &$request) $request['title'] = $titles[$request['type']] ?? $request['type'];
+                return ['requests' => $requests];
+            }
+            if ($method === 'POST') {
+                if (in_array($user['role'], ['employee', 'leader'], true) && !$user['verified']) throw new DomainException('Служебные заявки доступны после подтверждения статуса кадровой службой', 403);
+                $types = array_column($this->content['REQUEST_TYPES'], null, 'id');
+                $type = $types[$body['type'] ?? ''] ?? null;
+                if ($type === null) throw new DomainException('Выберите тип заявки', 400);
+                $text = self::clean($body['text'] ?? null, 1000);
+                if (mb_strlen($text) < 5) throw new DomainException('Опишите заявку подробнее', 400);
+                $id = $this->db->transaction(function () use ($uid, $user, $type, $text): int {
+                    $this->db->run("INSERT INTO requests (user_id, type, text, status, created_at) VALUES (?, ?, ?, 'pending', ?)", [$uid, $type['id'], $text, self::now()]);
+                    $id = $this->db->lastId();
+                    if ($user['department'] !== '') {
+                        foreach ($this->db->all("SELECT id FROM users WHERE role = 'leader' AND verified = 1 AND department = ?", [$user['department']]) as $leader) {
+                            $this->db->run('INSERT INTO notifications (user_id, text, link, created_at) VALUES (?, ?, ?, ?)', [(int)$leader['id'], 'Новая заявка «' . $type['title'] . '» от ' . ($user['full_name'] ?: $user['login']), '#/team/tasks', self::now()]);
+                        }
+                    }
+                    return $id;
+                });
+                return ['request' => [...$this->db->one('SELECT * FROM requests WHERE id = ?', [$id]), 'title' => $type['title']]];
+            }
+        }
+        if ($method === 'DELETE' && preg_match('#^/api/requests/(\d+)$#', $path, $match)) {
+            $request = $this->db->one('SELECT * FROM requests WHERE id = ? AND user_id = ?', [(int)$match[1], $uid]);
+            if ($request === null) throw new DomainException('Заявка не найдена', 404);
+            if ($request['status'] !== 'pending') throw new DomainException('Рассмотренную заявку удалить нельзя', 400);
+            $this->db->run('DELETE FROM requests WHERE id = ?', [(int)$request['id']]);
+            return ['ok' => true];
+        }
         throw new DomainException('Метод не поддерживается', 405);
     }
 }

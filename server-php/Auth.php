@@ -233,7 +233,7 @@ final class Auth
             'mail' => false,
             'ai' => false,
             'org' => getenv('ORG_NAME') ?: 'МВД Республики Казахстан',
-            'features' => ['fitness', 'plank', 'readiness', 'workout-idempotency-v1'],
+            'features' => ['fitness', 'vacancies', 'plank', 'readiness', 'workout-idempotency-v1'],
         ];
     }
 

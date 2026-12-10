@@ -7,6 +7,76 @@ final class Profile
 {
     public function __construct(private Database $database, private Auth $auth) {}
 
+    public function role(array $user, array $body): array
+    {
+        $names = ['candidate' => 'Кандидат', 'employee' => 'Сотрудник', 'leader' => 'Руководитель', 'veteran' => 'Пенсионер'];
+        $requested = $body['role'] ?? null;
+        $cancel = !empty($body['cancel']);
+        if (!$cancel) {
+            if (!is_string($requested) || !isset($names[$requested])) throw new DomainException('Выберите статус', 400);
+            if ($requested === $user['role'] && !$user['pending_role']) throw new DomainException($user['verified'] ? 'Этот статус уже установлен' : 'Этот статус ожидает подтверждения кадровой службой', 400);
+        }
+        $staff = static fn(?string $role): bool => in_array($role, ['employee', 'leader'], true);
+        $oldRequested = $staff($user['pending_role'] ?: null) ? $user['pending_role'] : ($staff($user['role']) && !$user['verified'] ? $user['role'] : null);
+        $this->database->transaction(function () use ($user, $body, $names, $requested, $cancel, $staff, $oldRequested): void {
+            if ($cancel || $requested === $user['role']) {
+                $this->database->run('UPDATE users SET pending_role = NULL WHERE id = ?', [$user['id']]);
+                if ($user['pending_role']) $this->auditRole($user, 'verify.withdraw', $names[$user['pending_role']]);
+            } elseif ($staff($requested)) {
+                $note = mb_substr(trim(is_scalar($body['comment'] ?? null) ? (string)$body['comment'] : ''), 0, 300);
+                $this->database->run('UPDATE users SET pending_role = ?, verify_note = ? WHERE id = ?', [$requested, $note, $user['id']]);
+                if ($user['pending_role'] !== $requested) $this->auditRole($user, 'verify.request', $names[$requested]);
+                foreach ($this->database->all('SELECT id FROM users WHERE is_admin = 1') as $admin) {
+                    $this->database->run('INSERT INTO notifications (user_id, text, link, created_at) VALUES (?, ?, ?, ?)', [$admin['id'], 'Запрос на статус «' . $names[$requested] . '»: ' . ($user['full_name'] ?: $user['login']), '#/admin', gmdate('Y-m-d\TH:i:s.000\Z')]);
+                }
+            } else {
+                $this->database->run('UPDATE users SET role = ?, verified = 1, pending_role = NULL WHERE id = ?', [$requested, $user['id']]);
+                if ($oldRequested) $this->auditRole($user, 'verify.withdraw', $names[$oldRequested]);
+            }
+            $fresh = $this->database->one('SELECT * FROM users WHERE id = ?', [$user['id']]);
+            $newRequested = $staff($fresh['pending_role'] ?: null) ? $fresh['pending_role'] : ($staff($fresh['role']) && !$fresh['verified'] ? $fresh['role'] : null);
+            if ($oldRequested !== $newRequested) $this->database->run('UPDATE documents SET share_with_hr = 0 WHERE user_id = ? AND share_with_hr = 1', [$user['id']]);
+        });
+        return ['user' => $this->auth->userView($this->database->one('SELECT * FROM users WHERE id = ?', [$user['id']]))];
+    }
+
+    private function auditRole(array $user, string $action, string $detail): void
+    {
+        $this->database->run('INSERT INTO audit_log (actor_id, actor_name, action, target, detail, created_at, target_user_id) VALUES (?, ?, ?, ?, ?, ?, ?)', [$user['id'], $user['full_name'] ?: $user['login'], $action, $user['full_name'] ?: $user['login'], $detail, gmdate('Y-m-d\TH:i:s.000\Z'), $user['id']]);
+    }
+
+    public function export(array $user): array
+    {
+        $id = (int)$user['id'];
+        unset($user['pass_hash'], $user['pass_salt']);
+        $user['profile'] = json_decode($user['profile'] ?: '{}', true) ?: [];
+        $user['visibility'] = json_decode($user['visibility'] ?: '{}', true) ?: [];
+        $queries = [
+            'awards' => 'SELECT * FROM awards WHERE user_id = ?',
+            'documents' => 'SELECT d.*, f.name AS file_name, f.mime, f.size FROM documents d LEFT JOIN files f ON f.id = d.file_id WHERE d.user_id = ?',
+            'files' => 'SELECT id, kind, name, mime, size, created_at FROM files WHERE user_id = ?',
+            'sport_and_shooting_results' => 'SELECT exercise, value, created_at FROM results WHERE user_id = ?',
+            'ai_workouts' => 'SELECT exercise, variant, mode, reps, attempts, goal, duration_sec, started_at, pose_model, origin, vision_stats FROM workouts WHERE user_id = ?',
+            'quiz_attempts' => 'SELECT subject, score, total, created_at FROM quiz_attempts WHERE user_id = ?',
+            'equipment' => 'SELECT id, code, title, holder, created_at FROM vision_equipment WHERE user_id = ?',
+            'equipment_operations' => 'SELECT o.equipment_id, o.action, o.holder, o.created_at FROM vision_equipment_ops o JOIN vision_equipment e ON e.id = o.equipment_id WHERE e.user_id = ?',
+            'room_counts' => 'SELECT room, count, reached_limit, created_at FROM vision_room_counts WHERE user_id = ?',
+            'tasks' => 'SELECT * FROM tasks WHERE owner_id = ?',
+            'notes' => 'SELECT * FROM notes WHERE user_id = ?',
+            'plan' => 'SELECT * FROM plan_items WHERE user_id = ?',
+            'courses' => 'SELECT course_id, done_lessons, updated_at FROM user_courses WHERE user_id = ?',
+            'extra_skills' => 'SELECT name, level FROM user_skills WHERE user_id = ?',
+            'requests' => 'SELECT * FROM requests WHERE user_id = ?',
+            'bookmarks' => 'SELECT kind, ref, title FROM bookmarks WHERE user_id = ?',
+            'messages' => 'SELECT from_id, to_id, body, created_at FROM messages WHERE from_id = ? OR to_id = ? ORDER BY id',
+            'notifications' => 'SELECT text, link, created_at FROM notifications WHERE user_id = ?',
+            'posts' => 'SELECT body, created_at FROM posts WHERE user_id = ?',
+        ];
+        $out = ['exported_at' => gmdate('Y-m-d\TH:i:s.000\Z'), 'user' => $user];
+        foreach ($queries as $key => $sql) $out[$key] = $this->database->all($sql, $key === 'messages' ? [$id, $id] : [$id]);
+        return $out;
+    }
+
     public function visibility(array $user, array $body): array
     {
         $defaults = [
