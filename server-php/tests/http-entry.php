@@ -29,8 +29,17 @@ try {
     if (($health['eds'] ?? null) !== false || ($health['setup_required'] ?? null) !== true) throw new RuntimeException('Auth config failed');
     $unknown = (string)file_get_contents($url . '/api/unknown-route', false, $context);
     if (!str_contains($unknown, 'ещё не перенесён')) throw new RuntimeException('Unsupported API was not rejected');
+    $patch = stream_context_create(['http' => ['method' => 'PATCH', 'header' => 'Content-Type: application/json', 'content' => '{}', 'ignore_errors' => true]]);
+    $rejected = (string)file_get_contents($url . '/api/me/visibility', false, $patch);
+    if (!str_contains($http_response_header[0] ?? '', '403') || !str_contains($rejected, 'Запрос отклонён')) throw new RuntimeException('PATCH without CSRF header was not rejected');
     $headers = get_headers($url . '/api/meta');
     if (!is_array($headers) || !array_filter($headers, static fn(string $header): bool => stripos($header, 'X-Content-Type-Options: nosniff') === 0)) throw new RuntimeException('Security headers missing');
+    foreach (['/vendor/mediapipe/vision_bundle.mjs' => 'javascript', '/vendor/mediapipe/wasm/vision_wasm_internal.wasm' => 'application/wasm', '/vendor/mediapipe/models/pose_landmarker_heavy.task' => 'application/octet-stream'] as $asset => $type) {
+        $head = stream_context_create(['http' => ['method' => 'HEAD', 'ignore_errors' => true]]);
+        file_get_contents($url . $asset, false, $head);
+        $headers = implode("\n", $http_response_header ?? []);
+        if (!str_contains($headers, '200') || !str_contains(strtolower($headers), strtolower($type))) throw new RuntimeException('Model asset headers wrong: ' . $asset);
+    }
     echo "PHP HTTP entry smoke: OK\n";
 } finally {
     proc_terminate($process);

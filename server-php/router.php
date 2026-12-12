@@ -134,7 +134,7 @@ if (in_array($method . ' ' . $path, $authRoutes, true)) {
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
     try {
-        if ($method === 'POST' && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'arlan') {
+        if ($method !== 'GET' && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'arlan') {
             throw new DomainException('Запрос отклонён', 403);
         }
         $dataDir = getenv('ARLAN_DATA') ?: dirname(__DIR__) . '/data';
@@ -1042,6 +1042,14 @@ if (str_starts_with($path, '/api/') || str_starts_with($path, '/files/')) {
 
 $file = realpath($public . $path);
 if ($file !== false && str_starts_with($file, $public . DIRECTORY_SEPARATOR) && is_file($file)) {
+    if (preg_match('/\.(?:task|onnx|tflite)$/i', $file)) {
+        if (!in_array($method, ['GET', 'HEAD'], true)) { http_response_code(405); return true; }
+        header('Content-Type: application/octet-stream');
+        header('Content-Length: ' . filesize($file));
+        header('Cache-Control: public, max-age=86400');
+        if ($method === 'GET') readfile($file);
+        return true;
+    }
     return false;
 }
 
