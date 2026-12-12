@@ -31,7 +31,7 @@ PHP-реализация находится в `server-php/` и пока пре�
 
 Автоматическая сверка доступности всех 149 объявленных Node API-маршрутов проходит без входа в систему. Она не доказывает полную совместимость ответов и бизнес-правил: нужны сценарии с ролями и данными, проверка миграции с каждой поддерживаемой старой схемой, реальная проверка ЭЦП через NCALayer и сертификаты НУЦ, настройка SSL и откат с резервной копией. SMTP-письма и внешний ИИ пока не проверены на реальных сервисах.
 
-Шаблоны `deploy/public-index.php` и `deploy/.htaccess` копируются в `public/` только при переключении на PHP. В рабочем Node-сайте их нет, чтобы Node-сервер не отдал исходник PHP как обычный файл. При развёртывании корнем сайта должен быть именно `public/`, а `server-php/` и `data/` должны оставаться вне веб-корня.
+Команда `php server-php/prepare-release.php ABSOLUTE_EMPTY_TARGET` собирает отдельную папку PHP-релиза из публичных ресурсов и нужных серверных файлов, добавляя `public/index.php` и `public/.htaccess`. Она не копирует базу, секреты, тесты и исходный Node-сервер. В рабочем Node-сайте PHP-файлов нет, чтобы Node-сервер не отдал их как обычный файл. При развёртывании корнем сайта должен быть именно `public/`, а `server-php/` и `data/` должны оставаться вне веб-корня.
 
 Порядок проверки на PS.kz, копирования данных и переключения домена описан в `DEPLOY.md`. Перед стендом запустите `php server-php/check-host.php` на хостинге.
 
@@ -64,6 +64,7 @@ docker run --rm -v "${PWD}:/app" -w /app php:8.2-cli php server-php/tests/admin.
 docker run --rm -v "${PWD}:/app" -w /app php:8.2-cli php server-php/tests/profile-view.php
 docker run --rm -v "${PWD}:/app" -w /app php:8.2-cli php server-php/tests/password-reset.php
 docker run --rm -v "${PWD}:/app" -w /app php:8.2-cli php server-php/tests/reminders.php
+docker run --rm -v "${PWD}:/app" -w /app php:8.2-cli php server-php/tests/release-safety.php
 docker run --rm -v "${PWD}:/app" -w /app php:8.2-cli php server-php/tests/backup.php
 docker run --rm -v "${PWD}:/app" -w /app php:8.2-cli php server-php/tests/schema-migration.php
 docker run --rm -v "${PWD}:/app" -w /app php:8.2-cli php server-php/tests/ai.php

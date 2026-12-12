@@ -12,6 +12,16 @@ final class Database
             throw new RuntimeException('Не удалось создать папку базы данных');
         }
 
+        $public = realpath(dirname(__DIR__) . '/public');
+        $resolvedDirectory = realpath($directory);
+        if ($public !== false && $resolvedDirectory !== false) {
+            $publicPath = strtolower(str_replace('\\', '/', $public));
+            $dataPath = strtolower(str_replace('\\', '/', $resolvedDirectory));
+            if ($dataPath === $publicPath || str_starts_with($dataPath, $publicPath . '/')) {
+                throw new RuntimeException('База данных должна находиться вне публичной папки сайта');
+            }
+        }
+
         $this->connection = new PDO('sqlite:' . $path, null, null, [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
