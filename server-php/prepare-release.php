@@ -23,6 +23,19 @@ if ($destinationNorm === $sourceNorm || str_starts_with($destinationNorm, $sourc
     exit(2);
 }
 
+// Plesk Git checkouts may contain Git LFS pointer files instead of model bytes.
+// Refuse the release before creating a target if either large model is incomplete.
+foreach ([
+    'rtmw-x.onnx' => [368653488, 'b2dd00cce207d3c1503e35cc77a82ecd7092dcbdfe4a3c692ec4cdc3cf40c804'],
+    'rf-detr-large-2026.onnx' => [121752209, 'a6ed7ddbec25bf448f72fe545b32c3c133ad6972fc4c106156b58522ffa83a9a'],
+] as $name => [$expectedBytes, $expectedHash]) {
+    $path = $source . '/public/vendor/vision-models/' . $name;
+    if (!is_file($path) || filesize($path) !== $expectedBytes || !hash_equals($expectedHash, (string)hash_file('sha256', $path))) {
+        fwrite(STDERR, "Missing or invalid model: $name. Restore Git LFS content before building a release.\n");
+        exit(1);
+    }
+}
+
 function copyReleaseFile(string $from, string $to): void
 {
     if (!is_file($from) || is_link($from)) throw new RuntimeException("Unsafe or missing source file: $from");

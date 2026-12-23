@@ -23,10 +23,12 @@ $checks = [
     'SPA index' => is_file($app . '/public/index.html'),
     'Pose model' => is_file($app . '/public/vendor/mediapipe/models/pose_landmarker_heavy.task'),
     'Face model' => is_file($app . '/public/vendor/mediapipe/models/face_landmarker.task'),
+    'RTMW-X model' => is_file($app . '/public/vendor/vision-models/rtmw-x.onnx') && filesize($app . '/public/vendor/vision-models/rtmw-x.onnx') === 368653488,
+    'RF-DETR model' => is_file($app . '/public/vendor/vision-models/rf-detr-large-2026.onnx') && filesize($app . '/public/vendor/vision-models/rf-detr-large-2026.onnx') === 121752209,
     'PHPMailer' => is_file(__DIR__ . '/vendor/phpmailer/PHPMailer.php'),
     'Private data path writable' => is_writable($dataParent),
     'Private data outside public' => $privateData,
 ];
-$required = ['PHP 8.2+', 'PDO SQLite', 'Sodium scrypt', 'mbstring', 'OpenSSL CMS', 'SPA index', 'Pose model', 'Face model', 'PHPMailer', 'Private data path writable', 'Private data outside public'];
+$required = ['PHP 8.2+', 'PDO SQLite', 'Sodium scrypt', 'mbstring', 'OpenSSL CMS', 'SPA index', 'Pose model', 'Face model', 'RTMW-X model', 'RF-DETR model', 'PHPMailer', 'Private data path writable', 'Private data outside public'];
 foreach ($checks as $label => $ok) echo ($ok ? 'OK   ' : 'FAIL ') . $label . PHP_EOL;
 if (array_filter($required, static fn(string $label): bool => !$checks[$label])) exit(1);
