@@ -1,5 +1,5 @@
 // Service worker: оболочка приложения доступна офлайн; API и файлы пользователей никогда не кэшируются.
-const CACHE = 'daisar-shell-v23';
+const CACHE = 'daisar-shell-v24';
 const SHELL_FILES = [
   '/', '/js/app.js', '/css/app.css', '/css/theme.css', '/css/fitness.css',
   '/css/vision.css', '/css/vacancies.css', '/css/minimal.css', '/css/midnight.css',
