@@ -44,17 +44,20 @@ foreach ($models as $name => [$expectedBytes, $expectedHash]) {
     $downloadModels[$name] = [$expectedBytes, $expectedHash];
 }
 
-function copyReleaseFile(string $from, string $to): void
+function copyReleaseFile(string $from, string $to, int $directoryMode = 0750): void
 {
     if (!is_file($from) || is_link($from)) throw new RuntimeException("Unsafe or missing source file: $from");
     $directory = dirname($to);
-    if (!is_dir($directory) && !mkdir($directory, 0750, true) && !is_dir($directory)) {
+    if (!is_dir($directory) && !mkdir($directory, $directoryMode, true) && !is_dir($directory)) {
         throw new RuntimeException("Cannot create directory: $directory");
     }
     if (!copy($from, $to)) throw new RuntimeException("Cannot copy: $from");
 }
 
-if (!mkdir($destination, 0750)) throw new RuntimeException('Cannot create release target');
+// Plesk's web server needs to traverse the release root and read public assets.
+// The backend directory uses the more restrictive default in copyReleaseFile.
+umask(0022);
+if (!mkdir($destination, 0755)) throw new RuntimeException('Cannot create release target');
 try {
     $public = $source . '/public';
     if (!is_file($public . '/index.html')) throw new RuntimeException('Missing SPA index');
@@ -70,13 +73,13 @@ try {
         if (preg_match('~(^|[\\\\/])\.~', $relative) || preg_match('/\.(?:php|phtml|phar|db|sqlite|key|pem|env)$/i', $relative)) {
             throw new RuntimeException("Unsafe public asset: $relative");
         }
-        copyReleaseFile($file->getPathname(), $destination . '/public/' . $relative);
+        copyReleaseFile($file->getPathname(), $destination . '/public/' . $relative, 0755);
         $count++;
         $bytes += $file->getSize();
     }
     foreach ($downloadModels as $name => [$expectedBytes, $expectedHash]) {
         $modelDir = $destination . '/public/vendor/vision-models';
-        if (!is_dir($modelDir) && !mkdir($modelDir, 0750, true)) throw new RuntimeException('Cannot create model directory');
+        if (!is_dir($modelDir) && !mkdir($modelDir, 0755, true)) throw new RuntimeException('Cannot create model directory');
         $path = $modelDir . '/' . $name;
         $url = 'https://media.githubusercontent.com/media/qbaktiar230297/DAISAR/e046d7d96bfa2dc6594618163d020f0d1242a412/public/vendor/vision-models/' . $name;
         $input = @fopen($url, 'rb', false, stream_context_create(['http' => ['timeout' => 60]]));
