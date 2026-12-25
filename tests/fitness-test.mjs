@@ -5,6 +5,7 @@ import { createAnalyzer } from '../public/js/fitness/analyzers/index.js';
 import { calculateAngle, distance, normalizedDistance, calculateBodyAlignment, calculateRangeOfMotion, inclinationFromVertical, elevationAngle, median } from '../public/js/fitness/math.js';
 import { LandmarkSmoother } from '../public/js/fitness/smoothing.js';
 import { Pose, LM, toFrame, checkLandmarkVisibility } from '../public/js/fitness/pose.js';
+import { createMultiView } from '../public/js/fitness/multiview.js';
 import { CameraManager, CameraError, explainCameraError, openBridgeStream } from '../public/js/fitness/camera.js';
 import { WorkoutSession } from '../public/js/fitness/session.js';
 import { Coach, numberWord, remainingPhrase } from '../public/js/fitness/voice.js';
@@ -769,6 +770,30 @@ ok(toFrame({ landmarks: [] }, 0).lm === null && toFrame({ landmarks: [Array.from
   await new Promise(resolve => setTimeout(resolve, 10));
   hanging.stop();
   ok((await pending)?.code === 'cancelled', 'ожидающее подключение IP-камеры можно отменить');
+}
+
+// ============== окна остальных камер ==============
+{
+  const el = () => ({ children: [], listeners: {}, textContent: '', append(...items) { for (const item of items) { item.parent = this; this.children.push(item); } },
+    remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); }, addEventListener(type, fn) { this.listeners[type] = fn; } });
+  const box = el(); let opened = [], closed = 0, selected = null, broken = true;
+  const open = async name => {
+    opened.push(name);
+    if (name === 'bad' && broken) throw new Error('Нет связи.');
+    return { stream: { getTracks: () => [] }, peer: { close: () => closed++ } };
+  };
+  const views = createMultiView({ container: box, open, onSelect: id => { selected = id; }, doc: { createElement: el } });
+  const list = [{ deviceId: 'ip:two', name: 'Камера 2' }, { deviceId: 'ip:bad', name: 'Камера 3' }];
+  views.sync(list); views.sync(list);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  ok(box.children.length === 2 && opened.join() === 'two,bad' && !box.hidden, 'остальные камеры открываются в отдельных окнах без повторных подключений');
+  box.children[0].listeners.click();
+  ok(selected === 'ip:two', 'нажатие на окно выбирает камеру основной');
+  broken = false; box.children[1].listeners.click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  ok(opened.length === 3 && box.children[1].children[2].textContent === '', 'неудачное окно переподключается по нажатию');
+  views.stop();
+  ok(box.children.length === 0 && closed === 2 && box.hidden, 'выключение камеры закрывает все окна');
 }
 
 console.log(fails ? `\n${fails} FAILED из ${n}` : `\nALL PASSED (${n})`);

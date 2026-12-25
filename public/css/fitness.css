@@ -143,3 +143,12 @@ body.fit-fs { overflow: hidden; }
 .fit-cameras .btn { min-height: 44px; justify-content: center; }
 #savedCameras { display: contents; }
 .training-live .fit-main > .fit-cameras, .training-live .fit-main > .fit-cameras + p { grid-column: 1 / -1; }
+.fit-multi { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin-top: 8px; }
+.fit-multi[hidden] { display: none; }
+.fit-multi-tile { position: relative; aspect-ratio: 16 / 9; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: #000; color: #fff; cursor: pointer; }
+.fit-multi-tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.fit-multi-name { position: absolute; left: 8px; bottom: 8px; padding: 2px 8px; border-radius: 6px; background: rgba(0,0,0,.65); font-size: 13px; }
+.fit-multi-note { position: absolute; inset: 0; display: grid; place-items: center; padding: 8px 12px; font-size: 13px; text-align: center; }
+.fit-multi-note:empty { display: none; }
+.training-live .fit-wrap:is(:fullscreen,.fs) .training-camera-media { flex-direction: column; }
+.training-live .fit-wrap:is(:fullscreen,.fs) .fit-multi { grid-template-columns: repeat(2, minmax(0, 260px)); justify-content: center; }

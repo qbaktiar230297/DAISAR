@@ -7,6 +7,7 @@ import { icon, esc, pageHeader, actions, modal, toast, progress, empty, confirmD
 import { EXERCISES as CORE_EXERCISES, EXTRA_EXERCISES, MODES, GOAL_PRESETS } from '../fitness/config.js';
 import { TrainerController } from '../fitness/controller.js';
 import { IP_PREFIX, isIpSource, isStreamName } from '../fitness/camera.js';
+import { createMultiView } from '../fitness/multiview.js';
 import { PoseDetector } from '../fitness/detector.js';
 import { SkeletonRenderer, project, unproject, videoRect } from '../fitness/draw.js';
 import { formatTime } from '../fitness/session.js';
@@ -156,7 +157,9 @@ export async function train({ root, params, query, alive }) {
           </div>
           <div class="fit-idle" id="done" hidden><div class="fit-idle-t">Тренировка завершена</div></div>
           <div class="fit-loading hidden" id="loading"><span class="spin"></span><span id="loadTxt">Загрузка модели…</span></div>
-          </div></div>
+          </div>
+            <div class="fit-multi" id="multi" aria-label="Остальные камеры" hidden></div>
+          </div>
           <div class="fit-ctrl" id="ctrl"></div>
           <div class="fit-cameras">
             <label for="cameraDevice" class="small">Источник видео</label>
@@ -210,6 +213,14 @@ export async function train({ root, params, query, alive }) {
   video.addEventListener('loadedmetadata', setAspect); video.addEventListener('resize', setAspect);
   window.addEventListener('orientationchange', orientationChanged);
   const ctl = new TrainerController({ video, renderer, model, getFit: () => frameFit, detectorFactory: () => new PoseDetector(), onState: (s) => paint(s) });
+  const multi = createMultiView({ container: $('multi'), onSelect: id => {
+    $('cameraDevice').value = id;
+    $('cameraDevice').dispatchEvent(new Event('change'));
+  } });
+  let cameraOn = false;
+  function syncViews() {
+    multi.sync(cameraOn ? savedCameras.filter(item => isIpSource(item.deviceId) && item.deviceId !== ctl.camera.deviceId) : []);
+  }
   const cameraStorageKey = 'daisar-fitness-cameras';
   let savedCameras = [];
   try {
@@ -217,6 +228,7 @@ export async function train({ root, params, query, alive }) {
     if (Array.isArray(stored)) savedCameras = stored.filter(item => typeof item.name === 'string' && typeof item.deviceId === 'string');
   } catch { /* Ignore invalid local preferences. */ }
   function renderSavedCameras() {
+    syncViews();
     const list = $('savedCameras');
     list.replaceChildren();
     savedCameras.forEach((item, index) => {
@@ -339,6 +351,8 @@ export async function train({ root, params, query, alive }) {
   function paint(s) {
     if (disposed) return;
     if (!root.isConnected) { cleanup(); return; }
+    cameraOn = !!(s.cameraActive || s.enabling);
+    syncViews();
     const stg = s.stage + (s.cameraIssue || '') + (s.loading || '') + (s.enabling ? '+e' : '') + (s.cameraActive ? '+c' : '') + (s.sound ? 's' : '') + (s.showSkeleton ? 'k' : '') + (isFs() ? 'f' : '') + (s.stats?.degraded && s.activeModel !== 'lite' ? 'l' : '');
     if (ui.stage !== stg) { ui.stage = stg; renderCtrl(s); }
     const cam = s.cameraActive;
@@ -348,7 +362,7 @@ export async function train({ root, params, query, alive }) {
       endBarEditing();
     }
     wasCameraActive = cam;
-    video.style.transform = s.facing === 'user' ? 'scaleX(-1)' : '';
+    video.style.transform = ctl.camera.mirrored ? 'scaleX(-1)' : '';
     $('idle').hidden = cam || s.stage === 'done';
     let cameraState = 'Камера выключена';
     let stateKind = 'idle';
@@ -684,6 +698,7 @@ export async function train({ root, params, query, alive }) {
     document.body.classList.remove('fit-fs');
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     liveDetail.clear();
+    multi.stop();
     ctl.dispose();
   }
 

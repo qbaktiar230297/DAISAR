@@ -14,6 +14,6 @@ rtsp:
   listen: ""                 # мост не раздаёт камеры по сети
 
 streams:
-  cam1-k7q2: onvif://admin:${CAMERA_PASSWORD}@192.168.1.101
-  cam2-m4x9: onvif://admin:${CAMERA_PASSWORD}@192.168.1.102
-  cam3-t8w5: onvif://admin:${CAMERA_PASSWORD}@192.168.1.103
+  cam1-k7q2: onvif://admin:${CAMERA_PASSWORD}@192.168.1.80
+  # cam2-m4x9: onvif://admin:${CAMERA_PASSWORD}@192.168.1.102
+  # cam3-t8w5: onvif://admin:${CAMERA_PASSWORD}@192.168.1.103
