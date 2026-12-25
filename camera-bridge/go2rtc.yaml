@@ -1,0 +1,19 @@
+# Мост IP-камер для тренера DAISAR. Как запустить: README.md рядом.
+# Замените IP-адреса на свои. Пароль берётся из переменной CAMERA_PASSWORD и в файл не пишется.
+# Окончания имён (-k7q2 и т. п.) замените на свои: имя потока служит ключом доступа к камере.
+
+app:
+  modules: [api, rtsp, webrtc, onvif]
+
+api:
+  listen: "127.0.0.1:1984"   # только этот компьютер
+  origin: "*"                # чтобы сайт мог подключиться к мосту
+  allow_paths: [/api/webrtc] # настройки и пароли камер через API недоступны
+
+rtsp:
+  listen: ""                 # мост не раздаёт камеры по сети
+
+streams:
+  cam1-k7q2: onvif://admin:${CAMERA_PASSWORD}@192.168.1.101
+  cam2-m4x9: onvif://admin:${CAMERA_PASSWORD}@192.168.1.102
+  cam3-t8w5: onvif://admin:${CAMERA_PASSWORD}@192.168.1.103

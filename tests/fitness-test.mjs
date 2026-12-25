@@ -5,7 +5,7 @@ import { createAnalyzer } from '../public/js/fitness/analyzers/index.js';
 import { calculateAngle, distance, normalizedDistance, calculateBodyAlignment, calculateRangeOfMotion, inclinationFromVertical, elevationAngle, median } from '../public/js/fitness/math.js';
 import { LandmarkSmoother } from '../public/js/fitness/smoothing.js';
 import { Pose, LM, toFrame, checkLandmarkVisibility } from '../public/js/fitness/pose.js';
-import { CameraManager, CameraError, explainCameraError } from '../public/js/fitness/camera.js';
+import { CameraManager, CameraError, explainCameraError, openBridgeStream } from '../public/js/fitness/camera.js';
 import { WorkoutSession } from '../public/js/fitness/session.js';
 import { Coach, numberWord, remainingPhrase } from '../public/js/fitness/voice.js';
 import { DetectionLoop } from '../public/js/fitness/loop.js';
@@ -734,5 +734,42 @@ ok(toFrame({ landmarks: [] }, 0).lm === null && toFrame({ landmarks: [Array.from
     'при ошибке переключения показано состояние, из которого можно запустить камеру повторно');
   controller.dispose();
 }
+// ============== IP-камеры через локальный мост ==============
+{
+  let closed = 0, requested = null, status = 200;
+  class Peer {
+    constructor() { this.iceGatheringState = 'complete'; this.connectionState = 'new'; }
+    addTransceiver() {}
+    async createOffer() { return { type: 'offer', sdp: 'offer' }; }
+    async setLocalDescription(value) { this.localDescription = value; }
+    async setRemoteDescription() {
+      this.ontrack({ track: { readyState: 'live', stop() { this.readyState = 'ended'; }, addEventListener() {}, getSettings: () => ({}) } });
+      this.connectionState = 'connected'; this.onconnectionstatechange();
+    }
+    close() { closed++; }
+  }
+  const fetcher = async url => { requested = url; return { status, ok: status === 200, json: async () => ({ type: 'answer', sdp: 'answer' }) }; };
+  const manager = (send = fetcher) => new CameraManager({ mediaDevices: undefined, isSecureContext: true, openBridge: (name, options) => openBridgeStream(name, { ...options, PeerConnection: Peer, fetcher: send }) });
+  const video = { play: async () => {}, pause() {}, setAttribute() {}, srcObject: null };
+  const camera = manager();
+  await camera.start(video, { deviceId: 'ip:hall-1' });
+  ok(camera.active && requested === 'http://127.0.0.1:1984/api/webrtc?src=hall-1', 'IP-камера открывается через локальный мост');
+  ok(!camera.mirrored, 'изображение IP-камеры не зеркалится');
+  camera.stop();
+  ok(closed === 1 && !camera.active && video.srcObject === null, 'остановка IP-камеры закрывает соединение');
+  status = 404;
+  const missing = await camera.start(video, { deviceId: 'ip:none' }).then(() => null, e => e);
+  ok(missing?.code === 'bridge' && missing.message.includes('none') && closed === 2, 'неизвестный поток даёт понятную ошибку');
+  const invalid = await camera.start(video, { deviceId: 'ip:../api/config' }).then(() => null, e => e);
+  ok(invalid?.code === 'bridge', 'имя потока не может изменить адрес запроса');
+  const down = await manager(async () => { throw new TypeError('offline'); }).start(video, { deviceId: 'ip:hall-1' }).then(() => null, e => e);
+  ok(down?.message.includes('go2rtc'), 'незапущенный мост объясняется пользователю');
+  const hanging = manager(() => new Promise(() => {}));
+  const pending = hanging.start(video, { deviceId: 'ip:hall-1' }).then(() => null, e => e);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  hanging.stop();
+  ok((await pending)?.code === 'cancelled', 'ожидающее подключение IP-камеры можно отменить');
+}
+
 console.log(fails ? `\n${fails} FAILED из ${n}` : `\nALL PASSED (${n})`);
 process.exit(fails ? 1 : 0);

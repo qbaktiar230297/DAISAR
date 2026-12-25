@@ -6,6 +6,7 @@ import { state } from '../state.js';
 import { icon, esc, pageHeader, actions, modal, toast, progress, empty, confirmDialog } from '../ui.js';
 import { EXERCISES as CORE_EXERCISES, EXTRA_EXERCISES, MODES, GOAL_PRESETS } from '../fitness/config.js';
 import { TrainerController } from '../fitness/controller.js';
+import { IP_PREFIX, isIpSource, isStreamName } from '../fitness/camera.js';
 import { PoseDetector } from '../fitness/detector.js';
 import { SkeletonRenderer, project, unproject, videoRect } from '../fitness/draw.js';
 import { formatTime } from '../fitness/session.js';
@@ -157,13 +158,16 @@ export async function train({ root, params, query, alive }) {
           <div class="fit-loading hidden" id="loading"><span class="spin"></span><span id="loadTxt">Загрузка модели…</span></div>
           </div></div>
           <div class="fit-ctrl" id="ctrl"></div>
-          <div class="fit-sec mt8"><label for="cameraDevice" class="small">Источник видео</label>
+          <div class="fit-cameras">
+            <label for="cameraDevice" class="small">Источник видео</label>
             <select id="cameraDevice" class="input" aria-label="Источник видео"><option value="">Камера устройства</option></select>
-            <button type="button" class="btn ghost sm" id="refreshDevices">Обновить список</button></div>
-          <div class="fit-sec mt8"><input id="cameraName" class="input" maxlength="40" aria-label="Название камеры" placeholder="Например, зал 1">
-            <button type="button" class="btn ghost sm" id="saveCamera">Добавить камеру</button></div>
-          <div id="savedCameras" class="fit-sec mt8" aria-label="Добавленные камеры"></div>
-          <p class="tiny muted mt8">IP-камеры появятся в списке после подключения их потоков к Windows как виртуальных камер. Названия хранятся в этом браузере. Кадры обрабатываются на устройстве.</p>
+            <button type="button" class="btn ghost sm" id="refreshDevices">Обновить список</button>
+            <input id="cameraName" class="input wide-field" maxlength="40" aria-label="Название камеры" placeholder="Название, например зал 1">
+            <input id="ipStream" class="input" maxlength="64" aria-label="Имя потока IP-камеры" placeholder="Имя потока (только для IP-камеры)">
+            <button type="button" class="btn ghost sm" id="saveCamera">Добавить камеру</button>
+            <div id="savedCameras" aria-label="Добавленные камеры"></div>
+          </div>
+          <p class="tiny muted mt8">Для IP-камеры запустите на этом компьютере мост go2rtc, впишите название и имя потока из его настроек и нажмите «Добавить камеру». Пароль камеры сюда вводить не нужно. Названия хранятся в этом браузере. Кадры обрабатываются на устройстве.</p>
           <div class="alert err hidden mt12" id="err" role="alert"></div>
       </div>
       <aside class="fit-side training-frame training-inspector" aria-labelledby="training-settings-title">
@@ -233,6 +237,7 @@ export async function train({ root, params, query, alive }) {
         savedCameras.splice(index, 1);
         localStorage.setItem(cameraStorageKey, JSON.stringify(savedCameras));
         renderSavedCameras();
+        refreshDevices();
       });
       list.append(select, remove);
     });
@@ -244,15 +249,21 @@ export async function train({ root, params, query, alive }) {
       const devices = await ctl.camera.devices();
       select.replaceChildren(new Option('Камера устройства', ''));
       devices.forEach((device, index) => select.add(new Option(device.label || `Камера ${index + 1}`, device.deviceId)));
-      select.value = devices.some(device => device.deviceId === selected) ? selected : '';
     } catch { select.replaceChildren(new Option('Камера устройства', '')); }
+    savedCameras.filter(item => isIpSource(item.deviceId)).forEach(item => select.add(new Option(`${item.name} (IP)`, item.deviceId)));
+    select.value = Array.from(select.options).some(option => option.value === selected) ? selected : '';
   }
   $('refreshDevices').addEventListener('click', refreshDevices);
   $('saveCamera').addEventListener('click', () => {
     const name = $('cameraName').value.trim();
-    const deviceId = $('cameraDevice').value;
+    const streamName = $('ipStream').value.trim();
+    if (streamName && !isStreamName(streamName)) {
+      toast('Имя потока: латинские буквы, цифры, дефис и подчёркивание.', 'info');
+      return;
+    }
+    const deviceId = streamName ? IP_PREFIX + streamName : $('cameraDevice').value;
     if (!name || !deviceId) {
-      toast('Укажите название и выберите подключённую камеру.', 'info');
+      toast('Укажите название и выберите камеру или впишите имя потока.', 'info');
       return;
     }
     const existing = savedCameras.findIndex(item => item.deviceId === deviceId);
@@ -260,7 +271,9 @@ export async function train({ root, params, query, alive }) {
     else savedCameras.push({ name, deviceId });
     localStorage.setItem(cameraStorageKey, JSON.stringify(savedCameras));
     $('cameraName').value = '';
+    $('ipStream').value = '';
     renderSavedCameras();
+    refreshDevices();
   });
   $('cameraDevice').addEventListener('change', async event => {
     const selected = event.target.value;
