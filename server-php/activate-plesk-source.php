@@ -46,6 +46,12 @@ require dirname(__DIR__) . '/server-php/router.php';
 PHP;
 
 $public = $source . '/public';
+// Apache headers in public/.htaccess override the PHP ones, so keep the copy current.
+$temp = tempnam($public, '.access-');
+if ($temp === false || !copy(__DIR__ . '/deploy/.htaccess', $temp) || !chmod($temp, 0644)
+    || !rename($temp, $public . '/.htaccess')) {
+    throw new RuntimeException('Cannot install .htaccess.');
+}
 $temp = tempnam($public, '.entry-');
 if ($temp === false || file_put_contents($temp, $index . "\n") === false || !chmod($temp, 0644)
     || !rename($temp, $public . '/index.php')) {
