@@ -521,6 +521,26 @@ ok(toFrame({ landmarks: [] }, 0).lm === null && toFrame({ landmarks: [Array.from
 
 // ============== контроллер: ресурсы (16, 20) ==============
 {
+  const constraints = [];
+  const tracks = [];
+  const camera = new CameraManager({ mediaDevices: {
+    enumerateDevices: async () => ['one', 'two', 'three'].map(id => ({ kind: 'videoinput', deviceId: id, label: id })),
+    getUserMedia: async options => {
+      constraints.push(options.video);
+      const track = { readyState: 'live', stop() { this.readyState = 'ended'; }, addEventListener() {}, getSettings: () => ({}) };
+      tracks.push(track);
+      return { getTracks: () => [track], getVideoTracks: () => [track] };
+    },
+  } });
+  const video = { play: async () => {}, pause() {}, setAttribute() {}, srcObject: null };
+  ok((await camera.devices()).length === 3, 'три видеоустройства доступны для выбора');
+  await camera.start(video, { deviceId: 'two' });
+  ok(constraints[0].deviceId.exact === 'two' && !constraints[0].facingMode, 'выбранное видеоустройство открывается по точному ID');
+  await camera.switchFacing(video);
+  ok(tracks[0].readyState === 'ended' && !constraints[1].deviceId, 'переключение останавливает прежний поток и возвращает обычную камеру');
+  camera.stop();
+}
+{
   const trackStops = []; const mkTrack = (i) => ({ readyState: 'live', stop() { trackStops.push(i); this.readyState = 'ended'; }, addEventListener() {}, getSettings: () => ({}) });
   const tracks = [mkTrack(1), mkTrack(2)]; const stream = { getTracks: () => tracks, getVideoTracks: () => tracks };
   const video = { srcObject: null, videoWidth: 640, videoHeight: 480, readyState: 4, currentTime: 0, play: async () => {}, pause() {}, setAttribute() {} };

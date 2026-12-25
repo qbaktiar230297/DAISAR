@@ -17,12 +17,17 @@ export function explainCameraError(e, secure = true) {
 export class CameraManager {
   /** deps: { mediaDevices, isSecureContext } — внедряются для тестов. */
   constructor({ mediaDevices = globalThis.navigator?.mediaDevices, isSecureContext = globalThis.isSecureContext ?? true } = {}) {
-    this.md = mediaDevices; this.secure = isSecureContext; this.stream = null; this.facing = 'user'; this.video = null; this.starting = null; this.generation = 0;
+    this.md = mediaDevices; this.secure = isSecureContext; this.stream = null; this.facing = 'user'; this.deviceId = null; this.video = null; this.starting = null; this.generation = 0;
   }
   get active() { return !!this.stream && this.stream.getTracks().some(t => t.readyState !== 'ended'); }
   get supported() { return !!this.md?.getUserMedia; }
 
-  async start(video, { facing = this.facing, width = 1280, height = 720 } = {}) {
+  async devices() {
+    if (!this.md?.enumerateDevices) return [];
+    return (await this.md.enumerateDevices()).filter(device => device.kind === 'videoinput');
+  }
+
+  async start(video, { facing = this.facing, deviceId = this.deviceId, width = 1280, height = 720 } = {}) {
     if (!this.supported) throw explainCameraError(this.secure ? { name: 'NotFoundError' } : {}, this.secure);
     if (!this.secure) throw explainCameraError({}, false);
     if (this.starting) return this.starting;
@@ -30,10 +35,11 @@ export class CameraManager {
     const generation = this.generation;
     const cancelled = () => new CameraError('cancelled', 'Запуск камеры отменён.');
     this.facing = facing;
+    this.deviceId = deviceId;
     const starting = (async () => {
       let stream;
       try {
-        stream = await this.md.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: 30, max: 60 } } });
+        stream = await this.md.getUserMedia({ audio: false, video: { ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: facing } }), width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: 30, max: 60 } } });
       } catch (e) {
         throw generation === this.generation ? explainCameraError(e, this.secure) : cancelled();
       }
@@ -62,7 +68,7 @@ export class CameraManager {
     }
   }
 
-  async switchFacing(video = this.video) { return this.start(video, { facing: this.facing === 'user' ? 'environment' : 'user' }); }
+  async switchFacing(video = this.video) { return this.start(video, { facing: this.facing === 'user' ? 'environment' : 'user', deviceId: null }); }
 
   /** Реальные параметры видео (учитываются ориентацией телефона). */
   settings() { const tr = this.stream?.getVideoTracks?.()[0]; return tr?.getSettings?.() || {}; }

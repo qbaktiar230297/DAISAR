@@ -157,6 +157,13 @@ export async function train({ root, params, query, alive }) {
           <div class="fit-loading hidden" id="loading"><span class="spin"></span><span id="loadTxt">Загрузка модели…</span></div>
           </div></div>
           <div class="fit-ctrl" id="ctrl"></div>
+          <div class="fit-sec mt8"><label for="cameraDevice" class="small">Источник видео</label>
+            <select id="cameraDevice" class="input" aria-label="Источник видео"><option value="">Камера устройства</option></select>
+            <button type="button" class="btn ghost sm" id="refreshDevices">Обновить список</button></div>
+          <div class="fit-sec mt8"><input id="cameraName" class="input" maxlength="40" aria-label="Название камеры" placeholder="Например, зал 1">
+            <button type="button" class="btn ghost sm" id="saveCamera">Добавить камеру</button></div>
+          <div id="savedCameras" class="fit-sec mt8" aria-label="Добавленные камеры"></div>
+          <p class="tiny muted mt8">IP-камеры появятся в списке после подключения их потоков к Windows как виртуальных камер. Названия хранятся в этом браузере. Кадры обрабатываются на устройстве.</p>
           <div class="alert err hidden mt12" id="err" role="alert"></div>
       </div>
       <aside class="fit-side training-frame training-inspector" aria-labelledby="training-settings-title">
@@ -199,6 +206,71 @@ export async function train({ root, params, query, alive }) {
   video.addEventListener('loadedmetadata', setAspect); video.addEventListener('resize', setAspect);
   window.addEventListener('orientationchange', orientationChanged);
   const ctl = new TrainerController({ video, renderer, model, getFit: () => frameFit, detectorFactory: () => new PoseDetector(), onState: (s) => paint(s) });
+  const cameraStorageKey = 'daisar-fitness-cameras';
+  let savedCameras = [];
+  try {
+    const stored = JSON.parse(localStorage.getItem(cameraStorageKey) || '[]');
+    if (Array.isArray(stored)) savedCameras = stored.filter(item => typeof item.name === 'string' && typeof item.deviceId === 'string');
+  } catch { /* Ignore invalid local preferences. */ }
+  function renderSavedCameras() {
+    const list = $('savedCameras');
+    list.replaceChildren();
+    savedCameras.forEach((item, index) => {
+      const select = document.createElement('button');
+      select.type = 'button'; select.className = 'btn ghost sm'; select.textContent = item.name;
+      select.addEventListener('click', async () => {
+        if (!Array.from($('cameraDevice').options).some(option => option.value === item.deviceId)) {
+          toast('Источник не найден. Проверьте подключение камеры и обновите список.', 'info');
+          return;
+        }
+        $('cameraDevice').value = item.deviceId;
+        $('cameraDevice').dispatchEvent(new Event('change'));
+      });
+      const remove = document.createElement('button');
+      remove.type = 'button'; remove.className = 'btn ghost sm';
+      remove.textContent = 'Удалить ' + item.name;
+      remove.addEventListener('click', () => {
+        savedCameras.splice(index, 1);
+        localStorage.setItem(cameraStorageKey, JSON.stringify(savedCameras));
+        renderSavedCameras();
+      });
+      list.append(select, remove);
+    });
+  }
+  async function refreshDevices() {
+    const select = $('cameraDevice');
+    const selected = ctl.camera.deviceId || select.value;
+    try {
+      const devices = await ctl.camera.devices();
+      select.replaceChildren(new Option('Камера устройства', ''));
+      devices.forEach((device, index) => select.add(new Option(device.label || `Камера ${index + 1}`, device.deviceId)));
+      select.value = devices.some(device => device.deviceId === selected) ? selected : '';
+    } catch { select.replaceChildren(new Option('Камера устройства', '')); }
+  }
+  $('refreshDevices').addEventListener('click', refreshDevices);
+  $('saveCamera').addEventListener('click', () => {
+    const name = $('cameraName').value.trim();
+    const deviceId = $('cameraDevice').value;
+    if (!name || !deviceId) {
+      toast('Укажите название и выберите подключённую камеру.', 'info');
+      return;
+    }
+    const existing = savedCameras.findIndex(item => item.deviceId === deviceId);
+    if (existing >= 0) savedCameras[existing].name = name;
+    else savedCameras.push({ name, deviceId });
+    localStorage.setItem(cameraStorageKey, JSON.stringify(savedCameras));
+    $('cameraName').value = '';
+    renderSavedCameras();
+  });
+  $('cameraDevice').addEventListener('change', async event => {
+    const selected = event.target.value;
+    ctl.camera.deviceId = selected || null;
+    if (ctl.camera.active) await ctl.switchCamera(selected);
+    await refreshDevices();
+  });
+  navigator.mediaDevices?.addEventListener?.('devicechange', refreshDevices);
+  renderSavedCameras();
+  refreshDevices();
   const liveDetail = mountLiveDetail($('liveDetail'), video, { alive, getFrame: () => ctl.frameForDetail(), isMirrored: () => ctl.camera.mirrored });
   ctl.coach.setEnabled(prefs.sound !== false);
   ctl.showSkeleton = prefs.skeleton !== false;
@@ -411,7 +483,7 @@ export async function train({ root, params, query, alive }) {
   }
 
   actions(root, {
-    cam: async () => { ui.stage = null; await ctl.enableCamera(); },
+    cam: async () => { ui.stage = null; await ctl.enableCamera(); await refreshDevices(); },
     camoff: () => { releaseWake(); ctl.disableCamera(); },
     retrycam: () => { ctl.disableCamera(); return ctl.enableCamera(); },
     start: async () => { ui.goalShown = false; await ctl.startWorkout(); acquireWake(); },
@@ -424,7 +496,7 @@ export async function train({ root, params, query, alive }) {
       if (lastSummary && !(await confirmDialog('Начать новую тренировку без сохранения предыдущей?', { okLabel: 'Начать' }))) return;
       lastSummary = null; reselect(); ctl.reset();
     },
-    switch: () => ctl.switchCamera(),
+    switch: async () => { await ctl.switchCamera(); await refreshDevices(); },
     sound: () => { ctl.setSound(!ctl.coach.enabled); savePref({ sound: ctl.coach.enabled }); },
     skeleton: () => { ctl.setSkeleton(!ctl.showSkeleton); savePref({ skeleton: ctl.showSkeleton }); },
     fs: () => toggleFs(),
@@ -592,6 +664,7 @@ export async function train({ root, params, query, alive }) {
   function cleanup() {
     if (disposed) return; disposed = true;
     ro.disconnect(); releaseWake();
+    navigator.mediaDevices?.removeEventListener?.('devicechange', refreshDevices);
     document.removeEventListener('visibilitychange', onVis); document.removeEventListener('fullscreenchange', onFsChange);
     window.removeEventListener('arlan:session-end', onHide);
     window.removeEventListener('pagehide', onHide); window.removeEventListener('hashchange', onHide); window.removeEventListener('orientationchange', orientationChanged);

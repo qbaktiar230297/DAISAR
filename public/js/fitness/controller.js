@@ -72,7 +72,7 @@ export class TrainerController {
       if (generation === this.cameraGeneration) { this.enabling = false; this.emit(); }
     }
   }
-  async switchCamera() {
+  async switchCamera(deviceId = undefined) {
     if (!this.camera.active || this.enabling || this.loadingModel || this.disposed) return false;
     const generation = ++this.cameraGeneration;
     this.enabling = true;
@@ -83,7 +83,7 @@ export class TrainerController {
     this.stopLoop();
     this.renderer?.clear?.();
     try {
-      const pending = this.camera.switchFacing(this.video);
+      const pending = deviceId === undefined ? this.camera.switchFacing(this.video) : this.camera.start(this.video, { deviceId, facing: 'environment' });
       this.emit();
       await pending;
       if (generation !== this.cameraGeneration) return false;
