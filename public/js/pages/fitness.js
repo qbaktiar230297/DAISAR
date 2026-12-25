@@ -8,7 +8,8 @@ import { EXERCISES as CORE_EXERCISES, EXTRA_EXERCISES, MODES, GOAL_PRESETS } fro
 import { TrainerController } from '../fitness/controller.js';
 import { IP_PREFIX, isIpSource, isStreamName } from '../fitness/camera.js';
 import { createMultiView } from '../fitness/multiview.js';
-import { PoseDetector } from '../fitness/detector.js';
+import { parseCalibration } from '../fitness/fusion3d.js';
+import { WorkerPoseDetector, PoseDetector } from '../fitness/detector.js';
 import { SkeletonRenderer, project, unproject, videoRect } from '../fitness/draw.js';
 import { formatTime } from '../fitness/session.js';
 import { mountLiveDetail } from '../fitness/live-detail.js';
@@ -161,6 +162,19 @@ export async function train({ root, params, query, alive }) {
             <div class="fit-multi" id="multi" aria-label="Остальные камеры" hidden></div>
           </div>
           <div class="fit-ctrl" id="ctrl"></div>
+          <section class="fit-3d" id="space" aria-labelledby="spaceTitle" hidden>
+            <div class="fit-3d-head"><h2 id="spaceTitle">3D-модель</h2><span class="small muted" id="spaceState" role="status"></span></div>
+            <div class="fit-3d-view" id="spaceView" role="img" aria-label="Вращаемая 3D-модель спортсмена"></div>
+            <div class="fit-3d-tools">
+              <button type="button" class="btn ghost sm" data-look="front">Спереди</button>
+              <button type="button" class="btn ghost sm" data-look="side">Сбоку</button>
+              <button type="button" class="btn ghost sm" data-look="top">Сверху</button>
+              <button type="button" class="btn ghost sm" id="spaceSpin" aria-pressed="false">${icon('refresh-cw', 15)} Вращать</button>
+              <button type="button" class="btn ghost sm" id="calibLoad">Загрузить калибровку</button>
+              <button type="button" class="btn ghost sm" id="calibDrop" hidden>Убрать калибровку</button>
+              <input type="file" id="calibFile" accept=".json,application/json" hidden>
+            </div>
+          </section>
           <div class="fit-cameras">
             <label for="cameraDevice" class="small">Источник видео</label>
             <select id="cameraDevice" class="input" aria-label="Источник видео"><option value="">Камера устройства</option></select>
@@ -212,11 +226,93 @@ export async function train({ root, params, query, alive }) {
   ro.observe(stage);
   video.addEventListener('loadedmetadata', setAspect); video.addEventListener('resize', setAspect);
   window.addEventListener('orientationchange', orientationChanged);
-  const ctl = new TrainerController({ video, renderer, model, getFit: () => frameFit, detectorFactory: () => new PoseDetector(), onState: (s) => paint(s) });
-  const multi = createMultiView({ container: $('multi'), onSelect: id => {
+  const ctl = new TrainerController({ video, renderer: { clear: () => drawMain.clear(), render: scene => drawMain.render(scene) }, model, getFit: () => frameFit, detectorFactory: () => new PoseDetector(), viewDetectorFactory: () => new WorkerPoseDetector(), onState: (s, live) => (live ? paintSoon(s) : paintNow(s)) });
+  // Кадры нескольких камер приходят вразнобой. Все скелеты и показатели обновляются вместе, одним проходом.
+  const scenes = new Map();
+  let paintTimer = null, nextState = null;
+  function paintNow(s) {
+    clearTimeout(paintTimer); paintTimer = null; nextState = null;
+    for (const [draw, scene] of scenes) draw(scene);
+    scenes.clear();
+    paint(s);
+  }
+  function paintSoon(s) {
+    nextState = s;
+    paintTimer ??= setTimeout(() => paintNow(nextState), 60);
+  }
+  const batched = (skeleton, draw) => ({ clear: () => { scenes.delete(draw); skeleton.clear(); }, render: scene => scenes.set(draw, scene) });
+  const multi = createMultiView({
+    container: $('multi'),
+    onSelect: id => {
+      $('cameraDevice').value = id;
+      $('cameraDevice').dispatchEvent(new Event('change'));
+    },
+    onOpen: (id, tile) => {
+      const skeleton = new SkeletonRenderer(tile.canvas);
+      ctl.addView(id, { video: tile.video, renderer: batched(skeleton, scene => {
+        skeleton.resize(tile.canvas.clientWidth, tile.canvas.clientHeight); skeleton.render(scene);
+      }) });
+    },
+    onClose: id => ctl.removeView(id),
+  });
+  const drawMain = batched(renderer, scene => renderer.render(scene));
+  ctl.onMainLost = id => {
+    if (disposed) return false;
     $('cameraDevice').value = id;
-    $('cameraDevice').dispatchEvent(new Event('change'));
-  } });
+    toast('Основная камера пропала. Продолжаю с другой камерой.', 'info');
+    ctl.switchCamera(id, { lost: true }).then(refreshDevices);
+    return true;
+  };
+
+  // ---- 3D-модель ----
+  const calibrationKey = 'daisar-fitness-calibration';
+  let calibration = null, model3d = null, model3dError = false, shownPose;
+  function applyCalibration(data) {
+    calibration = data ? parseCalibration(data) : null;
+    ctl.setCalibration(calibration);
+    model3d?.setCameras(calibration);
+    $('calibDrop').hidden = !calibration;
+  }
+  $('calibLoad').addEventListener('click', () => $('calibFile').click());
+  $('calibFile').addEventListener('change', async event => {
+    const [file] = event.target.files;
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      applyCalibration(data);
+      localStorage.setItem(calibrationKey, JSON.stringify(data));
+      toast(`Калибровка загружена, камер: ${calibration.size}. Не двигайте камеры.`, 'ok');
+    } catch (error) { toast(error instanceof SyntaxError ? 'Это не файл калибровки.' : error.message, 'info'); }
+  });
+  $('calibDrop').addEventListener('click', () => { localStorage.removeItem(calibrationKey); applyCalibration(null); });
+  for (const button of $('space').querySelectorAll('[data-look]')) button.addEventListener('click', () => model3d?.look(button.dataset.look));
+  $('spaceSpin').addEventListener('click', event => {
+    const on = event.currentTarget.getAttribute('aria-pressed') !== 'true';
+    event.currentTarget.setAttribute('aria-pressed', String(on));
+    model3d?.spin(on);
+  });
+  async function openModel3d() {
+    model3d = { show() {}, setCameras() {}, look() {}, spin() {}, dispose() {} }; // пока Three.js загружается
+    try {
+      const { mountModel3d } = await import('../fitness/model3d.js');
+      const ready = await mountModel3d($('spaceView'));
+      if (disposed) { ready.dispose(); return; }
+      model3d = ready; shownPose = undefined;
+      model3d.setCameras(calibration);
+    } catch { model3dError = true; }
+  }
+  function paintSpace(s) {
+    const open = cameraOn && s.stage !== 'done';
+    if ($('space').hidden === open) $('space').hidden = !open;
+    if (!open) return;
+    if (!model3d) openModel3d();
+    const pose = s.pose3d;
+    if (pose !== shownPose) { shownPose = pose; model3d.show(pose); }
+    setText('spaceState', model3dError ? 'Браузер не поддерживает 3D. Подсчёт работает как обычно.'
+      : pose?.error != null ? `Точная: камер ${pose.cameras.length}, расхождение ${Math.max(1, Math.round(pose.error * 100))} см`
+        : calibration ? 'Для точной модели человека должны видеть две камеры' : pose ? 'Приблизительная, по одной камере. Для точной загрузите калибровку' : 'Встаньте в кадр');
+  }
   let cameraOn = false;
   function syncViews() {
     multi.sync(cameraOn ? savedCameras.filter(item => isIpSource(item.deviceId) && item.deviceId !== ctl.camera.deviceId) : []);
@@ -300,6 +396,7 @@ export async function train({ root, params, query, alive }) {
   ctl.coach.setEnabled(prefs.sound !== false);
   ctl.showSkeleton = prefs.skeleton !== false;
   ctl.selectExercise(def.id, { variant, mode, goal });
+  try { applyCalibration(JSON.parse(localStorage.getItem(calibrationKey) || 'null')); } catch { /* повреждённая калибровка не мешает тренировке */ }
 
   // ---- размеры ----
   function displayedVideo() {
@@ -353,6 +450,8 @@ export async function train({ root, params, query, alive }) {
     if (!root.isConnected) { cleanup(); return; }
     cameraOn = !!(s.cameraActive || s.enabling);
     syncViews();
+    multi.showStatus(s.views || []);
+    paintSpace(s);
     const stg = s.stage + (s.cameraIssue || '') + (s.loading || '') + (s.enabling ? '+e' : '') + (s.cameraActive ? '+c' : '') + (s.sound ? 's' : '') + (s.showSkeleton ? 'k' : '') + (isFs() ? 'f' : '') + (s.stats?.degraded && s.activeModel !== 'lite' ? 'l' : '');
     if (ui.stage !== stg) { ui.stage = stg; renderCtrl(s); }
     const cam = s.cameraActive;
@@ -698,7 +797,9 @@ export async function train({ root, params, query, alive }) {
     document.body.classList.remove('fit-fs');
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     liveDetail.clear();
+    clearTimeout(paintTimer); scenes.clear();
     multi.stop();
+    model3d?.dispose();
     ctl.dispose();
   }
 

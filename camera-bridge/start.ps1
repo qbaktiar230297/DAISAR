@@ -7,10 +7,8 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 
-if (Get-NetTCPConnection -LocalPort 1984 -State Listen -ErrorAction SilentlyContinue) {
-  Write-Host 'Мост уже запущен в другом окне. Чтобы перезапустить его, нажмите там Ctrl+C и откройте этот файл снова.' -ForegroundColor Yellow
-  exit 1
-}
+# После сна или отключения адаптера адреса пропадают, а мост продолжает работать: тогда нужно вернуть только адреса.
+$bridgeRunning = [bool](Get-NetTCPConnection -LocalPort 1984 -State Listen -ErrorAction SilentlyContinue)
 if ((Get-NetAdapter -Name $Adapter -ErrorAction SilentlyContinue).Status -ne 'Up') {
   Write-Host "Адаптер «$Adapter» не подключён. Проверьте кабель от коммутатора с камерами." -ForegroundColor Red
   exit 1
@@ -54,6 +52,11 @@ foreach ($check in $checks) {
   if ($check.Task.Status -eq 'RanToCompletion') { Write-Host "Камера на связи: $label" -ForegroundColor Green }
   else { Write-Host "Камера не отвечает: $label" -ForegroundColor Yellow }
   $check.Client.Close()
+}
+
+if ($bridgeRunning) {
+  Write-Host 'Мост уже работает в другом окне. Обновите страницу тренера. Чтобы сменить пароль, нажмите в окне моста Ctrl+C и откройте этот файл снова.'
+  exit 0
 }
 
 $secure = Read-Host 'Пароль камер (не отображается)' -AsSecureString

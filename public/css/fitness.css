@@ -142,7 +142,17 @@ body.fit-fs { overflow: hidden; }
 .fit-cameras .input { width: 100%; min-width: 0; }
 .fit-cameras .btn { min-height: 44px; justify-content: center; }
 #savedCameras { display: contents; }
-.training-live .fit-main > .fit-cameras, .training-live .fit-main > .fit-cameras + p { grid-column: 1 / -1; }
+.training-live .fit-main > .fit-3d, .training-live .fit-main > .fit-cameras, .training-live .fit-main > .fit-cameras + p { grid-column: 1 / -1; }
+.fit-3d { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface2); }
+.fit-3d[hidden] { display: none; }
+.fit-3d-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.fit-3d-head h2 { margin: 0; font-size: 16px; }
+.fit-3d-view { height: clamp(260px, 42vh, 460px); margin: 8px 0; overflow: hidden; border-radius: 8px; cursor: grab; touch-action: none; }
+.fit-3d-view:active { cursor: grabbing; }
+.fit-3d-view canvas { display: block; }
+.fit-3d-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.fit-3d-tools .btn[hidden] { display: none; }
+.fit-3d-tools [aria-pressed="true"] { border-color: var(--blue); }
 .fit-multi { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin-top: 8px; }
 .fit-multi[hidden] { display: none; }
 .fit-multi-tile { position: relative; aspect-ratio: 16 / 9; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: #000; color: #fff; cursor: pointer; }
@@ -150,5 +160,10 @@ body.fit-fs { overflow: hidden; }
 .fit-multi-name { position: absolute; left: 8px; bottom: 8px; padding: 2px 8px; border-radius: 6px; background: rgba(0,0,0,.65); font-size: 13px; }
 .fit-multi-note { position: absolute; inset: 0; display: grid; place-items: center; padding: 8px 12px; font-size: 13px; text-align: center; }
 .fit-multi-note:empty { display: none; }
+.fit-multi-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.fit-multi-tile.ok { border-color: #35d39a; }
+.fit-multi-status { position: absolute; right: 8px; top: 8px; max-width: calc(100% - 16px); padding: 2px 8px; border-radius: 6px; background: rgba(0,0,0,.72); color: #f6c765; font-size: 12px; text-align: right; }
+.fit-multi-status[hidden] { display: none; }
+.fit-multi-tile.ok .fit-multi-status { color: #35d39a; }
 .training-live .fit-wrap:is(:fullscreen,.fs) .training-camera-media { flex-direction: column; }
 .training-live .fit-wrap:is(:fullscreen,.fs) .fit-multi { grid-template-columns: repeat(2, minmax(0, 260px)); justify-content: center; }

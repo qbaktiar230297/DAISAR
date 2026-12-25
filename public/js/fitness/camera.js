@@ -64,7 +64,7 @@ export async function openBridgeStream(name, { PeerConnection = globalThis.RTCPe
       throw fail('Мост IP-камер не отвечает. Запустите go2rtc на этом компьютере и разрешите браузеру доступ к локальной сети.');
     }
     if (response.status === 404) throw fail(`Камеры «${name}» нет в настройках моста.`);
-    if (!response.ok) throw fail('Мост не получил видео от камеры. Проверьте адрес, пароль и кодек H.264.');
+    if (!response.ok) throw fail('Мост не получил видео от камеры. Если компьютер спал или выключался, откройте start-cameras.cmd ещё раз.');
     await peer.setRemoteDescription(await response.json());
     await connected;
     if (!tracks.length) throw fail('Камера не передаёт видео.');
