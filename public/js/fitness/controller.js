@@ -92,6 +92,8 @@ export class TrainerController {
       this.emit();
       await pending;
       if (generation !== this.cameraGeneration) return false;
+      await this.detector?.init?.({ model: this.model }); // панораму распознаёт другой поток, он мог ещё не загрузиться
+      if (generation !== this.cameraGeneration) return false;
       this.startLoop();
       return true;
     } catch (error) {

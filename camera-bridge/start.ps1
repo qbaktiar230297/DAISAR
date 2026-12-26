@@ -2,12 +2,12 @@
 # Проще всего открыть двойным щелчком start-cameras.cmd рядом.
 param(
   [string]$Adapter = 'Ethernet 4', # сетевой адаптер, к которому подключён коммутатор с камерами
-  [int]$HostNumber = 241           # последнее число временного адреса ноутбука
+  [int]$HostNumber = 241           # последнее число адреса ноутбука в сетях камер
 )
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 
-# После сна или отключения адаптера адреса пропадают, а мост продолжает работать: тогда нужно вернуть только адреса.
+# Мост может уже работать, а адресов нет (например, подключили другой адаптер): тогда нужно добавить только адреса.
 $bridgeRunning = [bool](Get-NetTCPConnection -LocalPort 1984 -State Listen -ErrorAction SilentlyContinue)
 if ((Get-NetAdapter -Name $Adapter -ErrorAction SilentlyContinue).Status -ne 'Up') {
   Write-Host "Адаптер «$Adapter» не подключён. Проверьте кабель от коммутатора с камерами." -ForegroundColor Red
@@ -26,9 +26,12 @@ function Get-LocalAddress { @(Get-NetIPAddress -InterfaceAlias $Adapter -Address
 $local = Get-LocalAddress
 $missing = @($cameras.Net | Sort-Object -Unique | Where-Object { $net = $_; -not ($local | Where-Object { $_.IPAddress -like "$net.*" }) })
 if ($missing) {
-  Write-Host 'Добавляю временные адреса для сети камер. Подтвердите запрос Windows.'
-  $commands = @("netsh interface ipv4 set interface '$Adapter' dhcpstaticipcoexistence=enabled store=active")
-  $commands += $missing | ForEach-Object { "netsh interface ipv4 add address '$Adapter' $_.$HostNumber 255.255.255.0 store=active" }
+  Write-Host 'Добавляю постоянные адреса для сети камер. Подтвердите запрос Windows.'
+  # Адреса постоянные: временные пропадали при каждом обрыве связи адаптера.
+  # Без первой настройки постоянный адрес отключил бы DHCP и рабочую сеть, поэтому при её ошибке адреса не добавляются.
+  $commands = @("netsh interface ipv4 set interface '$Adapter' dhcpstaticipcoexistence=enabled store=persistent", 'if ($LASTEXITCODE) { exit 1 }')
+  $commands += "netsh interface ipv4 set interface '$Adapter' dhcpstaticipcoexistence=enabled store=active"
+  $commands += $missing | ForEach-Object { "netsh interface ipv4 add address '$Adapter' $_.$HostNumber 255.255.255.0 store=persistent" }
   $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($commands -join "`n"))
   try { Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile', '-EncodedCommand', $encoded }
   catch { Write-Host 'Запрос Windows отклонён, адреса не добавлены.' -ForegroundColor Red; exit 1 }

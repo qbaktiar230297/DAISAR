@@ -2,6 +2,7 @@
 // Файлы wasm и модели отдаёт наш же сервер (/vendor/mediapipe) — внешние CDN не нужны, видео никуда не передаётся.
 // Основная камера распознаётся в потоке страницы (GPU), нагрузка снижается адаптивной частотой inference (см. loop.js).
 // Дополнительные камеры — WorkerPoseDetector: лёгкая модель на процессоре в фоновом потоке, страница не тормозит.
+// Панорама распознаётся тем же потоком, но на видеокарте и выбранной моделью (см. SourceDetector в panorama.js).
 import { toFrame } from './pose.js';
 
 const BASE = '/vendor/mediapipe';
@@ -80,12 +81,31 @@ const WORKER_WIDTH = 640; // модель всё равно уменьшает �
 
 /** Тот же контракт, что у PoseDetector, но detect возвращает Promise. Один поток на камеру. */
 export class WorkerPoseDetector {
-  constructor({ createWorker = () => new Worker('/js/fitness/pose-worker.js'), grab = (video, options) => createImageBitmap(video, options) } = {}) {
-    Object.assign(this, { createWorker, grab });
-    this.worker = null; this.model = null; this.waiting = new Map(); this.lastId = 0;
+  /** attempts(model) — какие пары [модель, исполнитель] пробовать по порядку. */
+  constructor({ createWorker = () => new Worker('/js/fitness/pose-worker.js'), grab = (video, options) => createImageBitmap(video, options), attempts = model => [[model, 'CPU']] } = {}) {
+    Object.assign(this, { createWorker, grab, attempts });
+    this.worker = null; this.model = null; this.requested = null; this.waiting = new Map(); this.lastId = 0; this.generation = 0;
   }
+  get ready() { return !!this.model; }
 
   async init({ model = 'lite' } = {}) {
+    if (this.ready && this.requested === model) return this;
+    this.dispose();
+    const { generation } = this;
+    let failure;
+    for (const [candidate, delegate] of this.attempts(model)) {
+      try {
+        this.start();
+        await this.call({ type: 'init', base: BASE, model: MODELS[candidate], delegate });
+        this.model = candidate; this.requested = model;
+        return this;
+      } catch (error) { failure = error; }
+      if (generation !== this.generation) break; // камеру выключили, пока модель загружалась
+      this.stop();
+    }
+    throw new DetectorError('Распознавание недоступно', failure);
+  }
+  start() {
     this.worker = this.createWorker();
     this.worker.onmessage = ({ data }) => {
       const call = this.waiting.get(data.id);
@@ -93,19 +113,18 @@ export class WorkerPoseDetector {
       if (data.error) call?.reject(new DetectorError(data.error)); else call?.resolve(data.result);
     };
     this.worker.onerror = event => this.fail(new DetectorError(event.message || 'Фоновое распознавание остановилось'));
-    try { await this.call({ type: 'init', base: BASE, model: MODELS[model] }); }
-    catch (error) { this.dispose(); throw new DetectorError('Распознавание недоступно', error); }
-    this.model = model;
-    return this;
   }
 
   async detect(video, ts) {
     if (!this.model) throw new DetectorError('Модель ещё не загружена');
     const { videoWidth: w, videoHeight: h } = video;
     const scale = Math.min(1, WORKER_WIDTH / Math.max(w, h));
-    const image = await this.grab(video, { resizeWidth: Math.round(w * scale), resizeHeight: Math.round(h * scale), resizeQuality: 'low' });
-    if (!this.worker) { image.close(); throw new DetectorError('Распознавание остановлено'); }
-    return toFrame(await this.call({ type: 'detect', image, t: ts }, [image]), ts, w / h);
+    return this.detectImage(await this.grab(video, { resizeWidth: Math.round(w * scale), resizeHeight: Math.round(h * scale), resizeQuality: 'low' }), ts, w / h);
+  }
+  /** Готовый снимок (ImageBitmap). Он уходит в поток целиком, без копирования. */
+  async detectImage(image, ts, aspect) {
+    if (!this.model) { image.close(); throw new DetectorError('Распознавание остановлено'); }
+    return toFrame(await this.call({ type: 'detect', image, t: ts }, [image]), ts, aspect);
   }
 
   call(message, transfer = []) {
@@ -116,5 +135,6 @@ export class WorkerPoseDetector {
     });
   }
   fail(error) { for (const call of this.waiting.values()) call.reject(error); this.waiting.clear(); }
-  dispose() { this.worker?.terminate(); this.worker = null; this.model = null; this.fail(new DetectorError('Распознавание остановлено')); }
+  stop() { this.worker?.terminate(); this.worker = null; this.model = null; this.fail(new DetectorError('Распознавание остановлено')); }
+  dispose() { this.generation++; this.stop(); }
 }

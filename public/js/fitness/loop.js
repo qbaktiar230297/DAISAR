@@ -26,7 +26,7 @@ export class DetectionLoop {
     Object.assign(this, { video, detect, onFrame, onError, onStall, stallMs, minIntervalMs, maxIntervalMs, budgetMs });
     this.d = { ...defaultDeps(), ...deps };
     this.running = false; this.cancel = null; this.lastRun = -Infinity; this.lastMediaTime = -1;
-    this.interval = minIntervalMs; this.avgInfer = 0; this.fps = 0; this.frames = 0; this.degraded = false; this.errors = 0; this.pending = null;
+    this.interval = minIntervalMs; this.avgInfer = 0; this.fps = 0; this.frames = 0; this.degraded = false; this.errors = 0; this.pending = null; this.missed = null;
     this.fpsWindow = [];
   }
 
@@ -52,7 +52,7 @@ export class DetectionLoop {
   }
 
   run(meta) {
-    if (this.pending) return;                              // прошлый кадр ещё распознаётся в фоне
+    if (this.pending) { this.missed = { meta }; return; }  // прошлый кадр ещё распознаётся в фоне
     const v = this.video; const now = this.d.now();
     if (!v || v.readyState < 2 || v.videoWidth === 0) return;
     const mediaTime = meta?.mediaTime ?? v.currentTime;
@@ -63,10 +63,14 @@ export class DetectionLoop {
     const frame = this.detect(v, t0);
     if (typeof frame?.then !== 'function') { this.deliver(frame, now, t0); return; }
     const tick = this.tick;
+    this.missed = null;
     const pending = this.pending = frame.then(result => {
       if (this.pending !== pending) return;
       this.pending = null;
-      if (this.running && this.tick === tick) { this.deliver(result, now, t0, true); this.errors = 0; }
+      if (!this.running || this.tick !== tick) return;
+      this.deliver(result, now, t0, true);
+      this.errors = 0;
+      if (this.missed) this.run(this.missed.meta);         // за это время пришёл новый кадр: берём его сразу
     }).catch(error => {
       if (this.pending === pending) this.pending = null;
       if (this.running && this.tick === tick) this.failed(error);
