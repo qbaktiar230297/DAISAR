@@ -14,34 +14,122 @@ export function explainCameraError(e, secure = true) {
   return new CameraError('unknown', `Не удалось включить камеру${e?.message ? `: ${e.message}` : ''}`);
 }
 
+// IP-камеры идут через мост go2rtc на этом же компьютере: он переводит RTSP/ONVIF в WebRTC.
+// Адрес фиксирован и совпадает с разрешённым в Content-Security-Policy.
+export const IP_BRIDGE = 'http://127.0.0.1:1984';
+export const IP_PREFIX = 'ip:';
+export const isIpSource = id => typeof id === 'string' && id.startsWith(IP_PREFIX);
+export const isStreamName = name => /^[\w-]{1,64}$/.test(name);
+
+/** Открывает поток моста как обычный MediaStream. Возвращает { stream, peer }. */
+export async function openBridgeStream(name, { PeerConnection = globalThis.RTCPeerConnection, fetcher = (...args) => fetch(...args), signal, timeoutMs = 10000, onLost = () => {} } = {}) {
+  const fail = message => new CameraError('bridge', message);
+  if (!PeerConnection) throw fail('Браузер не поддерживает подключение IP-камер.');
+  if (!isStreamName(name)) throw fail('Неверное имя потока камеры.');
+  const peer = new PeerConnection();
+  const request = new AbortController();
+  let timer, abortDeadline, abandon;
+  const deadline = new Promise((_, reject) => {
+    abandon = message => { request.abort(); reject(fail(message)); };
+    timer = setTimeout(() => abandon('IP-камера не ответила вовремя. Проверьте камеру и мост.'), timeoutMs);
+    abortDeadline = () => abandon('Подключение камеры отменено.');
+    signal?.addEventListener('abort', abortDeadline);
+  });
+  const connect = async () => {
+    const tracks = [];
+    let ready;
+    const connected = new Promise((resolve, reject) => { ready = { resolve, reject }; });
+    connected.catch(() => {});
+    peer.ontrack = event => tracks.push(event.track);
+    peer.onconnectionstatechange = () => {
+      if (peer.connectionState === 'connected') ready.resolve();
+      if (peer.connectionState === 'failed') { ready.reject(fail('Нет видеосвязи с мостом камеры.')); onLost(); }
+    };
+    peer.addTransceiver('video', { direction: 'recvonly' });
+    await peer.setLocalDescription(await peer.createOffer());
+    if (peer.iceGatheringState !== 'complete') {
+      await new Promise(resolve => {
+        const done = () => { clearTimeout(limit); resolve(); };
+        const limit = setTimeout(done, 1500);
+        peer.onicegatheringstatechange = () => { if (peer.iceGatheringState === 'complete') done(); };
+      });
+    }
+    let response;
+    try {
+      response = await fetcher(`${IP_BRIDGE}/api/webrtc?src=${encodeURIComponent(name)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: request.signal,
+        body: JSON.stringify({ type: 'offer', sdp: peer.localDescription.sdp }),
+      });
+    } catch {
+      throw fail('Мост IP-камер не отвечает. Запустите go2rtc на этом компьютере и разрешите браузеру доступ к локальной сети.');
+    }
+    if (response.status === 404) throw fail(`Камеры «${name}» нет в настройках моста.`);
+    if (!response.ok) throw fail('Мост не получил видео от камеры. Если компьютер спал или выключался, откройте start-cameras.cmd ещё раз.');
+    await peer.setRemoteDescription(await response.json());
+    await connected;
+    if (!tracks.length) throw fail('Камера не передаёт видео.');
+    return { stream: mediaStream(tracks), peer };
+  };
+  try {
+    return await Promise.race([connect(), deadline]);
+  } catch (error) {
+    peer.close();
+    throw error instanceof CameraError ? error : fail('Не удалось подключить IP-камеру.');
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', abortDeadline);
+  }
+}
+
+function mediaStream(tracks) {
+  if (globalThis.MediaStream) return new MediaStream(tracks);
+  return { getTracks: () => tracks, getVideoTracks: () => tracks }; // Node-тесты
+}
+
 export class CameraManager {
   /** deps: { mediaDevices, isSecureContext } — внедряются для тестов. */
-  constructor({ mediaDevices = globalThis.navigator?.mediaDevices, isSecureContext = globalThis.isSecureContext ?? true } = {}) {
-    this.md = mediaDevices; this.secure = isSecureContext; this.stream = null; this.facing = 'user'; this.video = null; this.starting = null; this.generation = 0;
+  constructor({ mediaDevices = globalThis.navigator?.mediaDevices, isSecureContext = globalThis.isSecureContext ?? true, openBridge = openBridgeStream } = {}) {
+    this.openBridge = openBridge; this.peer = null; this.pending = null;
+    this.md = mediaDevices; this.secure = isSecureContext; this.stream = null; this.facing = 'user'; this.deviceId = null; this.video = null; this.starting = null; this.generation = 0;
   }
   get active() { return !!this.stream && this.stream.getTracks().some(t => t.readyState !== 'ended'); }
   get supported() { return !!this.md?.getUserMedia; }
 
-  async start(video, { facing = this.facing, width = 1280, height = 720 } = {}) {
-    if (!this.supported) throw explainCameraError(this.secure ? { name: 'NotFoundError' } : {}, this.secure);
+  async devices() {
+    if (!this.md?.enumerateDevices) return [];
+    return (await this.md.enumerateDevices()).filter(device => device.kind === 'videoinput');
+  }
+
+  async start(video, { facing = this.facing, deviceId = this.deviceId, width = 1280, height = 720 } = {}) {
+    const ip = isIpSource(deviceId);
+    if (!ip && !this.supported) throw explainCameraError(this.secure ? { name: 'NotFoundError' } : {}, this.secure);
     if (!this.secure) throw explainCameraError({}, false);
     if (this.starting) return this.starting;
     this.stop();
     const generation = this.generation;
     const cancelled = () => new CameraError('cancelled', 'Запуск камеры отменён.');
     this.facing = facing;
+    this.deviceId = deviceId;
     const starting = (async () => {
-      let stream;
+      let stream, peer = null;
       try {
-        stream = await this.md.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: 30, max: 60 } } });
+        if (ip) {
+          const pending = this.pending = new AbortController();
+          ({ stream, peer } = await this.openBridge(deviceId.slice(IP_PREFIX.length), {
+            signal: pending.signal,
+            onLost: () => { if (this.stream && this.peer && generation === this.generation) this.onEnded?.(); },
+          }));
+        } else stream = await this.md.getUserMedia({ audio: false, video: { ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: facing } }), width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: 30, max: 60 } } });
       } catch (e) {
-        throw generation === this.generation ? explainCameraError(e, this.secure) : cancelled();
+        if (generation !== this.generation) throw cancelled();
+        throw e instanceof CameraError ? e : explainCameraError(e, this.secure);
       }
       if (generation !== this.generation) {
         for (const track of stream.getTracks()) track.stop();
+        peer?.close();
         throw cancelled();
       }
-      this.stream = stream; this.video = video;
+      this.stream = stream; this.peer = peer; this.video = video;
       for (const track of stream.getTracks()) {
         track.addEventListener?.('ended', () => { if (this.stream === stream) this.onEnded?.(); });
       }
@@ -62,15 +150,17 @@ export class CameraManager {
     }
   }
 
-  async switchFacing(video = this.video) { return this.start(video, { facing: this.facing === 'user' ? 'environment' : 'user' }); }
+  async switchFacing(video = this.video) { return this.start(video, { facing: this.facing === 'user' ? 'environment' : 'user', deviceId: null }); }
 
   /** Реальные параметры видео (учитываются ориентацией телефона). */
   settings() { const tr = this.stream?.getVideoTracks?.()[0]; return tr?.getSettings?.() || {}; }
-  get mirrored() { return this.facing === 'user'; }
+  get mirrored() { return !isIpSource(this.deviceId) && this.facing === 'user'; }
 
   stop() {
     this.generation++;
     this.starting = null;
+    this.pending?.abort(); this.pending = null;
+    this.peer?.close(); this.peer = null;
     if (this.stream) { for (const t of this.stream.getTracks()) { try { t.stop(); } catch { /* */ } } }
     if (this.video) { try { this.video.pause?.(); } catch { /* */ } this.video.srcObject = null; }
     this.stream = null;

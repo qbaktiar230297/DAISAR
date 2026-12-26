@@ -4,3 +4,7 @@ data/
 /backups/
 *.log
 .env
+camera-bridge/go2rtc.exe
+camera-bridge/calibration.json
+camera-bridge/board.png
+__pycache__/

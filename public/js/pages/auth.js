@@ -461,10 +461,16 @@ export async function register({ root }) {
 // Первичная настройка: создание первого администратора на пустой базе
 // =============================================================================================
 export async function setup({ root }) {
+  const source = state.config.setup_code_source;
+  const codeHint = source === 'private-file'
+    ? 'Код хранится в файле setup-code.txt в приватной папке данных. На хостинге откройте его через файловый менеджер панели управления.'
+    : source === 'configured'
+      ? 'Используйте код первичной настройки, заданный владельцем сервера.'
+      : 'Код настройки напечатан в консоли сервера при запуске.';
   root.innerHTML = `<div class="auth access access-simple"><div class="access-frame">
     ${authMasthead()}
     <main class="auth-inner access-auth-panel">
-    <h1>Первичная настройка</h1><p class="lead">Создайте аккаунт администратора (кадровой службы). Код настройки напечатан в консоли сервера при запуске.</p>
+    <h1>Первичная настройка</h1><p class="lead">Создайте аккаунт администратора (кадровой службы). ${codeHint}</p>
     <form class="form" id="sf" novalidate>
       <div class="alert err hidden" data-err role="alert"></div>
       ${field({ name: 'code', label: 'Код настройки', icon: 'key-round', autocomplete: 'off', required: true })}

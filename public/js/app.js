@@ -235,7 +235,7 @@ async function boot() {
   const need = ['fitness', 'vacancies', 'subordination', 'plank', 'fitcard', 'readiness', 'shooting'];
   if (state.config.org !== undefined && need.some(f => !(state.config.features || []).includes(f))) {
     const b = document.createElement('div'); b.id = 'stale'; b.setAttribute('role', 'alert');
-    b.innerHTML = `${icon('triangle-alert', 16)} <span>Сервер работает на старой версии: часть разделов не заработает. Закройте окно сервера и снова запустите <b>start.bat</b>.</span><button aria-label="Закрыть">${icon('x', 14)}</button>`;
+    b.innerHTML = `${icon('triangle-alert', 16)} <span>Сервер не подтвердил поддержку всех разделов. Если раздел не открывается, обратитесь к администратору сайта.</span><button aria-label="Закрыть">${icon('x', 14)}</button>`;
     b.querySelector('button').addEventListener('click', () => b.remove()); document.body.appendChild(b);
   }
   try { state.me = (await get('/api/auth/me')).user; } catch { state.me = null; }

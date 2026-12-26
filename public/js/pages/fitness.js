@@ -6,7 +6,12 @@ import { state } from '../state.js';
 import { icon, esc, pageHeader, actions, modal, toast, progress, empty, confirmDialog } from '../ui.js';
 import { EXERCISES as CORE_EXERCISES, EXTRA_EXERCISES, MODES, GOAL_PRESETS } from '../fitness/config.js';
 import { TrainerController } from '../fitness/controller.js';
-import { PoseDetector } from '../fitness/detector.js';
+import { CameraManager, IP_PREFIX, isIpSource, isStreamName, openBridgeStream } from '../fitness/camera.js';
+import { createMultiView } from '../fitness/multiview.js';
+import { parseCalibration } from '../fitness/fusion3d.js';
+import { WorkerPoseDetector } from '../fitness/detector.js';
+import { Panorama, PANORAMA_ID, panoramaSupported, restoreCameras, Screen, SourceDetector } from '../fitness/panorama.js';
+import { mountPanoramaSetup } from '../fitness/panorama-setup.js';
 import { SkeletonRenderer, project, unproject, videoRect } from '../fitness/draw.js';
 import { formatTime } from '../fitness/session.js';
 import { mountLiveDetail } from '../fitness/live-detail.js';
@@ -143,6 +148,7 @@ export async function train({ root, params, query, alive }) {
           </div>
           <div class="training-camera-media"><div class="fit-stage" id="stage" style="--ar:${portrait ? 0.75 : 1.5}">
           <video id="vid" playsinline muted autoplay></video>
+          <canvas class="fit-panorama" id="pano" role="img" aria-label="Панорама со всех камер" hidden></canvas>
           <canvas class="fit-skeleton" aria-hidden="true"></canvas>
           <div class="fit-barline" id="barline" aria-hidden="true" hidden></div>
           <span class="fit-barpoint" id="barFirst" aria-hidden="true" hidden></span>
@@ -155,8 +161,36 @@ export async function train({ root, params, query, alive }) {
           </div>
           <div class="fit-idle" id="done" hidden><div class="fit-idle-t">Тренировка завершена</div></div>
           <div class="fit-loading hidden" id="loading"><span class="spin"></span><span id="loadTxt">Загрузка модели…</span></div>
-          </div></div>
+          </div>
+            <div class="fit-multi" id="multi" aria-label="Остальные камеры" hidden></div>
+            <div class="fit-pano-bar" id="panoBar" hidden><span class="small" id="panoState" role="status"></span>
+              <button type="button" class="btn ghost sm" id="panoSetupOpen" aria-expanded="false" aria-controls="panoSetup">Настроить камеры</button></div>
+            <section class="fit-3d fit-pano" id="panoSetup" aria-labelledby="panoSetupTitle" hidden></section>
+          </div>
           <div class="fit-ctrl" id="ctrl"></div>
+          <section class="fit-3d" id="space" aria-labelledby="spaceTitle" hidden>
+            <div class="fit-3d-head"><h2 id="spaceTitle">3D-модель</h2><span class="small muted" id="spaceState" role="status"></span></div>
+            <div class="fit-3d-view" id="spaceView" role="img" aria-label="Вращаемая 3D-модель спортсмена"></div>
+            <div class="fit-3d-tools">
+              <button type="button" class="btn ghost sm" data-look="front">Спереди</button>
+              <button type="button" class="btn ghost sm" data-look="side">Сбоку</button>
+              <button type="button" class="btn ghost sm" data-look="top">Сверху</button>
+              <button type="button" class="btn ghost sm" id="spaceSpin" aria-pressed="false">${icon('refresh-cw', 15)} Вращать</button>
+              <button type="button" class="btn ghost sm" id="calibLoad">Загрузить калибровку</button>
+              <button type="button" class="btn ghost sm" id="calibDrop" hidden>Убрать калибровку</button>
+              <input type="file" id="calibFile" accept=".json,application/json" hidden>
+            </div>
+          </section>
+          <div class="fit-cameras">
+            <label for="cameraDevice" class="small">Источник видео</label>
+            <select id="cameraDevice" class="input" aria-label="Источник видео"><option value="">Камера устройства</option></select>
+            <button type="button" class="btn ghost sm" id="refreshDevices">Обновить список</button>
+            <input id="cameraName" class="input wide-field" maxlength="40" aria-label="Название камеры" placeholder="Название, например зал 1">
+            <input id="ipStream" class="input" maxlength="64" aria-label="Имя потока IP-камеры" placeholder="Имя потока (только для IP-камеры)">
+            <button type="button" class="btn ghost sm" id="saveCamera">Добавить камеру</button>
+            <div id="savedCameras" aria-label="Добавленные камеры"></div>
+          </div>
+          <p class="tiny muted mt8">Для IP-камеры запустите на этом компьютере мост go2rtc, впишите название и имя потока из его настроек и нажмите «Добавить камеру». Пароль камеры сюда вводить не нужно. Названия хранятся в этом браузере. Кадры обрабатываются на устройстве.</p>
           <div class="alert err hidden mt12" id="err" role="alert"></div>
       </div>
       <aside class="fit-side training-frame training-inspector" aria-labelledby="training-settings-title">
@@ -197,16 +231,242 @@ export async function train({ root, params, query, alive }) {
   const ro = new ResizeObserver(() => fit());
   ro.observe(stage);
   video.addEventListener('loadedmetadata', setAspect); video.addEventListener('resize', setAspect);
+  const source = new Screen(video, showSource); // обычная камера или панорама: дальше разницы нет
+  let panorama = null, panoramaStatus = [];
   window.addEventListener('orientationchange', orientationChanged);
-  const ctl = new TrainerController({ video, renderer, model, getFit: () => frameFit, detectorFactory: () => new PoseDetector(), onState: (s) => paint(s) });
-  const liveDetail = mountLiveDetail($('liveDetail'), video, { alive, getFrame: () => ctl.frameForDetail(), isMirrored: () => ctl.camera.mirrored });
+  const camera = new CameraManager({ openBridge: (name, options) => (IP_PREFIX + name === PANORAMA_ID ? openPanorama().start(options) : openBridgeStream(name, options)) });
+  const ctl = new TrainerController({ video: source, camera, renderer: { clear: () => drawMain.clear(), render: scene => drawMain.render(onPicture(scene)) }, model, getFit: () => frameFit, detectorFactory: () => new SourceDetector(source), viewDetectorFactory: () => new WorkerPoseDetector(), onState: (s, live) => (live ? paintSoon(s) : paintNow(s)) });
+  // Кадры нескольких камер приходят вразнобой. Все скелеты и показатели обновляются вместе, одним проходом.
+  const scenes = new Map();
+  let paintTimer = null, nextState = null;
+  function paintNow(s) {
+    clearTimeout(paintTimer); paintTimer = null; nextState = null;
+    for (const [draw, scene] of scenes) draw(scene);
+    scenes.clear();
+    paint(s);
+  }
+  function paintSoon(s) {
+    nextState = s;
+    paintTimer ??= setTimeout(() => paintNow(nextState), 60);
+  }
+  const batched = (skeleton, draw) => ({ clear: () => { scenes.delete(draw); skeleton.clear(); }, render: scene => scenes.set(draw, scene) });
+  const multi = createMultiView({
+    container: $('multi'),
+    onSelect: id => {
+      $('cameraDevice').value = id;
+      $('cameraDevice').dispatchEvent(new Event('change'));
+    },
+    onOpen: (id, tile) => {
+      const skeleton = new SkeletonRenderer(tile.canvas);
+      ctl.addView(id, { video: tile.video, renderer: batched(skeleton, scene => {
+        skeleton.resize(tile.canvas.clientWidth, tile.canvas.clientHeight); skeleton.render(scene);
+      }) });
+    },
+    onClose: id => ctl.removeView(id),
+  });
+  const drawMain = batched(renderer, scene => renderer.render(scene));
+  ctl.onMainLost = id => {
+    if (disposed) return false;
+    $('cameraDevice').value = id;
+    toast('Основная камера пропала. Продолжаю с другой камерой.', 'info');
+    ctl.switchCamera(id, { lost: true }).then(refreshDevices);
+    return true;
+  };
+
+  // ---- панорама ----
+  const panoramaKey = 'daisar-fitness-panorama';
+  const setup = mountPanoramaSetup($('panoSetup'), {
+    getPanorama: () => source.panorama,
+    onChange: cameras => {
+      if (ctl.analyzer?.barCalibrated) clearBar(); // камеры сдвинули: прежняя отметка перекладины уже не на месте
+      try { localStorage.setItem(panoramaKey, JSON.stringify(cameras)); } catch { /* настройка останется до закрытия страницы */ }
+    },
+    onToggle: open => {
+      $('panoSetupOpen').setAttribute('aria-expanded', String(open));
+      ctl.autoStart = !open; // пока камеры настраивают, тренировка сама не начинается
+      stage.classList.toggle('adjusting', open);
+      if (!open && source.panorama) $('panoSetupOpen').focus();
+    },
+  });
+  setup.attach($('pano'));
+  $('panoSetupOpen').addEventListener('click', () => setup.toggle(!setup.open));
+  const panoramaSources = () => (panoramaSupported() ? savedCameras.filter(item => isIpSource(item.deviceId)).map(({ deviceId, name }) => ({ id: deviceId, name })) : []);
+  function openPanorama() {
+    panorama ??= new Panorama({
+      canvas: $('pano'), onSize: setAspect, onMove: () => ctl.analyzer?.smoother.reset(), isLocked: () => !!ctl.analyzer?.barCalibrated,
+      onStatus: list => { panoramaStatus = list; paintPanorama(); },
+    });
+    const sources = panoramaSources();
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(panoramaKey) || 'null'); } catch { /* повреждённая настройка: начнём с обычной */ }
+    panorama.configure(sources, restoreCameras(saved, sources.map(item => item.id)));
+    return panorama;
+  }
+  function paintPanorama() {
+    const on = !!source.panorama, live = panoramaStatus.filter(item => item.live).length;
+    $('panoBar').hidden = !on;
+    setText('panoState', [`Камер в панораме: ${live} из ${panoramaStatus.length}`, ...panoramaStatus.filter(item => !item.live && item.message).map(item => `${item.name}: ${item.message}`)].join('. '));
+  }
+  /** Источник сменился: показать видео или панораму. */
+  function showSource() {
+    const on = !!source.panorama;
+    if (!on) setup.toggle(false);
+    $('pano').hidden = !on;
+    wrap.classList.toggle('panorama', on);
+    stage.style.setProperty('--ar', portrait ? 0.75 : 1.5); // пропорции прошлого источника новому не подходят
+    paintPanorama();
+    setAspect();
+  }
+  const onPicture = scene => (source.panorama && scene.frame?.lm ? { ...scene, frame: { ...scene.frame, lm: scene.frame.lm.map(point => source.toPicture(point)) } } : scene);
+
+  // ---- 3D-модель ----
+  const calibrationKey = 'daisar-fitness-calibration';
+  let calibration = null, model3d = null, model3dError = false, shownPose;
+  function applyCalibration(data) {
+    calibration = data ? parseCalibration(data) : null;
+    ctl.setCalibration(calibration);
+    model3d?.setCameras(calibration);
+    $('calibDrop').hidden = !calibration;
+  }
+  $('calibLoad').addEventListener('click', () => $('calibFile').click());
+  $('calibFile').addEventListener('change', async event => {
+    const [file] = event.target.files;
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      applyCalibration(data);
+      localStorage.setItem(calibrationKey, JSON.stringify(data));
+      toast(`Калибровка загружена, камер: ${calibration.size}. Не двигайте камеры.`, 'ok');
+    } catch (error) { toast(error instanceof SyntaxError ? 'Это не файл калибровки.' : error.message, 'info'); }
+  });
+  $('calibDrop').addEventListener('click', () => { localStorage.removeItem(calibrationKey); applyCalibration(null); });
+  for (const button of $('space').querySelectorAll('[data-look]')) button.addEventListener('click', () => model3d?.look(button.dataset.look));
+  $('spaceSpin').addEventListener('click', event => {
+    const on = event.currentTarget.getAttribute('aria-pressed') !== 'true';
+    event.currentTarget.setAttribute('aria-pressed', String(on));
+    model3d?.spin(on);
+  });
+  async function openModel3d() {
+    model3d = { show() {}, setCameras() {}, look() {}, spin() {}, dispose() {} }; // пока Three.js загружается
+    try {
+      const { mountModel3d } = await import('../fitness/model3d.js');
+      const ready = await mountModel3d($('spaceView'));
+      if (disposed) { ready.dispose(); return; }
+      model3d = ready; shownPose = undefined;
+      model3d.setCameras(calibration);
+    } catch { model3dError = true; }
+  }
+  function paintSpace(s) {
+    const open = cameraOn && s.stage !== 'done';
+    if ($('space').hidden === open) $('space').hidden = !open;
+    if (!open) return;
+    if (!model3d) openModel3d();
+    const pose = s.pose3d;
+    if (pose !== shownPose) { shownPose = pose; model3d.show(pose); }
+    setText('spaceState', model3dError ? 'Браузер не поддерживает 3D. Подсчёт работает как обычно.'
+      : pose?.error != null ? `Точная: камер ${pose.cameras.length}, расхождение ${Math.max(1, Math.round(pose.error * 100))} см`
+        : source.panorama ? 'Приблизительная. Для точной выберите одну из камер в списке «Источник видео»'
+        : calibration ? 'Для точной модели человека должны видеть две камеры' : pose ? 'Приблизительная, по одной камере. Для точной загрузите калибровку' : 'Встаньте в кадр');
+  }
+  let cameraOn = false;
+  function syncViews() {
+    multi.sync(cameraOn && ctl.camera.deviceId !== PANORAMA_ID ? savedCameras.filter(item => isIpSource(item.deviceId) && item.deviceId !== ctl.camera.deviceId) : []);
+  }
+  const cameraStorageKey = 'daisar-fitness-cameras';
+  let savedCameras = [];
+  try {
+    const stored = JSON.parse(localStorage.getItem(cameraStorageKey) || '[]');
+    if (Array.isArray(stored)) savedCameras = stored.filter(item => typeof item.name === 'string' && typeof item.deviceId === 'string');
+  } catch { /* Ignore invalid local preferences. */ }
+  function renderSavedCameras() {
+    syncViews();
+    const list = $('savedCameras');
+    list.replaceChildren();
+    savedCameras.forEach((item, index) => {
+      const select = document.createElement('button');
+      select.type = 'button'; select.className = 'btn ghost sm'; select.textContent = item.name;
+      select.addEventListener('click', async () => {
+        if (!Array.from($('cameraDevice').options).some(option => option.value === item.deviceId)) {
+          toast('Источник не найден. Проверьте подключение камеры и обновите список.', 'info');
+          return;
+        }
+        $('cameraDevice').value = item.deviceId;
+        $('cameraDevice').dispatchEvent(new Event('change'));
+      });
+      const remove = document.createElement('button');
+      remove.type = 'button'; remove.className = 'btn ghost sm';
+      remove.textContent = 'Удалить ' + item.name;
+      remove.addEventListener('click', () => {
+        savedCameras.splice(index, 1);
+        localStorage.setItem(cameraStorageKey, JSON.stringify(savedCameras));
+        camerasChanged();
+      });
+      list.append(select, remove);
+    });
+  }
+  /** Список камер изменился: открытая панорама сразу подключает новую камеру или отпускает убранную. */
+  function camerasChanged() {
+    renderSavedCameras();
+    const enough = panoramaSources().length > 1, chosen = ctl.camera.deviceId === PANORAMA_ID;
+    if (chosen && !enough) { if (ctl.camera.active) ctl.disableCamera(); ctl.camera.deviceId = null; }
+    else if (chosen && source.panorama) { setup.toggle(false); openPanorama(); }
+    else if (enough && !ctl.camera.active) ctl.camera.deviceId = PANORAMA_ID;
+    refreshDevices();
+  }
+  async function refreshDevices() {
+    const select = $('cameraDevice');
+    const selected = ctl.camera.deviceId || select.value;
+    try {
+      const devices = await ctl.camera.devices();
+      select.replaceChildren(new Option('Камера устройства', ''));
+      devices.forEach((device, index) => select.add(new Option(device.label || `Камера ${index + 1}`, device.deviceId)));
+    } catch { select.replaceChildren(new Option('Камера устройства', '')); }
+    const count = panoramaSources().length;
+    if (count > 1) select.add(new Option(`Панорама: все IP-камеры (${count})`, PANORAMA_ID), 0);
+    savedCameras.filter(item => isIpSource(item.deviceId)).forEach(item => select.add(new Option(`${item.name} (IP)`, item.deviceId)));
+    select.value = Array.from(select.options).some(option => option.value === selected) ? selected : '';
+  }
+  $('refreshDevices').addEventListener('click', refreshDevices);
+  $('saveCamera').addEventListener('click', () => {
+    const name = $('cameraName').value.trim();
+    const streamName = $('ipStream').value.trim();
+    if (streamName && !isStreamName(streamName)) {
+      toast('Имя потока: латинские буквы, цифры, дефис и подчёркивание.', 'info');
+      return;
+    }
+    const deviceId = streamName ? IP_PREFIX + streamName : $('cameraDevice').value;
+    if (!name || !deviceId) {
+      toast('Укажите название и выберите камеру или впишите имя потока.', 'info');
+      return;
+    }
+    const existing = savedCameras.findIndex(item => item.deviceId === deviceId);
+    if (existing >= 0) savedCameras[existing].name = name;
+    else savedCameras.push({ name, deviceId });
+    localStorage.setItem(cameraStorageKey, JSON.stringify(savedCameras));
+    $('cameraName').value = '';
+    $('ipStream').value = '';
+    camerasChanged();
+  });
+  $('cameraDevice').addEventListener('change', async event => {
+    const selected = event.target.value;
+    ctl.camera.deviceId = selected || null;
+    if (ctl.camera.active) await ctl.switchCamera(selected);
+    await refreshDevices();
+  });
+  navigator.mediaDevices?.addEventListener?.('devicechange', refreshDevices);
+  if (panoramaSources().length > 1) ctl.camera.deviceId = PANORAMA_ID;
+  renderSavedCameras();
+  refreshDevices();
+  const liveDetail = mountLiveDetail($('liveDetail'), () => source.picture(), { alive, getFrame: () => ctl.frameForDetail(), isMirrored: () => ctl.camera.mirrored });
   ctl.coach.setEnabled(prefs.sound !== false);
   ctl.showSkeleton = prefs.skeleton !== false;
   ctl.selectExercise(def.id, { variant, mode, goal });
+  try { applyCalibration(JSON.parse(localStorage.getItem(calibrationKey) || 'null')); } catch { /* повреждённая калибровка не мешает тренировке */ }
 
   // ---- размеры ----
   function displayedVideo() {
-    return videoRect(video.videoWidth, video.videoHeight, video.clientWidth, video.clientHeight, frameFit);
+    return videoRect(source.videoWidth, source.videoHeight, video.clientWidth, video.clientHeight, frameFit);
   }
   function fit() {
     frameFit = getComputedStyle(video).objectFit;
@@ -214,9 +474,9 @@ export async function train({ root, params, query, alive }) {
     paintBar();
   }
   function setAspect() {
-    if (!video.videoWidth || !video.videoHeight) return;
+    if (!source.videoWidth || !source.videoHeight) return;
     if (barFrameSize && barFrameSize !== cameraFrameSize()) clearBar();
-    stage.style.setProperty('--ar', (video.videoWidth / video.videoHeight).toFixed(4));
+    stage.style.setProperty('--ar', (source.videoWidth / source.videoHeight).toFixed(4));
     requestAnimationFrame(fit);
   }
 
@@ -254,6 +514,10 @@ export async function train({ root, params, query, alive }) {
   function paint(s) {
     if (disposed) return;
     if (!root.isConnected) { cleanup(); return; }
+    cameraOn = !!(s.cameraActive || s.enabling);
+    syncViews();
+    multi.showStatus(s.views || []);
+    paintSpace(s);
     const stg = s.stage + (s.cameraIssue || '') + (s.loading || '') + (s.enabling ? '+e' : '') + (s.cameraActive ? '+c' : '') + (s.sound ? 's' : '') + (s.showSkeleton ? 'k' : '') + (isFs() ? 'f' : '') + (s.stats?.degraded && s.activeModel !== 'lite' ? 'l' : '');
     if (ui.stage !== stg) { ui.stage = stg; renderCtrl(s); }
     const cam = s.cameraActive;
@@ -263,7 +527,7 @@ export async function train({ root, params, query, alive }) {
       endBarEditing();
     }
     wasCameraActive = cam;
-    video.style.transform = s.facing === 'user' ? 'scaleX(-1)' : '';
+    video.style.transform = ctl.camera.mirrored ? 'scaleX(-1)' : '';
     $('idle').hidden = cam || s.stage === 'done';
     let cameraState = 'Камера выключена';
     let stateKind = 'idle';
@@ -329,13 +593,13 @@ export async function train({ root, params, query, alive }) {
     if (s.stage === 'preview') {
       const ap = Math.round((s.autoProgress || 0) * 100);
       const bar = $('autoBar'); if (bar && bar.style.width !== ap + '%') bar.style.width = ap + '%';
-      setText('autoTxt', s.cameraIssue || (s.loading ? s.loading : barCursor ? barInstruction() : s.calibrating ? 'Выполните одно полное движение' : rd ? (rd.ready ? 'Тело найдено. Не двигайтесь, сейчас начнём…' : rd.message) : 'Определяю положение тела…'));
+      setText('autoTxt', s.cameraIssue || (s.loading ? s.loading : barCursor ? barInstruction() : s.calibrating ? 'Выполните одно полное движение' : rd ? (!rd.ready ? rd.message : ctl.autoStart ? 'Тело найдено. Не двигайтесь, сейчас начнём…' : 'Тело найдено. Закройте настройку камер, чтобы начать.') : 'Определяю положение тела…'));
     }
     const canEditBar = s.stage === 'preview' && cam && !s.enabling && !s.cameraIssue && !s.loading && !s.calibrating;
     const bc = $('bCalib'); if (bc) { bc.disabled = !(s.stage === 'preview' && cam && !s.enabling && !s.cameraIssue) || !!barCursor; bc.innerHTML = s.calibrating ? `${icon('check', 15)} Готово — применить` : `${icon('target', 15)} Пробное движение`; }
     const bb = $('bBar');
     if (bb) {
-      bb.disabled = !canEditBar || !video.videoWidth || !video.videoHeight;
+      bb.disabled = !canEditBar || !source.videoWidth || !source.videoHeight;
       bb.setAttribute('aria-pressed', String(!!barCursor));
       const label = barCursor ? 'Отменить разметку' : ctl.analyzer.barCalibrated ? 'Изменить отметку' : 'Отметить перекладину';
       if (bb.querySelector('span').textContent !== label) bb.querySelector('span').textContent = label;
@@ -411,7 +675,7 @@ export async function train({ root, params, query, alive }) {
   }
 
   actions(root, {
-    cam: async () => { ui.stage = null; await ctl.enableCamera(); },
+    cam: async () => { ui.stage = null; await ctl.enableCamera(); await refreshDevices(); },
     camoff: () => { releaseWake(); ctl.disableCamera(); },
     retrycam: () => { ctl.disableCamera(); return ctl.enableCamera(); },
     start: async () => { ui.goalShown = false; await ctl.startWorkout(); acquireWake(); },
@@ -424,7 +688,7 @@ export async function train({ root, params, query, alive }) {
       if (lastSummary && !(await confirmDialog('Начать новую тренировку без сохранения предыдущей?', { okLabel: 'Начать' }))) return;
       lastSummary = null; reselect(); ctl.reset();
     },
-    switch: () => ctl.switchCamera(),
+    switch: async () => { await ctl.switchCamera(); await refreshDevices(); },
     sound: () => { ctl.setSound(!ctl.coach.enabled); savePref({ sound: ctl.coach.enabled }); },
     skeleton: () => { ctl.setSkeleton(!ctl.showSkeleton); savePref({ skeleton: ctl.showSkeleton }); },
     fs: () => toggleFs(),
@@ -456,8 +720,8 @@ export async function train({ root, params, query, alive }) {
     },
     bar: () => {
       if (barCursor) return endBarEditing({ restoreFocus: true, emit: true });
-      if (!video.videoWidth || !video.videoHeight || !ctl.setBarEditing(true)) return;
-      barCursor = { x: ctl.camera.mirrored ? 0.75 : 0.25, y: 0.25 };
+      if (!source.videoWidth || !source.videoHeight || !ctl.setBarEditing(true)) return;
+      barCursor = { x: 0.5 + (ctl.camera.mirrored ? 1 : -1) * barHalf(), y: 0.25 };
       barFrameSize = cameraFrameSize();
       stage.classList.add('picking');
       stage.setAttribute('tabindex', '0');
@@ -482,7 +746,8 @@ export async function train({ root, params, query, alive }) {
   if (!PRESETS.includes(goal)) $('goalIn').value = goal;
 
   // отметка перекладины (подтягивания)
-  function cameraFrameSize() { return `${video.videoWidth}x${video.videoHeight}`; }
+  function cameraFrameSize() { return `${source.videoWidth}x${source.videoHeight}`; }
+  const barHalf = () => (source.panorama ? 0.06 : 0.25); // половина расстояния между отметками, которые предлагает страница
   function barInstruction() {
     return barFirst ? 'Укажите вторую точку на другом конце перекладины' : 'Укажите первую точку на перекладине';
   }
@@ -505,7 +770,7 @@ export async function train({ root, params, query, alive }) {
     first.hidden = !barFirst;
     cursor.hidden = !barCursor;
     bar.hidden = true;
-    if (!video.videoWidth || !video.videoHeight) return;
+    if (!source.videoWidth || !source.videoHeight) return;
     const rect = displayedVideo();
     const at = point => project(point, rect, ctl.camera.mirrored);
     for (const [pin, point] of [[first, barFirst], [cursor, barCursor]]) {
@@ -516,7 +781,7 @@ export async function train({ root, params, query, alive }) {
     const line = ctl.analyzer?.barLine;
     const y = ctl.analyzer?.barY;
     if ((!line && !Number.isFinite(y)) || barCursor) return;
-    const a = at(line?.start || { x: 0, y }), b = at(line?.end || { x: 1, y });
+    const [a, b] = [line?.start || { x: 0, y }, line?.end || { x: 1, y }].map(point => at(source.toPicture(point)));
     const dx = b.x - a.x, dy = b.y - a.y;
     bar.style.left = `${a.x}px`; bar.style.top = `${a.y}px`;
     bar.style.width = `${Math.hypot(dx, dy)}px`;
@@ -526,13 +791,14 @@ export async function train({ root, params, query, alive }) {
   function markBar(point) {
     if (!barFirst) {
       barFirst = point;
-      const x = point.x < 0.5 ? 0.75 : 0.25;
-      barCursor = { x, y: point.y };
+      const right = point.x < 0.5;
+      barCursor = { x: source.panorama ? point.x + (right ? 2 : -2) * barHalf() : right ? 0.75 : 0.25, y: point.y };
       paintBar();
       ctl.emit();
       return;
     }
-    if (!ctl.analyzer.setBarLine(barFirst, point)) {
+    const line = source.holdLine(barFirst, point);
+    if (line.length < 2 || !ctl.analyzer.setBarLine(...line)) {
       toast('Выберите вторую точку дальше от первой, по другую сторону места подтягивания.', 'info');
       return;
     }
@@ -540,7 +806,7 @@ export async function train({ root, params, query, alive }) {
     toast('Перекладина отмечена. Не двигайте камеру.', 'ok');
   }
   stage.addEventListener('click', (e) => {
-    if (!barCursor || !video.videoWidth || !video.videoHeight || e.target.closest('button')) return;
+    if (!barCursor || !source.videoWidth || !source.videoHeight || e.target.closest('button')) return;
     const bounds = video.getBoundingClientRect();
     const point = unproject(e.clientX - bounds.left, e.clientY - bounds.top, displayedVideo(), ctl.camera.mirrored);
     if (!point) {
@@ -592,13 +858,19 @@ export async function train({ root, params, query, alive }) {
   function cleanup() {
     if (disposed) return; disposed = true;
     ro.disconnect(); releaseWake();
+    navigator.mediaDevices?.removeEventListener?.('devicechange', refreshDevices);
     document.removeEventListener('visibilitychange', onVis); document.removeEventListener('fullscreenchange', onFsChange);
     window.removeEventListener('arlan:session-end', onHide);
     window.removeEventListener('pagehide', onHide); window.removeEventListener('hashchange', onHide); window.removeEventListener('orientationchange', orientationChanged);
     document.body.classList.remove('fit-fs');
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     liveDetail.clear();
+    clearTimeout(paintTimer); scenes.clear();
+    multi.stop();
+    model3d?.dispose();
+    setup.dispose();
     ctl.dispose();
+    panorama?.dispose();
   }
 
   ctl.emit();

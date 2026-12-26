@@ -54,9 +54,10 @@ export class SkeletonRenderer {
     const color = COLORS[level] || COLORS.idle;
     const hi = new Set(result?.highlight || []);
     const pts = frame.lm.map(p => (p && Number.isFinite(p.x) && Number.isFinite(p.y) ? { ...project(p, rect, mirrored), v: p.v ?? 0 } : null));
+    const size = Math.min(this.w, this.h * 16 / 9); // на широкой панораме человек мелкий: толщина линий идёт от высоты
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     // кости
-    ctx.lineWidth = Math.max(3, this.w / 180);
+    ctx.lineWidth = Math.max(3, size / 180);
     for (const [a, b] of CONNECTIONS) {
       const pa = pts[a], pb = pts[b]; if (!pa || !pb) continue;
       const sure = pa.v >= minVis && pb.v >= minVis;
@@ -65,7 +66,7 @@ export class SkeletonRenderer {
     }
     ctx.globalAlpha = 1;
     // суставы
-    const r0 = Math.max(4, this.w / 150);
+    const r0 = Math.max(4, size / 150);
     for (const i of DRAW_POINTS) {
       const p = pts[i]; if (!p) continue;
       const sure = p.v >= minVis; const on = hi.has(i) && sure;
@@ -81,8 +82,8 @@ export class SkeletonRenderer {
       const p = cand[0];
       if (p) {
         const text = `${Math.round(val)}°`;
-        ctx.font = `700 ${Math.max(14, this.w / 40)}px Inter, system-ui, sans-serif`;
-        const tw = ctx.measureText(text).width + 14, th = Math.max(22, this.w / 32);
+        ctx.font = `700 ${Math.max(14, size / 40)}px Inter, system-ui, sans-serif`;
+        const tw = ctx.measureText(text).width + 14, th = Math.max(22, size / 32);
         const x = Math.min(Math.max(p.x + 12, 4), this.w - tw - 4), y = Math.min(Math.max(p.y - th - 6, 4), this.h - th - 4);
         ctx.fillStyle = 'rgba(5,12,26,.78)'; ctx.beginPath(); ctx.roundRect?.(x, y, tw, th, 8); if (!ctx.roundRect) ctx.rect(x, y, tw, th); ctx.fill();
         ctx.fillStyle = color; ctx.textBaseline = 'middle'; ctx.fillText(text, x + 7, y + th / 2);

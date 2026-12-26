@@ -4,15 +4,17 @@ import { createAnalyzer } from './analyzers/index.js';
 import { CameraManager } from './camera.js';
 import { DetectionLoop } from './loop.js';
 import { WorkoutSession } from './session.js';
-import { Pose } from './pose.js';
 import { checkReadiness } from './readiness.js';
+import { ExtraView, SpaceView, SPACE_ID, RepFusion, measureView } from './views.js';
+import { PoseFusion, virtualFrame, singleCameraPose } from './fusion3d.js';
 import { Coach, remainingPhrase, beep } from './voice.js';
 
-const PULLUP_OCCLUSION_MS = 180;
+const SPACE_STALE_MS = 1000;   // 3D-поза без новых данных двух камер дольше этого не действует
+const FAILOVER_MS = 4000;      // основная камера молчит дольше этого — её заменяет другая
 
 export class TrainerController {
-  constructor({ video, renderer = null, onState = () => {}, model = 'lite', camera = new CameraManager(), detectorFactory, coach = new Coach(), loopDeps = {}, now = () => Date.now(), sound = beep, getFit = () => 'contain' }) {
-    Object.assign(this, { video, renderer, onState, model, camera, detectorFactory, coach, loopDeps, now, sound, getFit });
+  constructor({ video, renderer = null, onState = () => {}, model = 'lite', camera = new CameraManager(), detectorFactory, viewDetectorFactory = detectorFactory, coach = new Coach(), loopDeps = {}, now = () => Date.now(), sound = beep, getFit = () => 'contain' }) {
+    Object.assign(this, { video, renderer, onState, model, camera, detectorFactory, viewDetectorFactory, coach, loopDeps, now, sound, getFit });
     this.detector = null; this.loop = null; this.analyzer = null; this.session = null;
     this.exercise = null; this.variant = null; this.mode = 'standard'; this.goal = 10;
     this.stage = 'idle'; // idle → camera → preview → running → paused → done
@@ -20,9 +22,11 @@ export class TrainerController {
     this.barEditing = false;
     this.error = null; this.showSkeleton = true; this.disposed = false; this.lastResult = null; this.lastReady = null; this.stats = {};
     this.cameraGeneration = 0; this.suspension = null; this.cameraIssue = null; this.lastFrame = null; this.usedModels = new Set();
-    this.occludedSince = null;
+    this.occludedSince = null; this.mainReady = null;
+    this.fusion = new RepFusion(); this.views = new Map(); this.viewQueue = Promise.resolve(); // дополнительные камеры
+    this.space = null; this.pose3d = null; this.mainPoseAt = -Infinity; this.onMainLost = null; this.lostTimer = null;
     this.camera.onEnded = () => {
-      if (this.disposed) return;
+      if (this.disposed || this.replaceMain()) return;
       this.interruptCamera('Камера отключилась. Включите её снова.');
       this.fail('Камера отключилась. Включите её снова.');
     };
@@ -35,7 +39,8 @@ export class TrainerController {
     this.setBarEditing(false);
     this.session = new WorkoutSession({ exercise: id, variant, mode, goal, now: this.now, onGoal: (n) => this.onGoal(n) });
     this.lastResult = null; this.lastReady = null; this.lastPoseFrame = null; this.suspension = null; this.lastFrame = null;
-    this.occludedSince = null;
+    this.occludedSince = null; this.mainReady = null; this.fusion.reset();
+    for (const view of this.views.values()) view.select();
     if (this.stage === 'running' || this.stage === 'paused' || this.stage === 'done') this.stage = this.camera.active ? 'preview' : 'idle';
     this.emit();
   }
@@ -72,8 +77,8 @@ export class TrainerController {
       if (generation === this.cameraGeneration) { this.enabling = false; this.emit(); }
     }
   }
-  async switchCamera() {
-    if (!this.camera.active || this.enabling || this.loadingModel || this.disposed) return false;
+  async switchCamera(deviceId = undefined, { lost = false } = {}) {
+    if ((!this.camera.active && !lost) || this.enabling || this.loadingModel || this.disposed) return false;
     const generation = ++this.cameraGeneration;
     this.enabling = true;
     this.error = null;
@@ -83,9 +88,11 @@ export class TrainerController {
     this.stopLoop();
     this.renderer?.clear?.();
     try {
-      const pending = this.camera.switchFacing(this.video);
+      const pending = deviceId === undefined ? this.camera.switchFacing(this.video) : this.camera.start(this.video, { deviceId, facing: 'environment' });
       this.emit();
       await pending;
+      if (generation !== this.cameraGeneration) return false;
+      await this.detector?.init?.({ model: this.model }); // панораму распознаёт другой поток, он мог ещё не загрузиться
       if (generation !== this.cameraGeneration) return false;
       this.startLoop();
       return true;
@@ -105,6 +112,7 @@ export class TrainerController {
     this.cameraGeneration++;
     this.enabling = this.loadingModel = false;
     this.clearBarReference();
+    for (const view of this.views.values()) { view.clearReady(); view.suspend(reason, this.lastMeasuredAt); }
     this.invalidatePose(reason);
     this.cleanupMedia();
     this.detector?.dispose?.();
@@ -114,7 +122,7 @@ export class TrainerController {
   }
 
   invalidatePose(reason) {
-    this.lastFrame = this.readySince = this.lastReady = this.lastPoseFrame = null;
+    this.lastFrame = this.readySince = this.lastReady = this.mainReady = this.lastPoseFrame = null;
     this.autoProgress = 0;
     if (this.stage === 'running' || this.stage === 'paused') this.suspend(reason);
   }
@@ -122,49 +130,72 @@ export class TrainerController {
   suspend(reason, at) {
     this.relockSince = null;
     this.occludedSince = null;
-    if (!this.suspension) {
-      this.session.pause(at);
-      this.analyzer.resetCycle();
-      this.analyzer.smoother.reset();
-      this.analyzer.gate.forceRelock();
-      this.coach.cancel();
-    }
+    const first = !this.suspension;
     this.suspension = reason;
+    if (!first) return;
+    this.analyzer.resetCycle();
+    this.analyzer.smoother.reset();
+    this.analyzer.gate.forceRelock();
+    this.pauseIfBlind(at);
+  }
+  measuring() { this.session.resume(); }
+
+  // ---- дополнительные камеры: тот же человек с другой стороны, счёт общий ----
+  addView(id, media) {
+    if (this.disposed || !this.exercise) return;
+    this.removeView(id);
+    const view = new ExtraView(this, id, media);
+    this.views.set(id, view);
+    this.viewQueue = this.viewQueue.then(() => view.start()).catch(() => {}); // модели загружаются по очереди
+  }
+  removeView(id) {
+    const view = this.views.get(id);
+    if (!view) return;
+    this.views.delete(id);
+    view.remove();
+    this.pauseIfBlind(this.lastMeasuredAt);
+  }
+  /** Основная камера пропала: её место занимает камера, которая сейчас видит человека (или хотя бы работает). */
+  replaceMain() {
+    const working = [...this.views.values()].filter(view => view.loop?.running && !view.stalled);
+    const next = working.find(view => view.active || view.ready?.ready) ?? working[0];
+    return !!next && !this.enabling && !this.loadingModel && !!this.onMainLost?.(next.id);
   }
 
-  measurementFor(frame) {
-    const gap = this.lastFrame !== null && frame.t - this.lastFrame > this.analyzer.tcfg.maxFrameGapMs;
-    this.lastFrame = frame.t;
-    let reason;
-    if (frame.candidates > 1) reason = 'В зоне несколько человек. Останьтесь в кадре один.';
-    else if (!frame.lm) reason = 'Покажите тело целиком.';
-    else {
-      const visibility = this.analyzer.visibility(new Pose(frame, this.analyzer.tcfg.minVisibility));
-      if (!visibility.ok) reason = visibility.hint || 'Покажите нужные суставы.';
-    }
-    if (this.exercise === 'pullups' && frame.candidates === 1 && frame.lm && !gap && !this.suspension) {
-      if (reason) this.occludedSince ??= frame.t;
-      if (this.occludedSince !== null) {
-        if (frame.t - this.occludedSince >= PULLUP_OCCLUSION_MS) {
-          this.suspend(reason || 'Часть тела пропала из кадра. Займите исходное положение.', this.lastMeasuredAt);
-          return null;
-        }
-        if (reason) return { occludedHint: reason };
-      }
-    }
-    if (reason || gap) {
-      this.suspend(reason || 'Кадры прервались. Займите исходное положение.', this.lastMeasuredAt);
-      return null;
-    }
-    this.occludedSince = null;
-    if (this.suspension) {
-      this.relockSince ??= frame.t;
-      if (frame.t - this.relockSince < this.analyzer.tcfg.relockMs) return null;
-      this.suspension = null;
-      this.session.resume();
-    }
-    return { occludedHint: null };
+  // ---- единая 3D-поза ----
+  /** cameras: Map из parseCalibration или null. С калибровкой 3D-поза участвует в счёте. */
+  setCalibration(cameras) {
+    this.removeView(SPACE_ID);
+    this.space = cameras ? new PoseFusion(cameras) : null; this.pose3d = null;
+    if (this.space && this.exercise) this.views.set(SPACE_ID, new SpaceView(this));
+    this.emit();
   }
+  trackPose(id, frame, main) {
+    if (this.stage === 'done') return;
+    const pose = this.space?.push(id?.replace(/^ip:/, ''), frame);
+    if (pose) {
+      this.pose3d = pose;
+      this.onExtraFrame(this.views.get(SPACE_ID), virtualFrame(pose, this.exercise));
+      return;
+    }
+    if (this.pose3d && frame.t - this.pose3d.t < SPACE_STALE_MS && this.pose3d.error !== null) return;
+    const space = this.views.get(SPACE_ID);
+    if (space) { space.clearReady(); space.suspend('Для точной 3D нужны две камеры.', this.lastMeasuredAt); }
+    if (!main && frame.t - this.mainPoseAt < SPACE_STALE_MS / 2) return; // приблизительная модель — по одной камере, без скачков
+    const single = singleCameraPose(frame);
+    if (single) { this.pose3d = single; if (main) this.mainPoseAt = frame.t; }
+    else if (this.pose3d && frame.t - this.pose3d.t > SPACE_STALE_MS) this.pose3d = null;
+  }
+  get activeView() { return [...this.views.values()].find(view => view.active) ?? null; }
+  /** Чьи подсказки показывать и озвучивать: основная камера, а если ей не видно — та, которой видно. */
+  get leadView() { return this.suspension || this.analyzer?.broken ? this.activeView ?? this : this; }
+  /** Время тренировки идёт, пока человека видит хотя бы одна камера. */
+  pauseIfBlind(at) {
+    if (this.stage !== 'running' || !this.suspension || this.activeView) return;
+    if (this.session.pause(at)) this.coach.cancel();
+  }
+
+  measurementFor(frame) { return measureView(this, frame); }
 
   startLoop() {
     if (this.loop) { this.loop.start(); return; }
@@ -174,8 +205,10 @@ export class TrainerController {
       stallMs: this.analyzer.tcfg.maxFrameGapMs,
       onStall: () => {
         this.cameraIssue = 'Камера перестала передавать кадры.';
+        this.lostTimer = setTimeout(() => { if (!this.disposed && this.cameraIssue) this.replaceMain(); }, FAILOVER_MS);
+        this.lostTimer.unref?.();
         if (this.stage === 'running') this.suspend('Кадры прервались. Займите исходное положение.', this.lastMeasuredAt);
-        this.lastReady = this.readySince = this.lastPoseFrame = null; this.autoProgress = 0;
+        this.lastReady = this.mainReady = this.readySince = this.lastPoseFrame = null; this.autoProgress = 0;
         this.renderer?.clear?.();
         this.emit();
       },
@@ -194,37 +227,74 @@ export class TrainerController {
     this.stats = stats;
     this.lastPoseFrame = frame;
     this.cameraIssue = null;
+    if (frame) this.trackPose(this.camera.deviceId, frame, true);
     let result = null;
     const measurement = this.stage === 'running' && frame ? this.measurementFor(frame) : null;
     if (this.stage === 'preview' && this.analyzer?.calibrating) {
       result = this.analyzer.update(frame);
     } else if (this.stage === 'preview') {
-      this.lastReady = checkReadiness(frame, this.exercise);
-      // автостарт: тело найдено, нужные суставы видны и уверенность достаточна — удерживается autoStartMs, затем тренировка начинается сама
-      if (this.autoStart && this.lastReady.ready && !this.loadingModel && !this.barEditing) {
-        this.readySince = this.readySince ?? frame.t;
-        this.autoProgress = Math.min(1, (frame.t - this.readySince) / this.autoStartMs);
-        if (this.autoProgress >= 1) { this.readySince = null; this.autoProgress = 0; this.startWorkout(); }
-      } else { this.readySince = null; this.autoProgress = 0; }
+      this.mainReady = checkReadiness(frame, this.exercise);
+      this.tickReadiness(frame?.t);
     } else if (measurement) {
       if (!measurement.occludedHint) {
         this.lastMeasuredAt = this.now();
         if (this.detector?.model) this.usedModels.add(this.detector.model);
       }
       result = this.analyzer.update(frame, measurement);
-      const { repAdded, goalJustReached } = this.session.apply(result);
-      if (repAdded && !goalJustReached) {
-        if (this.analyzer.unit === 'sec') { if (result.reps % 10 === 0) this.coach.count(result.reps); } // планка: озвучиваем каждые 10 секунд
-        else { this.coach.count(result.reps); this.speakRemaining(); }
-      }
-      for (const ev of result.feedback) if (ev.speak && ev.code !== 'rep') this.coach.say(ev.text, { priority: ev.priority >= 2 ? 2 : 1 });
+      this.takeResult(this, result);
     }
     this.lastResult = result || this.lastResult;
     if (this.renderer) {
-      this.renderer.render({ frame: result?.frame ? { lm: result.frame.lm } : frame, result: this.stage === 'preview' && !result ? { quality: this.lastReady?.ready ? 'ok' : 'warn', highlight: [] } : result,
+      this.renderer.render({ frame: result?.frame ? { lm: result.frame.lm } : frame, result: this.stage === 'preview' && !result ? { quality: this.mainReady?.ready ? 'ok' : 'warn', highlight: [] } : result,
         mirrored: this.camera.mirrored, fit: this.getFit(), videoW: this.video.videoWidth, videoH: this.video.videoHeight, showSkeleton: this.showSkeleton });
     }
-    this.emit();
+    this.emit({}, true);
+  }
+  /** Автостарт: человека целиком видит хотя бы одна камера, поза удерживается autoStartMs — тренировка начинается сама. */
+  tickReadiness(t) {
+    const extra = this.mainReady?.ready ? null : [...this.views.values()].find(view => view.ready?.ready && t - view.readyAt < 500);
+    this.lastReady = extra ? extra.ready : this.mainReady;
+    if (this.autoStart && this.lastReady?.ready && !this.loadingModel && !this.barEditing) {
+      this.readySince = this.readySince ?? t;
+      this.autoProgress = Math.min(1, (t - this.readySince) / this.autoStartMs);
+      if (this.autoProgress >= 1) { this.readySince = null; this.autoProgress = 0; this.startWorkout(); }
+    } else { this.readySince = null; this.autoProgress = 0; }
+  }
+  /** Результат кадра любой камеры → общий счёт, сессия и голос. */
+  takeResult(view, result) {
+    this.fusion.add(view.analyzer, result.t);
+    const { repAdded, goalJustReached } = this.session.apply(this.fusion);
+    const reps = this.session.reps;
+    if (repAdded) view.countedAt = this.now();
+    if (repAdded && !goalJustReached) {
+      if (view.analyzer.unit === 'sec') { if (reps % 10 === 0) this.coach.count(reps); } // планка: озвучиваем каждые 10 секунд
+      else { this.coach.count(reps); this.speakRemaining(); }
+    }
+    if (this.leadView !== view) return;
+    for (const ev of result.feedback) if (ev.speak && ev.code !== 'rep') this.coach.say(ev.text, { priority: ev.priority >= 2 ? 2 : 1 });
+  }
+  onExtraFrame(view, frame) {
+    if (this.disposed || view.removed) return;
+    view.stalled = false;
+    if (view.id !== SPACE_ID) this.trackPose(view.id, frame, false);
+    let result = null;
+    if (this.stage === 'preview' && !this.analyzer.calibrating) {
+      view.ready = checkReadiness(frame, this.exercise); view.readyAt = frame.t;
+      this.tickReadiness(frame.t);
+    } else if (this.stage === 'running') {
+      const measurement = measureView(view, frame);
+      if (measurement) {
+        if (!measurement.occludedHint) {
+          this.lastMeasuredAt = this.now();
+          if (view.detector?.model) this.usedModels.add(view.detector.model);
+        }
+        result = view.lastResult = view.analyzer.update(frame, measurement);
+        this.takeResult(view, result);
+      }
+    }
+    view.renderer?.render({ frame: result?.frame ? { lm: result.frame.lm } : frame, result: result ?? { quality: view.ready?.ready ? 'ok' : 'warn', highlight: [] },
+      mirrored: false, fit: 'contain', videoW: view.video.videoWidth, videoH: view.video.videoHeight, showSkeleton: this.showSkeleton, showAngles: false });
+    if (view.id !== SPACE_ID) this.emit({}, true);
   }
   frameForDetail() {
     if (!this.camera.active || this.enabling || this.loadingModel || this.cameraIssue || !this.loop?.running) return null;
@@ -242,16 +312,18 @@ export class TrainerController {
   // ---- управление тренировкой ----
   async startWorkout() {
     if (!this.camera.active || !this.analyzer || this.loadingModel || this.barEditing) return false;
-    this.analyzer.reset(); this.session.reset();
+    this.analyzer.reset(); this.session.reset(); this.fusion.reset();
+    for (const view of this.views.values()) view.restart();
     this.usedModels.clear(); this.suspension = null; this.lastFrame = null; this.occludedSince = null;
     this.lastMeasuredAt = this.now();
     this.session.start(); this.stage = 'running'; this.emit(); return true;
   }
-  pause() { if (this.stage !== 'running') return; this.session.pause(); this.analyzer.pause(); this.stage = 'paused'; this.coach.cancel(); this.emit(); }
+  pause() { if (this.stage !== 'running') return; this.session.pause(); this.analyzer.pause(); for (const view of this.views.values()) view.analyzer.pause(); this.stage = 'paused'; this.coach.cancel(); this.emit(); }
   resume() {
     if (this.stage !== 'paused') return;
     this.occludedSince = null;
-    if (!this.suspension) { this.session.resume(); this.lastMeasuredAt = this.now(); }
+    if (!this.suspension || this.activeView) { this.session.resume(); this.lastMeasuredAt = this.now(); }
+    for (const view of this.views.values()) { view.occludedSince = null; view.analyzer.resume(); }
     this.analyzer.resume(); this.stage = 'running'; this.emit();
   }
   finish() {
@@ -266,7 +338,9 @@ export class TrainerController {
   reset() {
     const wasRunning = this.stage === 'running' || this.stage === 'paused';
     this.usedModels.clear(); this.suspension = null; this.lastFrame = null; this.occludedSince = null;
-    this.analyzer?.reset(); this.session?.reset(); this.coach.cancel(); this.readySince = null; this.autoProgress = 0;
+    this.analyzer?.reset(); this.session?.reset(); this.fusion.reset(); this.coach.cancel();
+    for (const view of this.views.values()) view.restart();
+    this.readySince = null; this.autoProgress = 0;
     if (wasRunning && this.camera.active) { this.session.start(); this.stage = 'running'; } // сброс во время тренировки: счёт с нуля, тренировка продолжается
     else this.stage = this.camera.active ? 'preview' : 'idle';
     this.lastResult = null; this.emit();
@@ -320,13 +394,15 @@ export class TrainerController {
 
   // ---- служебное ----
   fail(message, code = null) { this.error = { message, code }; this.emit(); }
-  emit(extra = {}) {
+  /** live — обычный кадр: страница может объединить несколько таких обновлений в одно. */
+  emit(extra = {}, live = false) {
     if (this.disposed) return;
+    const lead = this.leadView;
     this.onState({
-      stage: this.stage, error: this.error, suspension: this.suspension, cameraIssue: this.cameraIssue, enabling: this.enabling, exercise: this.exercise, variant: this.variant, mode: this.mode, result: this.lastResult, readiness: this.lastReady,
+      stage: this.stage, error: this.error, suspension: lead === this ? this.suspension : null, cameraIssue: this.cameraIssue, enabling: this.enabling, exercise: this.exercise, variant: this.variant, mode: this.mode, result: lead.lastResult, readiness: this.lastReady, views: [...this.views.values()].filter(view => view.id !== SPACE_ID).map(view => view.status), pose3d: this.pose3d,
       session: this.session ? { state: this.session.state, reps: this.session.reps, attempts: this.session.attempts, goal: this.session.goal, goalReached: this.session.goalReached, elapsedMs: this.session.elapsedMs, remaining: this.session.remaining } : null,
       sound: this.coach.enabled, showSkeleton: this.showSkeleton, cameraActive: this.camera.active, facing: this.camera.facing, stats: this.stats, activeModel: this.detector?.model, calibrating: !!this.analyzer?.calibrating, autoProgress: this.autoProgress, ...extra,
-    });
+    }, live);
   }
   cleanupMedia() {
     this.stopLoop();
@@ -341,7 +417,10 @@ export class TrainerController {
     if (this.disposed) return;
     this.disposed = true;
     this.cameraGeneration++;
+    clearTimeout(this.lostTimer);
     this.stopLoop(); this.loop = null;
+    for (const view of this.views.values()) view.remove();
+    this.views.clear();
     this.camera.stop();
     try { this.detector?.dispose?.(); } catch { /* */ } this.detector = null;
     this.coach.dispose();

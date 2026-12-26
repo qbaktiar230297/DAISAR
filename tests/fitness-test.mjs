@@ -5,10 +5,14 @@ import { createAnalyzer } from '../public/js/fitness/analyzers/index.js';
 import { calculateAngle, distance, normalizedDistance, calculateBodyAlignment, calculateRangeOfMotion, inclinationFromVertical, elevationAngle, median } from '../public/js/fitness/math.js';
 import { LandmarkSmoother } from '../public/js/fitness/smoothing.js';
 import { Pose, LM, toFrame, checkLandmarkVisibility } from '../public/js/fitness/pose.js';
-import { CameraManager, CameraError, explainCameraError } from '../public/js/fitness/camera.js';
+import { createMultiView } from '../public/js/fitness/multiview.js';
+import { CameraManager, CameraError, explainCameraError, openBridgeStream } from '../public/js/fitness/camera.js';
+import { RepFusion } from '../public/js/fitness/views.js';
+import { parseCalibration, triangulate, projectPoint, PoseFusion, singleCameraPose } from '../public/js/fitness/fusion3d.js';
 import { WorkoutSession } from '../public/js/fitness/session.js';
 import { Coach, numberWord, remainingPhrase } from '../public/js/fitness/voice.js';
 import { DetectionLoop } from '../public/js/fitness/loop.js';
+import { WorkerPoseDetector } from '../public/js/fitness/detector.js';
 import * as localFace from '../public/js/fitness/face.js';
 import { TrainerController } from '../public/js/fitness/controller.js';
 import { checkReadiness } from '../public/js/fitness/readiness.js';
@@ -521,6 +525,26 @@ ok(toFrame({ landmarks: [] }, 0).lm === null && toFrame({ landmarks: [Array.from
 
 // ============== контроллер: ресурсы (16, 20) ==============
 {
+  const constraints = [];
+  const tracks = [];
+  const camera = new CameraManager({ mediaDevices: {
+    enumerateDevices: async () => ['one', 'two', 'three'].map(id => ({ kind: 'videoinput', deviceId: id, label: id })),
+    getUserMedia: async options => {
+      constraints.push(options.video);
+      const track = { readyState: 'live', stop() { this.readyState = 'ended'; }, addEventListener() {}, getSettings: () => ({}) };
+      tracks.push(track);
+      return { getTracks: () => [track], getVideoTracks: () => [track] };
+    },
+  } });
+  const video = { play: async () => {}, pause() {}, setAttribute() {}, srcObject: null };
+  ok((await camera.devices()).length === 3, 'три видеоустройства доступны для выбора');
+  await camera.start(video, { deviceId: 'two' });
+  ok(constraints[0].deviceId.exact === 'two' && !constraints[0].facingMode, 'выбранное видеоустройство открывается по точному ID');
+  await camera.switchFacing(video);
+  ok(tracks[0].readyState === 'ended' && !constraints[1].deviceId, 'переключение останавливает прежний поток и возвращает обычную камеру');
+  camera.stop();
+}
+{
   const trackStops = []; const mkTrack = (i) => ({ readyState: 'live', stop() { trackStops.push(i); this.readyState = 'ended'; }, addEventListener() {}, getSettings: () => ({}) });
   const tracks = [mkTrack(1), mkTrack(2)]; const stream = { getTracks: () => tracks, getVideoTracks: () => tracks };
   const video = { srcObject: null, videoWidth: 640, videoHeight: 480, readyState: 4, currentTime: 0, play: async () => {}, pause() {}, setAttribute() {} };
@@ -714,5 +738,265 @@ ok(toFrame({ landmarks: [] }, 0).lm === null && toFrame({ landmarks: [Array.from
     'при ошибке переключения показано состояние, из которого можно запустить камеру повторно');
   controller.dispose();
 }
+// ============== IP-камеры через локальный мост ==============
+{
+  let closed = 0, requested = null, status = 200;
+  class Peer {
+    constructor() { this.iceGatheringState = 'complete'; this.connectionState = 'new'; }
+    addTransceiver() {}
+    async createOffer() { return { type: 'offer', sdp: 'offer' }; }
+    async setLocalDescription(value) { this.localDescription = value; }
+    async setRemoteDescription() {
+      this.ontrack({ track: { readyState: 'live', stop() { this.readyState = 'ended'; }, addEventListener() {}, getSettings: () => ({}) } });
+      this.connectionState = 'connected'; this.onconnectionstatechange();
+    }
+    close() { closed++; }
+  }
+  const fetcher = async url => { requested = url; return { status, ok: status === 200, json: async () => ({ type: 'answer', sdp: 'answer' }) }; };
+  const manager = (send = fetcher) => new CameraManager({ mediaDevices: undefined, isSecureContext: true, openBridge: (name, options) => openBridgeStream(name, { ...options, PeerConnection: Peer, fetcher: send }) });
+  const video = { play: async () => {}, pause() {}, setAttribute() {}, srcObject: null };
+  const camera = manager();
+  await camera.start(video, { deviceId: 'ip:hall-1' });
+  ok(camera.active && requested === 'http://127.0.0.1:1984/api/webrtc?src=hall-1', 'IP-камера открывается через локальный мост');
+  ok(!camera.mirrored, 'изображение IP-камеры не зеркалится');
+  camera.stop();
+  ok(closed === 1 && !camera.active && video.srcObject === null, 'остановка IP-камеры закрывает соединение');
+  status = 404;
+  const missing = await camera.start(video, { deviceId: 'ip:none' }).then(() => null, e => e);
+  ok(missing?.code === 'bridge' && missing.message.includes('none') && closed === 2, 'неизвестный поток даёт понятную ошибку');
+  const invalid = await camera.start(video, { deviceId: 'ip:../api/config' }).then(() => null, e => e);
+  ok(invalid?.code === 'bridge', 'имя потока не может изменить адрес запроса');
+  const down = await manager(async () => { throw new TypeError('offline'); }).start(video, { deviceId: 'ip:hall-1' }).then(() => null, e => e);
+  ok(down?.message.includes('go2rtc'), 'незапущенный мост объясняется пользователю');
+  const hanging = manager(() => new Promise(() => {}));
+  const pending = hanging.start(video, { deviceId: 'ip:hall-1' }).then(() => null, e => e);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  hanging.stop();
+  ok((await pending)?.code === 'cancelled', 'ожидающее подключение IP-камеры можно отменить');
+}
+
+// ============== окна остальных камер ==============
+{
+  const el = () => ({ children: [], listeners: {}, textContent: '', append(...items) { for (const item of items) { item.parent = this; this.children.push(item); } },
+    remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); }, addEventListener(type, fn) { this.listeners[type] = fn; } });
+  const box = el(); let opened = [], closed = 0, selected = null, broken = true;
+  const open = async name => {
+    opened.push(name);
+    if (name === 'bad' && broken) throw new Error('Нет связи.');
+    return { stream: { getTracks: () => [] }, peer: { close: () => closed++ } };
+  };
+  const views = createMultiView({ container: box, open, onSelect: id => { selected = id; }, doc: { createElement: el } });
+  const list = [{ deviceId: 'ip:two', name: 'Камера 2' }, { deviceId: 'ip:bad', name: 'Камера 3' }];
+  views.sync(list); views.sync(list);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  ok(box.children.length === 2 && opened.join() === 'two,bad' && !box.hidden, 'остальные камеры открываются в отдельных окнах без повторных подключений');
+  box.children[0].listeners.click();
+  ok(selected === 'ip:two', 'нажатие на окно выбирает камеру основной');
+  broken = false; box.children[1].listeners.click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  ok(opened.length === 3 && box.children[1].children[2].textContent === '', 'неудачное окно переподключается по нажатию');
+  views.stop();
+  ok(box.children.length === 0 && closed === 2 && box.hidden, 'выключение камеры закрывает все окна');
+}
+
+// ============== несколько камер: один человек, общий счёт ==============
+{
+  const cycles = (n) => { const values = []; for (let i = 0; i < n; i++) values.push(...cycleValues(170, 80)); return values; };
+  const step = 1000 / FPS;
+  const fusion = new RepFusion();
+  const near1 = mk('squats'), near2 = mk('squats');
+  const values = cycles(4); const delay = Math.round(400 / step); let t = 0;
+  for (let i = 0; i < values.length + delay; i++) {
+    t = i * step;
+    if (i < values.length) { near1.update({ ...squatPose(values[i]), t }); fusion.add(near1, t); }
+    if (i >= delay) { near2.update({ ...squatPose(values[i - delay]), t }); fusion.add(near2, t); }
+  }
+  ok(near1.reps === 4 && near2.reps === 4 && fusion.reps === 4, `общий счёт: 4 повтора, увиденные двумя камерами с задержкой 400 мс → 4 (${fusion.reps})`);
+
+  const events = (list) => ({ repLog: list });
+  const a = events([]), b = events([]), f = new RepFusion();
+  a.repLog.push({ failed: true, t: 1000 }); f.add(a, 1000);
+  ok(f.reps === 0 && f.attempts === 1, 'общий счёт: незасчитанный повтор одной камеры виден как попытка');
+  b.repLog.push({ t: 1300, durationMs: 1200 }); f.add(b, 1300);
+  ok(f.reps === 1 && f.attempts === 0, 'общий счёт: другая камера увидела это движение целиком → засчитано, попытка снята');
+  b.repLog.push({ t: 2600, durationMs: 1200 }); f.add(b, 2600);
+  a.repLog.push({ t: 2700, durationMs: 1200 }); f.add(a, 2700);
+  b.repLog.push({ t: 3900, durationMs: 1200 }); f.add(b, 3900);
+  a.repLog.push({ t: 5200, durationMs: 1200 }); f.add(a, 5200);
+  ok(f.reps === 4, `общий счёт: камеры, пропустившие разные повторы, дополняют друг друга (${f.reps})`);
+
+  const hold = () => ({ unit: 'sec', holdMs: 0, broken: false }); const p1 = hold(), p2 = hold(), pf = new RepFusion();
+  for (let ms = 0; ms <= 10000; ms += 100) {
+    if (ms && ms <= 6000) p1.holdMs += 100;
+    if (ms > 4000) p2.holdMs += 100;
+    if (ms === 6100) p1.broken = true;
+    pf.add(p1, ms); pf.add(p2, ms);
+  }
+  ok(pf.reps === 10 && pf.attempts === 0 && !pf.ended, `планка: 0–6 с видит одна камера, 4–10 с другая → 10 с без двойного учёта (${pf.reps})`);
+  p2.broken = true; pf.add(p2, 10100);
+  ok(pf.ended && pf.attempts === 1, 'планка: попытка завершается, когда её потеряли все камеры');
+}
+{
+  const track = () => ({ readyState: 'live', stop() { this.readyState = 'ended'; }, addEventListener() {}, getSettings: () => ({}) });
+  const stream = () => { const tracks = [track()]; return { getTracks: () => tracks, getVideoTracks: () => tracks }; };
+  const v = () => ({ srcObject: null, videoWidth: 640, videoHeight: 480, readyState: 4, currentTime: 0, play: async () => {}, pause() {}, setAttribute() {} });
+  let clock = 0, disposed = 0, last = null; const models = [];
+  const ctl = new TrainerController({
+    video: v(), camera: new CameraManager({ mediaDevices: { getUserMedia: async () => stream() }, isSecureContext: true }), model: 'full',
+    detectorFactory: () => ({ init: async ({ model }) => { models.push(model); }, detect: () => ({ t: 0, lm: null }), dispose() { disposed++; } }),
+    onState: s => { last = s; }, now: () => clock, loopDeps: { now: () => clock, schedule: () => () => {}, watch: () => () => {} },
+  });
+  ctl.selectExercise('squats'); await ctl.enableCamera();
+  ctl.addView('ip:side', { video: v() }); await ctl.viewQueue;
+  const side = ctl.views.get('ip:side');
+  ok(models.join() === 'full,lite' && last.views.length === 1, 'дополнительная камера получает свою лёгкую модель');
+  const headOnly = knee => { const f = squatPose(knee); for (let i = 23; i < 33; i++) f.lm[i].v = 0.1; return f; };
+  const feed = (mainFn, sideFn, values) => { for (const knee of values) { clock += 1000 / FPS; if (mainFn) ctl.onFrame({ ...mainFn(knee), t: clock }); if (sideFn) ctl.onExtraFrame(side, { ...sideFn(knee), t: clock }); } };
+  const stand = n => Array(n).fill(175);
+  feed(headOnly, squatPose, stand(FPS * 2));
+  ok(ctl.stage === 'running', 'автостарт: основная камера не видит ног, но боковая видит человека целиком');
+  feed(headOnly, squatPose, [...stand(FPS), ...cycleValues(170, 80), ...cycleValues(170, 80)]);
+  ok(ctl.session.reps === 2 && last.suspension === null && ctl.session.running, `повторы засчитывает камера, которой видно (${ctl.session.reps})`);
+  feed(squatPose, squatPose, [...stand(FPS * 2), ...cycleValues(170, 80), ...cycleValues(170, 80)]);
+  ok(ctl.session.reps === 4, `обе камеры видят одно движение → один повтор (${ctl.session.reps})`);
+  feed(squatPose, headOnly, [...stand(FPS), ...cycleValues(170, 80)]);
+  ok(ctl.session.reps === 5 && last.views[0].kind === 'warn' && ctl.session.running, `боковая потеряла человека → считает основная (${ctl.session.reps})`);
+  feed(headOnly, headOnly, stand(FPS));
+  const elapsed = ctl.session.elapsedMs; feed(headOnly, headOnly, stand(FPS));
+  ok(last.suspension && ctl.session.state === 'paused' && ctl.session.elapsedMs === elapsed, 'никто не видит человека → таймер на паузе');
+  feed(headOnly, squatPose, stand(FPS * 2));
+  ok(ctl.session.running && last.suspension === null, 'человека снова видит одна камера → тренировка продолжается');
+  ctl.pause(); const paused = ctl.session.reps; feed(squatPose, squatPose, cycleValues(170, 80));
+  ok(ctl.session.reps === paused, 'на паузе не считает ни одна камера');
+  ctl.resume(); ctl.reset(); ok(ctl.session.reps === 0 && ctl.fusion.reps === 0, 'сброс обнуляет общий счёт');
+  ctl.removeView('ip:side'); ok(disposed === 1 && ctl.views.size === 0 && !side.loop.running, 'закрытое окно освобождает модель и цикл');
+  ctl.addView('ip:late', { video: v() }); ctl.dispose(); await ctl.viewQueue;
+  ok(disposed === 2, 'камера, закрытая во время загрузки, не оставляет модель в памяти');
+}
+
+{ // фоновое распознавание дополнительных камер
+  const video = { readyState: 4, videoWidth: 640, videoHeight: 480, currentTime: 0 };
+  let now = 0, tick = null, calls = 0, answer = null, fatal = null; const got = [];
+  const loop = new DetectionLoop({ video, minIntervalMs: 66, detect: (v, t) => { calls++; return new Promise((resolve, reject) => { answer = { resolve: () => resolve({ t }), reject }; }); }, onFrame: f => got.push(f.t), onError: e => { fatal = e; } },
+    { now: () => now, schedule: (v, cb) => { tick = cb; return () => {}; }, watch: () => () => {} });
+  const next = () => { now += 100; video.currentTime = now; tick(null); };
+  loop.start(); next(); next(); next();
+  ok(calls === 1 && got.length === 0, 'фоновый детектор: новый кадр не берётся, пока не готов прошлый');
+  now += 25; answer.resolve(); await loop.pending;
+  ok(got.join() === '100' && loop.interval === 66, 'фоновый детектор: кадр сохраняет время съёмки, задержка не снижает частоту');
+  for (let i = 0; i < 5; i++) { next(); answer.reject(new Error('x')); await loop.pending; }
+  ok(fatal && !loop.running, 'фоновый детектор: пять ошибок подряд останавливают цикл');
+  loop.start(); next(); const old = loop.pending; loop.stop(); answer.resolve(); await old;
+  ok(got.length === 1, 'фоновый детектор: ответ после остановки отбрасывается');
+
+  const sent = []; let closed = 0, terminated = 0;
+  const worker = { postMessage(m) { sent.push(m); queueMicrotask(() => this.onmessage({ data: m.type === 'init' ? { id: m.id } : { id: m.id, result: { landmarks: [], worldLandmarks: [] } } })); }, terminate() { terminated++; } };
+  const detector = new WorkerPoseDetector({ createWorker: () => worker, grab: async (v, o) => ({ ...o, close() { closed++; } }) });
+  await detector.init({ model: 'lite' });
+  const frame = await detector.detect({ videoWidth: 2560, videoHeight: 1440 }, 500);
+  ok(sent[1].image.resizeWidth === 640 && sent[1].image.resizeHeight === 360 && frame.t === 500 && frame.lm === null, 'фоновый детектор передаёт уменьшенный кадр');
+  detector.dispose(); ok(terminated === 1, 'фоновый поток завершается');
+  const dead = { postMessage() { queueMicrotask(() => dead.onerror({ message: 'нет' })); }, terminate() { terminated++; } };
+  const broken = new WorkerPoseDetector({ createWorker: () => dead });
+  ok(await broken.init().then(() => false, e => e.message === 'Распознавание недоступно') && terminated === 2, 'фоновый поток не запустился → понятная ошибка');
+}
+{ // дополнительные камеры дают около 7 кадров в секунду: этого должно хватать для счёта
+  const make = { squats: [squatPose, 170, 80], pushups: [pushupPose, 172, 80] };
+  for (const [exercise, [pose, top, bottom]] of Object.entries(make)) {
+    for (const fps of [7, 5]) {
+      const a = mk(exercise); const values = [...Array(FPS * 2).fill(top)]; for (let i = 0; i < 5; i++) values.push(...cycleValues(top, bottom)); values.push(...Array(FPS).fill(top));
+      let due = 0; values.forEach((value, i) => { const t = i * 1000 / FPS; if (t < due) return; due += 1000 / fps; a.update({ ...pose(value), t }); });
+      ok(a.reps === 5, `${exercise}: ${fps} кадров/с → 5 повторов (${a.reps})`);
+    }
+  }
+}
+
+// ============== единая 3D-поза по откалиброванным камерам ==============
+{
+  const dot = (a, b) => a.reduce((sum, value, i) => sum + value * b[i], 0);
+  const unit = a => a.map(value => value / Math.hypot(...a));
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const camera = (position, f) => {
+    const z = unit([0, 1, 0].map((value, i) => value - position[i])), x = unit(cross(z, [0, 1, 0])), y = cross(z, x), R = [x, y, z];
+    return { width: 1920, height: 1080, K: [[f, 0, 960], [0, f, 540], [0, 0, 1]], dist: [-0.12, 0.03, 0.001, 0, 0], R, t: R.map(row => -dot(row, position)) };
+  };
+  const file = { cameras: { front: camera([0.4, 1.6, 3.2], 1300), left: camera([3, 1.5, 0.9], 1250), right: camera([-2.8, 1.8, 1], 1350) } };
+  const cameras = parseCalibration(file);
+  // Боковая поза из synth превращается в объёмную: рост около 1,7 м, левая и правая стороны разнесены
+  const solid = knee => squatPose(knee).lm.map((p, i) => p.v ? { x: (p.x - 0.45) * 2.2, y: (0.9 - p.y) * 2.2, z: i === 0 ? 0 : i % 2 ? 0.17 : -0.17, v: 0.95 } : null);
+  let seed = 7; const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const shoot = (id, knee, t, noise = 3) => {
+    const cam = cameras.get(id);
+    const lm = solid(knee).map(p => { const q = p && projectPoint(cam, p); return q ? { x: q.x + (random() - 0.5) * 2 * noise / 1920, y: q.y + (random() - 0.5) * 2 * noise / 1080, z: 0, v: 0.95 } : { x: 0.5, y: 0.5, z: 0, v: 0 }; });
+    return { t, aspect: 16 / 9, candidates: 1, lm, world: null };
+  };
+  const observe = (point, ids) => ids.map(id => ({ cam: cameras.get(id), v: 0.9, ...projectPoint(cameras.get(id), point) }));
+  const target = { x: 0.3, y: 1.1, z: -0.2 }, off = p => p ? Math.hypot(p.x - target.x, p.y - target.y, p.z - target.z) : Infinity;
+  ok(off(triangulate(observe(target, ['front', 'left']))) < 0.001 && off(triangulate(observe(target, ['front', 'left', 'right']))) < 0.001, 'триангуляция: две и три камеры с искажением объектива дают точную точку');
+  const wrong = observe(target, ['front', 'left', 'right']); wrong[2].x += 0.2;
+  const cleaned = triangulate(wrong);
+  ok(off(cleaned) < 0.001 && cleaned.cameras.join() === 'front,left', 'триангуляция: ошибшаяся камера отбрасывается');
+  ok(triangulate(observe(target, ['front'])) === null, 'триангуляция: одной камеры мало');
+  let refused = 0;
+  for (const bad of [{}, { cameras: { a: file.cameras.front } }, { cameras: { a: file.cameras.front, b: { ...file.cameras.left, R: [[1, 0, 0], [0, 2, 0], [0, 0, 1]] } } }]) { try { parseCalibration(bad); } catch { refused++; } }
+  ok(refused === 3, 'повреждённая калибровка не принимается');
+
+  // Камеры снимают в разные моменты, а «right» отстаёт на 200 мс
+  const cycle = [...Array(FPS).fill(170)]; for (let i = 0; i < 6; i++) cycle.push(...cycleValues(170, 80)); cycle.push(...Array(FPS).fill(170));
+  const kneeAt = t => cycle[Math.max(0, Math.min(cycle.length - 1, Math.round(t * FPS / 1000)))], end = cycle.length * 1000 / FPS;
+  const shots = [['front', 0, 0], ['left', 45, 0], ['right', 90, 200]].flatMap(([id, start, lag]) => Array.from({ length: Math.floor((end - start) / 135) }, (_, i) => ({ id, taken: start + i * 135, t: start + i * 135 + lag }))).sort((a, b) => a.t - b.t);
+  const fusion = new PoseFusion(cameras), miss = [], bones = [];
+  for (const { id, taken, t } of shots) {
+    const pose = fusion.push(id, shoot(id, kneeAt(taken), t));
+    if (!pose || t < 8000) continue;
+    const truth = solid(kneeAt(pose.t));
+    for (const i of [11, 12, 23, 24, 25, 26, 27, 28]) if (pose.points[i]) miss.push(Math.hypot(pose.points[i].x - truth[i].x, pose.points[i].y - truth[i].y, pose.points[i].z - truth[i].z));
+    if (pose.cameras.length === 3) bones.push(1);
+  }
+  miss.sort((a, b) => a - b); const median = miss[miss.length >> 1] * 100;
+  const shift = fusion.lag('right') - fusion.lag('front');
+  ok(Math.abs(shift - 200) <= 80, `синхронизация: отставание камеры 200 мс найдено по движению (${shift} мс)`);
+  ok(median < 3 && bones.length > 50, `3D-поза в движении: медианная ошибка сустава ${median.toFixed(1)} см`);
+
+  // Весь тренер: счёт по 3D и пропажа камер
+  const media = () => ({ srcObject: null, videoWidth: 1920, videoHeight: 1080, readyState: 4, currentTime: 0, play: async () => {}, pause() {}, setAttribute() {} });
+  let clock = 0, last = null; const peers = [];
+  const source = () => { const tracks = [{ readyState: 'live', stop() { this.readyState = 'ended'; }, addEventListener() {} }]; return { getTracks: () => tracks, getVideoTracks: () => tracks }; };
+  const openBridge = async (name, { onLost }) => { peers.push(onLost); return { stream: source(), peer: { close() {} } }; };
+  const ctl = new TrainerController({
+    video: media(), camera: new CameraManager({ mediaDevices: {}, isSecureContext: true, openBridge }), detectorFactory: () => ({ init: async () => {}, detect: () => ({ t: 0, lm: null }), dispose() {} }),
+    onState: s => { last = s; }, now: () => clock, loopDeps: { now: () => clock, schedule: () => () => {}, watch: () => () => {} },
+  });
+  ctl.selectExercise('squats'); ctl.setCalibration(cameras); ctl.camera.deviceId = 'ip:left'; await ctl.enableCamera();
+  for (const id of ['ip:front', 'ip:right']) ctl.addView(id, { video: media() });
+  await ctl.viewQueue;
+  const run = (ids, from, to) => { for (const { id, taken, t } of shots) { if (taken < from || taken >= to || !ids.includes(id)) continue; clock = t; const frame = shoot(id, kneeAt(taken), t); if (ctl.camera.deviceId === 'ip:' + id) ctl.onFrame(frame); else ctl.onExtraFrame(ctl.views.get('ip:' + id), frame); } };
+  run(['front', 'left', 'right'], 0, 1000); ctl.autoStart = false; if (ctl.stage === 'preview') await ctl.startWorkout();
+  const cycleMs = cycleValues(170, 80).length * 1000 / FPS, two = 1000 + 2 * cycleMs, four = 1000 + 4 * cycleMs;
+  run(['front', 'left', 'right'], 1000, two);
+  ok(ctl.session.reps === 2 && last.pose3d.error !== null && last.views.length === 2, `три камеры и 3D-поза видят одно движение → один счёт (${ctl.session.reps})`);
+  run(['front', 'left'], two, four);
+  ok(ctl.session.reps === 4 && last.pose3d.cameras.length === 2, `третья камера пропала → 3D по двум, счёт продолжается (${ctl.session.reps})`);
+  let replaced = null; ctl.onMainLost = id => { replaced = id; ctl.removeView(id); ctl.switchCamera(id, { lost: true }); return true; };
+  peers[0](); await new Promise(resolve => setTimeout(resolve, 0));
+  ok(replaced === 'ip:front' && ctl.camera.deviceId === 'ip:front' && ctl.stage === 'running' && ctl.session.reps === 4, 'основная камера пропала → её заменила другая, счёт сохранён');
+  run(['front'], four, end);
+  ok(ctl.session.reps === 5 && last.pose3d === null, `осталась одна камера → обычный счёт без 3D, один повтор уходит на захват стойки (${ctl.session.reps})`);
+  ctl.dispose();
+}
+{ // приблизительная модель по одной камере и автоматическое переподключение окна
+  const world = Array.from({ length: 33 }, (_, i) => ({ x: i / 100, y: i / 40, z: -0.1, v: 0.9 }));
+  const pose = singleCameraPose({ t: 5, world });
+  ok(pose.error === null && Math.min(...pose.points.filter(Boolean).map(p => p.y)) === 0 && singleCameraPose({ t: 5, world: null }) === null, 'без калибровки 3D-модель строится по одной камере и стоит на полу');
+  const element = () => ({ children: [], style: {}, append(...x) { this.children.push(...x); }, remove() {}, addEventListener() {}, play: async () => {} });
+  let tries = 0; const opened = [];
+  const view = createMultiView({ container: element(), onSelect() {}, onOpen: id => opened.push(id), retryMs: [5], doc: { createElement: element },
+    open: async () => { if (++tries < 3) throw new Error('Нет связи.'); return { stream: { getTracks: () => [] }, peer: { close() {} } }; } });
+  view.sync([{ deviceId: 'ip:a', name: 'A' }]);
+  await new Promise(resolve => setTimeout(resolve, 80));
+  ok(tries === 3 && opened.join() === 'ip:a', 'пропавшая камера переподключается сама');
+  view.stop();
+}
+
 console.log(fails ? `\n${fails} FAILED из ${n}` : `\nALL PASSED (${n})`);
 process.exit(fails ? 1 : 0);
