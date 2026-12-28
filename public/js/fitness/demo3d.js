@@ -42,6 +42,7 @@ export const DEMOS = {
   crunch: { view: [1, .36, .30], period: 2800, watch: ['L_SHOULDER', 'L_HIP', 'L_KNEE', 'Корпус'], props: [{ box: [.78, .03, 2.0], at: [0, .015, -.16] }], pose: k => supine(mix(2, 29, k), mix(4, 26, k)) },
   situp: { view: [1, .30, .30], period: 3400, watch: ['L_SHOULDER', 'L_HIP', 'L_KNEE', 'Корпус'], props: [{ box: [.78, .03, 2.0], at: [0, .015, -.16] }], pose: k => supine(mix(2, 76, k), mix(4, 14, k)) },
   lunges: { view: [1, .20, .55], period: 3200, watch: ['L_HIP', 'L_KNEE', 'L_ANKLE', 'Колено'], pose: k => { const hip = [0, mix(.80, .47, k), mix(0, .02, k)]; return body({ hip, chest: lean(hip, 5), hand: add(hip, [.17, .14, .03]), elbow: [1, 0, -.5], ankle: [.11, .085, .42], ankleRight: [-.11, .17, -.42], knee: [0, 0, 1], kneeRight: [0, -.3, 1], toeRight: [0, -.75, .66] }); } },
+  rope: { view: [.80, .16, 1], period: 1000, watch: ['L_HIP', 'L_KNEE', 'L_ANKLE', 'Колено'], pose: k => { const hip = [0, mix(.895, 1.045, k), 0]; return body({ hip, chest: lean(hip, mix(6, 2, k)), hand: add(hip, [.25, .15, .10]), elbow: [.6, -.3, -1], ankle: [.075, mix(.085, .190, k), 0], knee: [0, 0, 1], toe: [0, mix(0, -.75, k), 1] }); } },
 };
 /** Лёжа на коврике: стопы на полу, ладони у висков. */
 function supine(rise, look) {

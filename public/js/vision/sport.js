@@ -18,7 +18,7 @@ const metric = (label, value) => `<div><strong>${esc(value)}</strong><span>${esc
 export async function mount(root, tool, { alive }) {
   const fileMode = tool === 'video', demoMode = tool === 'demo', circuit = tool === 'circuit';
   const selectable = fileMode || demoMode;
-  const choices = demoMode ? ['squats', 'pushups', 'plank'] : Object.keys(NAMES);
+  const choices = demoMode ? ['squats', 'pushups', 'plank', 'lunges'] : Object.keys(NAMES);
   const uid = state.me.id;
   root.innerHTML = `<section class="card vision-panel">
     <div class="vision-actions">${selectable ? `<label>Упражнение <select id="vs-ex">${choices.map(id => `<option value="${id}">${esc(NAMES[id])}</option>`).join('')}</select></label>` : ''}

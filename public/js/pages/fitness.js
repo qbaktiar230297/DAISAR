@@ -21,7 +21,6 @@ import { loadHistory, saveWorkout } from '../fitness/storage.js';
 import { beep, numberWord } from '../fitness/voice.js';
 
 const MODEL_LABELS = { auto: 'Авто', lite: 'Быстрая', full: 'Точная', heavy: 'Heavy' };
-const NO_DEMO = ['rope']; // манекен пока не умеет прыгать
 const GRADE_SHORT = { Удовлетворительно: 'Удовл.' };
 const PHASE_RU = {
   SEARCHING: 'Займите исходное положение',
@@ -56,6 +55,7 @@ export async function train({ root, params, query, alive }) {
   // из плана приходят готовые числа, иначе — то, что человек выбрал в прошлый раз
   let goal = within(query.goal, 1, 1000, within(prefs[`goal_${def.id}`], 1, 1000, def.goal ?? (isSec(def.id) ? 30 : 10)));
   const series = new WorkoutSeries({ sets: within(query.sets, 1, 10, within(prefs[`sets_${def.id}`], 1, 10, 1)), rest: within(query.rest, 10, 600, within(prefs.rest, 10, 600, 60)) });
+  const goalText = n => `${n}${isSec(def.id) ? ' с' : n < 100 ? ' повт.' : ''}`; // трёхзначной цели на табло и так хватает места впритык
   const portrait = innerHeight > innerWidth;
   const secure = globalThis.isSecureContext !== false;
 
@@ -69,7 +69,7 @@ export async function train({ root, params, query, alive }) {
           <div class="fit-hud" id="hud">
             <dl class="training-comparison training-live-results" aria-label="Текущий подход">
               <div><dt id="hWhat">Факт</dt><dd id="hCount" aria-live="polite">0</dd></div>
-              <div><dt>Цель</dt><dd id="hGoal">${goal}${isSec(def.id) ? ' с' : ' повт.'}</dd></div>
+              <div><dt>Цель</dt><dd id="hGoal">${goalText(goal)}</dd></div>
               <div><dt>Время</dt><dd id="hTimer">00:00</dd></div>
             </dl>
             <div class="as-goal-line" aria-hidden="true"><i></i></div>
@@ -88,7 +88,7 @@ export async function train({ root, params, query, alive }) {
             ${scan(EX_ART[variant] ?? EX_ART[def.id])}
             <div class="training-idle-copy">
               <div class="fit-idle-t">Положение камеры</div><div class="small muted" id="idleHint">${esc(def.camera)}</div>
-              <div class="as-idle-actions"><button class="btn primary" id="idleCamera" data-act="cam">${icon('camera', 16)} Включить камеру</button>${NO_DEMO.includes(def.id) ? '' : `<button class="btn as-technique" type="button" data-act="technique" aria-pressed="false">${icon('play', 16)} <span>Показать технику</span></button>`}</div>
+              <div class="as-idle-actions"><button class="btn primary" id="idleCamera" data-act="cam">${icon('camera', 16)} Включить камеру</button><button class="btn as-technique" type="button" data-act="technique" aria-pressed="false">${icon('play', 16)} <span>Показать технику</span></button></div>
             </div>
           </div>
           <div class="fit-idle as-idle as-photo" id="done" hidden>${art('trophy')}<div class="training-idle-copy"><div class="fit-idle-t">Тренировка завершена</div></div></div>
@@ -525,7 +525,7 @@ export async function train({ root, params, query, alive }) {
     setText('hCount', resting ? String(series.restLeft) : amount(def.id, reps));
     $('hud').classList.toggle('is-rest', resting);
     paintSets(s, reps); paintMarks(resting ? 0 : reps);
-    setText('hGoal', `${sess?.goal || goal}${isSec(def.id) ? ' с' : ' повт.'}`);
+    setText('hGoal', goalText(sess?.goal || goal));
     if (ui.beatReps !== reps) { // линия до цели растёт, засчитанное повторение отзывается на табло
       const hud = $('hud'), share = Math.min(1, reps / (sess?.goal || goal || 1)), up = ui.beatReps != null && reps > ui.beatReps && !isSec(def.id);
       ui.beatReps = reps; hud.style.setProperty('--share', share); hud.classList.toggle('is-goal', share >= 1);
@@ -956,5 +956,5 @@ export async function train({ root, params, query, alive }) {
   ctl.emit();
   fit();
   // где нет снимка человека, технику сразу показывает манекен
-  if (!NO_DEMO.includes(def.id) && !hasPose(EX_ART[variant] ?? EX_ART[def.id]) && !matchMedia('(prefers-reduced-motion: reduce)').matches) openTechnique();
+  if (!hasPose(EX_ART[variant] ?? EX_ART[def.id]) && !matchMedia('(prefers-reduced-motion: reduce)').matches) openTechnique();
 }
