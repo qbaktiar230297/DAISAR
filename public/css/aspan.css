@@ -244,7 +244,7 @@ html:has(.as-shell) { scroll-padding-top: 88px; }
 
 /* ---------- тесты и курсы ---------- */
 .as-studies { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 20px; } .as-studies[data-count='4'] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.as-study-copy { display: grid; gap: 8px; align-content: start; flex: 1; } .as-study-copy strong { font: 600 20px/1.2 var(--font-title); letter-spacing: -.012em; } .as-study-copy small { font-size: 14.5px; line-height: 1.45; } .as-study-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; font-size: 13.5px; } .as-study-meta > * { padding: 4px 11px; border-radius: 7px; background: rgb(255 255 255 / .72); font-weight: 500; } .as-study-meta b { background: var(--ink); color: #fff; font-weight: 600; }
+.as-study-copy { display: grid; gap: 8px; align-content: start; flex: 1; } .as-study-copy strong { overflow-wrap: anywhere; hyphens: auto; font: 600 20px/1.2 var(--font-title); letter-spacing: -.012em; } .as-study-copy small { font-size: 14.5px; line-height: 1.45; } .as-study-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; font-size: 13.5px; } .as-study-meta > * { padding: 4px 11px; border-radius: 7px; background: rgb(255 255 255 / .72); font-weight: 500; } .as-study-meta b { background: var(--ink); color: #fff; font-weight: 600; }
 
 /* ---------- вопросы и ответы, тест ---------- */
 .acc-q { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 64px; padding: 14px 18px; border: 0; border-radius: 11px; background: none; color: var(--ink); font: 600 17px/1.35 var(--font-title); text-align: left; } .acc-q:hover { background: var(--sky-50); } .acc-q > .ic { flex: none; padding: 7px; width: 34px; height: 34px; border-radius: 50%; background: var(--sky-100); color: var(--sky-deep); transition: transform .22s var(--ease); } .acc-q[aria-expanded=true] > .ic { transform: rotate(180deg); background: var(--sun); color: var(--ink); } .acc-a { padding: 2px 18px 20px; border: 0; color: var(--ink-2); font-size: 16px; line-height: 1.55; }
@@ -674,7 +674,7 @@ html:has(.as-shell) { scroll-padding-top: 88px; }
   .as-shell { grid-template-columns: minmax(0, 1fr); } .as-rail { display: none; } .as-shell .mobile-menu { display: grid; } .as-shell .as-top .as-brand { display: flex; padding: 0; }
   .as-board, .as-split, .work-columns-main, .calendar-workspace, .prof-body, .settings-columns, .assistant-layout { grid-template-columns: minmax(0, 1fr); } .as-tiles[data-count='5'] { grid-template-columns: repeat(3, minmax(0, 1fr)); } .as-score { grid-template-columns: auto minmax(0, 1fr); } .as-score-art { display: none; } .as-id { grid-template-columns: auto minmax(0, 1fr); } .as-id-nums { grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); } .as-quick { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .as-stats-six .as-stat:nth-child(n) { grid-column: span 3; } .staff-entry, .vac-layout, .vac-detail { grid-template-columns: minmax(0, 1fr); } .card.vac-filters { position: static; } .vac-filters:not(.open) #filters { display: none; }
-  .as-side { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); } .as-course { grid-template-columns: minmax(0, 1fr); } .as-lessons { position: static; }
+  .as-side { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); } .as-studies[data-count='4'] { grid-template-columns: repeat(2, minmax(0, 1fr)); } .as-course { grid-template-columns: minmax(0, 1fr); } .as-lessons { position: static; }
   .as-span-5, .as-span-7 { grid-column: 1 / -1; } .as-exs, .as-pics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .as-pics[data-count='4'], .as-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .as-week { grid-template-columns: repeat(3, minmax(0, 1fr)); } .as-week-copy { grid-column: 1 / -1; }
 }
 @media (max-width: 759px) {
@@ -731,3 +731,6 @@ html:has(.as-shell) { scroll-padding-top: 88px; }
   .training-live .fit-wrap:is(:fullscreen, .fs) .fit-ctrl { grid-column: 2; grid-row: 2; align-self: end; max-height: 100%; padding: 8px; overflow-y: auto; } .training-live .fit-wrap:is(:fullscreen, .fs) .fit-main-btns { flex-direction: column; gap: 6px; } .training-live .fit-wrap:is(:fullscreen, .fs) .fit-main-btns .btn { flex: none; min-height: 44px; font-size: 15px; }
   .training-live .fit-wrap:is(:fullscreen, .fs) .fit-sec { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 6px; } .training-live .fit-wrap:is(:fullscreen, .fs) .fit-sec .btn:not([data-act=sound], [data-act=fs]) { display: none; } .training-live .fit-wrap:is(:fullscreen, .fs) .fit-sec .btn { min-height: 40px; padding-inline: 6px; }
 }
+
+/* подпись в шапке читается и на «солнечном» фоне */
+.phead .titles .sub { color: #fff; opacity: 1; }
