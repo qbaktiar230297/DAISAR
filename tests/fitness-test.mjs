@@ -829,12 +829,50 @@ ok(modelOrder('auto', { memory: 16 })[0] === 'full' && modelOrder('auto', { memo
   const invalid = await camera.start(video, { deviceId: 'ip:../api/config' }).then(() => null, e => e);
   ok(invalid?.code === 'bridge', 'имя потока не может изменить адрес запроса');
   const down = await manager(async () => { throw new TypeError('offline'); }).start(video, { deviceId: 'ip:hall-1' }).then(() => null, e => e);
-  ok(down?.message.includes('go2rtc'), 'незапущенный мост объясняется пользователю');
+  ok(down?.message.includes('start-cameras.cmd'), 'незапущенный мост: сказано, какой файл открыть');
   const hanging = manager(() => new Promise(() => {}));
   const pending = hanging.start(video, { deviceId: 'ip:hall-1' }).then(() => null, e => e);
   await new Promise(resolve => setTimeout(resolve, 10));
   hanging.stop();
   ok((await pending)?.code === 'cancelled', 'ожидающее подключение IP-камеры можно отменить');
+  ok(down.retryMs > 0 && !missing.retryMs && !invalid.retryMs, 'ждать есть смысл, только если моста нет: неверное имя само не исправится');
+  status = 500; let reason = 'streams: dial tcp: i/o timeout';
+  const failing = manager(async () => ({ status, ok: false, text: async () => reason }));
+  const silent = await failing.start(video, { deviceId: 'ip:hall-1' }).then(() => null, e => e);
+  ok(silent?.retryMs > 0 && silent.message.includes('кабель'), 'камера не отвечает мосту: сказано, что проверить, и подключение повторится');
+  reason = 'streams: wrong user/pass';
+  const locked = await failing.start(video, { deviceId: 'ip:hall-1' }).then(() => null, e => e);
+  ok(!locked?.retryMs && locked.message.includes('пароль'), 'неверный пароль не подбирается повторами: камера могла бы заблокировать вход');
+}
+
+// ============== мост ещё запускается: тренер дожидается его сам ==============
+{
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const video = { play: async () => {}, pause() {}, setAttribute() {}, srcObject: null };
+  const trainer = (...answers) => {
+    let tries = 0; const states = [];
+    const camera = new CameraManager({ mediaDevices: undefined, isSecureContext: true, openBridge: async () => {
+      const answer = answers[Math.min(tries++, answers.length - 1)];
+      if (answer) throw answer;
+      const track = { readyState: 'live', stop() { this.readyState = 'ended'; }, addEventListener() {}, getSettings: () => ({}) };
+      return { stream: { getTracks: () => [track], getVideoTracks: () => [track] }, peer: { close() {} } };
+    } });
+    const ctl = new TrainerController({ video, camera, detectorFactory: () => ({ init: async () => {}, dispose() {} }), onState: state => states.push(state), loopDeps: { now: () => 0, schedule: () => () => {} } });
+    ctl.selectExercise('squats'); camera.deviceId = 'ip:hall-1';
+    return { ctl, camera, states, tries: () => tries };
+  };
+  const off = new CameraError('bridge', 'Мост не запущен.', { retryMs: 5 });
+  const late = trainer(off, off, null);
+  ok(await late.ctl.enableCamera() && late.tries() === 3 && late.camera.active, 'мост поднялся позже страницы: камера подключилась сама');
+  ok(late.states.some(s => s.enabling && s.waiting === 'Мост не запущен.' && !s.error) && !late.states.at(-1).waiting, 'пока моста нет, показано ожидание, а не ошибка');
+  const left = trainer(off), pending = left.ctl.enableCamera();
+  await sleep(12); left.ctl.disableCamera(); const before = left.tries();
+  ok(await pending === false && left.ctl.stage === 'idle' && !left.ctl.enabling && !left.states.at(-1).waiting, 'ожидание моста можно отменить');
+  await sleep(20); ok(left.tries() === before, 'после отмены к мосту больше не обращаются');
+  const wrong = trainer(new CameraError('bridge', 'Камеры «x» нет в настройках моста.'));
+  ok(await wrong.ctl.enableCamera() === false && wrong.tries() === 1 && wrong.ctl.error?.message.includes('нет в настройках'), 'неверное имя потока сразу показывает ошибку');
+  const moved = trainer(null, off, null); await moved.ctl.enableCamera();
+  ok(await moved.ctl.switchCamera('ip:hall-2') && moved.tries() === 3 && moved.camera.active && moved.camera.deviceId === 'ip:hall-2', 'при смене камеры тренер тоже дожидается моста');
 }
 
 // ============== окна остальных камер ==============

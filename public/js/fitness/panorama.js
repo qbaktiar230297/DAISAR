@@ -194,7 +194,7 @@ export class Panorama {
   /** Открывает камеры. Обещание исполняется с первым кадром: остальные камеры присоединяются по мере готовности. */
   start({ signal } = {}) {
     this.close();
-    const first = new Promise((resolve, reject) => { this.waiting = { resolve, reject, failed: new Set() }; });
+    const first = new Promise((resolve, reject) => { this.waiting = { resolve, reject, failed: new Map() }; });
     const stop = () => { this.waiting?.reject(new CameraError('cancelled', 'Запуск камеры отменён.')); this.waiting = null; this.close(); };
     signal?.addEventListener('abort', stop, { once: true });
     this.links = createMultiView({
@@ -218,8 +218,10 @@ export class Panorama {
   failed(id, error) {
     this.report(id, { live: false, message: error.message });
     if (!this.waiting) return;
-    this.waiting.failed.add(id);
-    if (this.active.every(({ camera }) => this.waiting.failed.has(camera.id))) { this.waiting.reject(error); this.waiting = null; }
+    this.waiting.failed.set(id, error);
+    if (!this.active.every(({ camera }) => this.waiting.failed.has(camera.id))) return;
+    this.waiting.reject([...this.waiting.failed.values()].find(item => item.retryMs) ?? error); // хоть одна камера может ответить позже
+    this.waiting = null;
   }
   report(id, state) {
     this.status = { ...this.status, [id]: { ...this.status?.[id], ...state } };

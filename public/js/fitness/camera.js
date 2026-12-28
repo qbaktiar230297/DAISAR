@@ -1,7 +1,15 @@
 // Управление камерой: getUserMedia с понятными ошибками, переключение фронтальной/задней камеры, полная остановка треков.
 export class CameraError extends Error {
-  constructor(code, message) { super(message); this.code = code; this.name = 'CameraError'; }
+  /** retryMs — причина может пройти сама (мост или камера ещё запускаются): через сколько попробовать снова. 0 — повторять бесполезно. */
+  constructor(code, message, { retryMs = 0 } = {}) { super(message); this.code = code; this.retryMs = retryMs; this.name = 'CameraError'; }
 }
+const BRIDGE_RETRY_MS = 3000; // моста ещё нет: такая попытка не трогает камеры
+const CAMERA_RETRY_MS = 5000; // мост есть, камера молчит
+/** Ответы моста, которые сами не исправятся. Пароль повторами не проверяем: камера могла бы заблокировать вход. */
+const BRIDGE_REASONS = [
+  [/user\/pass|\b401\b|unauthori/i, 'Камера не приняла пароль. Закройте окно моста, выполните start-cameras.cmd -Forget и введите пароль заново.'],
+  [/codecs? not match/i, 'Браузер не поддерживает формат видео этой камеры. Выберите в её настройках кодек H.264.'],
+];
 
 /** Приводит ошибки getUserMedia к понятным пользователю сообщениям. */
 export function explainCameraError(e, secure = true) {
@@ -23,15 +31,15 @@ export const isStreamName = name => /^[\w-]{1,64}$/.test(name);
 
 /** Открывает поток моста как обычный MediaStream. Возвращает { stream, peer }. */
 export async function openBridgeStream(name, { PeerConnection = globalThis.RTCPeerConnection, fetcher = (...args) => fetch(...args), signal, timeoutMs = 10000, onLost = () => {} } = {}) {
-  const fail = message => new CameraError('bridge', message);
+  const fail = (message, retryMs = 0) => new CameraError('bridge', message, { retryMs });
   if (!PeerConnection) throw fail('Браузер не поддерживает подключение IP-камер.');
   if (!isStreamName(name)) throw fail('Неверное имя потока камеры.');
   const peer = new PeerConnection();
   const request = new AbortController();
   let timer, abortDeadline, abandon;
   const deadline = new Promise((_, reject) => {
-    abandon = message => { request.abort(); reject(fail(message)); };
-    timer = setTimeout(() => abandon('IP-камера не ответила вовремя. Проверьте камеру и мост.'), timeoutMs);
+    abandon = (message, retryMs) => { request.abort(); reject(fail(message, retryMs)); };
+    timer = setTimeout(() => abandon('IP-камера не ответила вовремя. Проверьте камеру и мост.', CAMERA_RETRY_MS), timeoutMs);
     abortDeadline = () => abandon('Подключение камеры отменено.');
     signal?.addEventListener('abort', abortDeadline);
   });
@@ -43,7 +51,7 @@ export async function openBridgeStream(name, { PeerConnection = globalThis.RTCPe
     peer.ontrack = event => tracks.push(event.track);
     peer.onconnectionstatechange = () => {
       if (peer.connectionState === 'connected') ready.resolve();
-      if (peer.connectionState === 'failed') { ready.reject(fail('Нет видеосвязи с мостом камеры.')); onLost(); }
+      if (peer.connectionState === 'failed') { ready.reject(fail('Нет видеосвязи с мостом камеры.', CAMERA_RETRY_MS)); onLost(); }
     };
     peer.addTransceiver('video', { direction: 'recvonly' });
     await peer.setLocalDescription(await peer.createOffer());
@@ -61,10 +69,13 @@ export async function openBridgeStream(name, { PeerConnection = globalThis.RTCPe
         body: JSON.stringify({ type: 'offer', sdp: peer.localDescription.sdp }),
       });
     } catch {
-      throw fail('Мост IP-камер не отвечает. Запустите go2rtc на этом компьютере и разрешите браузеру доступ к локальной сети.');
+      throw fail('Мост IP-камер не запущен. Откройте файл start-cameras.cmd на этом компьютере. Если он уже открыт, разрешите браузеру доступ к локальной сети.', BRIDGE_RETRY_MS);
     }
     if (response.status === 404) throw fail(`Камеры «${name}» нет в настройках моста.`);
-    if (!response.ok) throw fail('Мост не получил видео от камеры. Если компьютер спал или выключался, откройте start-cameras.cmd ещё раз.');
+    if (!response.ok) {
+      const reason = (await response.text?.().catch(() => '')) ?? '', known = BRIDGE_REASONS.find(([pattern]) => pattern.test(reason));
+      throw known ? fail(known[1]) : fail('Камера не отвечает мосту. Проверьте, что она включена и кабель на месте. Если кабель переставляли, откройте start-cameras.cmd ещё раз.', CAMERA_RETRY_MS);
+    }
     await peer.setRemoteDescription(await response.json());
     await connected;
     if (!tracks.length) throw fail('Камера не передаёт видео.');

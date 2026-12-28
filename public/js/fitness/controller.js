@@ -21,6 +21,7 @@ export class TrainerController {
     this.stage = 'idle'; // idle → camera → preview → running → paused → done
     this.autoStart = true; this.autoStartMs = 1500; this.readySince = null; this.autoProgress = 0;
     this.barEditing = false;
+    this.waiting = null; this.mayRetry = () => true; // чего ждёт подключение камеры; страница запрещает повтор, пока вкладка скрыта
     this.error = null; this.showSkeleton = true; this.disposed = false; this.lastResult = null; this.lastReady = null; this.stats = {};
     this.cameraGeneration = 0; this.suspension = null; this.cameraIssue = null; this.lastFrame = null; this.usedModels = new Set();
     this.occludedSince = null; this.mainReady = null;
@@ -47,6 +48,23 @@ export class TrainerController {
   }
 
   // ---- камера ----
+  /** Мост или камеры могут ещё запускаться, например сразу после перезагрузки: повторяем сами, пока человек не отменит. */
+  async openCamera(generation, open = () => this.camera.start(this.video)) {
+    for (;;) {
+      try {
+        await open();
+        if (generation === this.cameraGeneration) this.waiting = null;
+        return;
+      } catch (error) {
+        if (!error?.retryMs || generation !== this.cameraGeneration) throw error;
+        this.waiting = error.message;
+        this.emit();
+        do await new Promise(resolve => { setTimeout(resolve, error.retryMs); }); while (generation === this.cameraGeneration && !this.mayRetry());
+        if (generation !== this.cameraGeneration) throw error;
+        open = () => this.camera.start(this.video); // за время ожидания могли выбрать другую камеру
+      }
+    }
+  }
   async enableCamera() {
     if (this.enabling || this.loadingModel || this.disposed) return false;
     const generation = ++this.cameraGeneration;
@@ -55,7 +73,7 @@ export class TrainerController {
     this.error = null;
     this.emit();
     try {
-      await this.camera.start(this.video);
+      await this.openCamera(generation);
       if (generation !== this.cameraGeneration) return false;
       if (!continuing) this.stage = 'preview';
       this.loadingModel = true;
@@ -89,7 +107,7 @@ export class TrainerController {
     this.stopLoop();
     this.renderer?.clear?.();
     try {
-      const pending = deviceId === undefined ? this.camera.switchFacing(this.video) : this.camera.start(this.video, { deviceId, facing: 'environment' });
+      const pending = this.openCamera(generation, () => (deviceId === undefined ? this.camera.switchFacing(this.video) : this.camera.start(this.video, { deviceId, facing: 'environment' })));
       this.emit();
       await pending;
       if (generation !== this.cameraGeneration) return false;
@@ -111,7 +129,7 @@ export class TrainerController {
 
   interruptCamera(reason) {
     this.cameraGeneration++;
-    this.enabling = this.loadingModel = false;
+    this.enabling = this.loadingModel = false; this.waiting = null;
     this.clearBarReference();
     for (const view of this.views.values()) { view.clearReady(); view.suspend(reason, this.lastMeasuredAt); }
     this.invalidatePose(reason);
@@ -396,13 +414,13 @@ export class TrainerController {
   finishCalibration() { const r = this.analyzer.finishCalibration(); this.emit(); return r; }
 
   // ---- служебное ----
-  fail(message, code = null) { this.error = { message, code }; this.emit(); }
+  fail(message, code = null) { this.waiting = null; this.error = { message, code }; this.emit(); }
   /** live — обычный кадр: страница может объединить несколько таких обновлений в одно. */
   emit(extra = {}, live = false) {
     if (this.disposed) return;
     const lead = this.leadView;
     this.onState({
-      stage: this.stage, error: this.error, suspension: lead === this ? this.suspension : null, cameraIssue: this.cameraIssue, enabling: this.enabling, exercise: this.exercise, variant: this.variant, mode: this.mode, result: lead.lastResult, readiness: this.lastReady, views: [...this.views.values()].filter(view => view.id !== SPACE_ID).map(view => view.status), pose3d: this.pose3d,
+      stage: this.stage, error: this.error, suspension: lead === this ? this.suspension : null, cameraIssue: this.cameraIssue, enabling: this.enabling, waiting: this.waiting, exercise: this.exercise, variant: this.variant, mode: this.mode, result: lead.lastResult, readiness: this.lastReady, views: [...this.views.values()].filter(view => view.id !== SPACE_ID).map(view => view.status), pose3d: this.pose3d,
       session: this.session ? { state: this.session.state, reps: this.session.reps, attempts: this.session.attempts, goal: this.session.goal, goalReached: this.session.goalReached, elapsedMs: this.session.elapsedMs, remaining: this.session.remaining } : null,
       sound: this.coach.enabled, showSkeleton: this.showSkeleton, cameraActive: this.camera.active, facing: this.camera.facing, stats: this.stats, activeModel: this.detector?.model, calibrating: !!this.analyzer?.calibrating, autoProgress: this.autoProgress, ...extra,
     }, live);

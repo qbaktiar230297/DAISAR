@@ -190,12 +190,14 @@ export async function train({ root, params, query, alive }) {
             <label for="cameraDevice" class="small">Источник видео</label>
             <select id="cameraDevice" class="input" aria-label="Источник видео"><option value="">Камера устройства</option></select>
             <button type="button" class="btn ghost sm" id="refreshDevices">Обновить список</button>
+            <div id="savedCameras" aria-label="Добавленные камеры"></div>
+            <details class="as-cam-add"><summary>${icon('plus', 18)} Добавить камеру</summary><div class="as-cam-form">
             <input id="cameraName" class="input wide-field" maxlength="40" aria-label="Название камеры" placeholder="Название, например зал 1">
             <input id="ipStream" class="input" maxlength="64" aria-label="Имя потока IP-камеры" placeholder="Имя потока (только для IP-камеры)">
-            <button type="button" class="btn ghost sm" id="saveCamera">Добавить камеру</button>
-            <div id="savedCameras" aria-label="Добавленные камеры"></div>
+            <button type="button" class="btn" id="saveCamera">Сохранить камеру</button>
+            <p class="small muted">Для IP-камеры откройте на этом компьютере файл start-cameras.cmd, впишите название и имя потока из его настроек. Пароль камеры сюда вводить не нужно, названия хранятся в этом браузере.</p></div></details>
           </div>
-          <p class="tiny muted mt8">Для IP-камеры запустите на этом компьютере мост go2rtc, впишите название и имя потока из его настроек и нажмите «Добавить камеру». Пароль камеры сюда вводить не нужно. Названия хранятся в этом браузере. Кадры обрабатываются на устройстве.</p>
+          <p class="tiny muted mt8">Кадры обрабатываются на устройстве.</p>
           <div class="alert err hidden mt12" id="err" role="alert"></div>
       </div>
       <aside class="fit-side training-frame training-inspector" aria-labelledby="training-settings-title">
@@ -270,6 +272,7 @@ export async function train({ root, params, query, alive }) {
     onClose: id => ctl.removeView(id),
   });
   const drawMain = batched(renderer, scene => renderer.render(scene));
+  ctl.mayRetry = () => !document.hidden;
   ctl.onMainLost = id => {
     if (disposed) return false;
     $('cameraDevice').value = id;
@@ -379,7 +382,7 @@ export async function train({ root, params, query, alive }) {
     } catch { model3dError = true; }
   }
   function paintSpace(s) {
-    const open = cameraOn && s.stage !== 'done';
+    const open = cameraOn && !s.waiting && s.stage !== 'done';
     if ($('space').hidden === open) $('space').hidden = !open;
     if (!open) return;
     if (!model3d) openModel3d();
@@ -390,7 +393,7 @@ export async function train({ root, params, query, alive }) {
         : source.panorama ? 'Приблизительная. Для точной выберите одну из камер в списке «Источник видео»'
         : calibration ? 'Для точной модели человека должны видеть две камеры' : pose ? 'Приблизительная, по одной камере. Для точной загрузите калибровку' : 'Встаньте в кадр');
   }
-  let cameraOn = false;
+  let cameraOn = false, shownNotice = '';
   function syncViews() {
     multi.sync(cameraOn && ctl.camera.deviceId !== PANORAMA_ID ? savedCameras.filter(item => isIpSource(item.deviceId) && item.deviceId !== ctl.camera.deviceId) : []);
   }
@@ -406,7 +409,7 @@ export async function train({ root, params, query, alive }) {
     list.replaceChildren();
     savedCameras.forEach((item, index) => {
       const select = document.createElement('button');
-      select.type = 'button'; select.className = 'btn ghost sm'; select.textContent = item.name;
+      select.type = 'button'; select.className = 'as-cam-open'; select.innerHTML = `${icon('camera', 20)}<span><strong>${esc(item.name)}</strong><small>${isIpSource(item.deviceId) ? 'IP-камера' : 'Камера устройства'}</small></span>`;
       select.addEventListener('click', async () => {
         if (!Array.from($('cameraDevice').options).some(option => option.value === item.deviceId)) {
           toast('Источник не найден. Проверьте подключение камеры и обновите список.', 'info');
@@ -416,14 +419,14 @@ export async function train({ root, params, query, alive }) {
         $('cameraDevice').dispatchEvent(new Event('change'));
       });
       const remove = document.createElement('button');
-      remove.type = 'button'; remove.className = 'btn ghost sm';
-      remove.textContent = 'Удалить ' + item.name;
+      remove.type = 'button'; remove.className = 'btn sm icon ghost'; remove.innerHTML = icon('trash-2', 18);
+      remove.setAttribute('aria-label', 'Удалить ' + item.name);
       remove.addEventListener('click', () => {
         savedCameras.splice(index, 1);
         localStorage.setItem(cameraStorageKey, JSON.stringify(savedCameras));
         camerasChanged();
       });
-      list.append(select, remove);
+      const row = document.createElement('div'); row.className = 'as-cam'; row.append(select, remove); list.append(row);
     });
   }
   /** Список камер изменился: открытая панорама сразу подключает новую камеру или отпускает убранную. */
@@ -554,7 +557,7 @@ export async function train({ root, params, query, alive }) {
     let cameraState = 'Камера выключена';
     let stateKind = 'idle';
     if (!secure) { cameraState = 'Нужен HTTPS'; stateKind = 'warn'; }
-    else if (s.enabling) cameraState = 'Подключение камеры';
+    else if (s.enabling) cameraState = s.waiting ? 'Жду камеры' : 'Подключение камеры';
     else if (s.cameraIssue) { cameraState = 'Кадры не поступают'; stateKind = 'warn'; }
     else if (cam) { cameraState = 'Камера включена'; stateKind = 'live'; }
     else if (s.error) { cameraState = 'Камера недоступна'; stateKind = 'warn'; }
@@ -570,7 +573,12 @@ export async function train({ root, params, query, alive }) {
     $('loading').classList.toggle('hidden', !s.loading);
     if (s.loading) setText('loadTxt', s.loading);
     const errBox = $('err');
-    if (s.error) { errBox.innerHTML = `${icon('circle-x', 18)}<span>${esc(s.error.message)} <a href="#/prep/sport">Подготовка без камеры</a></span>`; errBox.classList.remove('hidden'); } else errBox.classList.add('hidden');
+    const notice = s.error ? `${icon('circle-x', 18)}<span>${esc(s.error.message)} <a href="#/prep/sport">Подготовка без камеры</a></span>`
+      : s.waiting ? `${icon('refresh-cw', 18)}<span>${esc(s.waiting)} Подключусь сам, как только камеры ответят.</span>` : '';
+    if (shownNotice !== notice) {
+      shownNotice = notice; errBox.innerHTML = notice;
+      errBox.classList.toggle('hidden', !notice); errBox.classList.toggle('err', !s.waiting); errBox.classList.toggle('info', !!s.waiting);
+    }
     const locked = s.stage === 'running' || s.stage === 'paused';
     const setupLocked = locked || !!barCursor || (s.stage === 'done' && !!lastSummary);
     $('setup').classList.toggle('locked', setupLocked);
@@ -702,7 +710,7 @@ export async function train({ root, params, query, alive }) {
   }
 
   actions(root, {
-    cam: async () => { ui.stage = null; await ctl.enableCamera(); await refreshDevices(); },
+    cam: async () => { ui.stage = null; await ctl.enableCamera(); onVis(); await refreshDevices(); },
     technique: () => (technique ? closeTechnique() : openTechnique()),
     camoff: () => { releaseWake(); ctl.disableCamera(); },
     retrycam: () => { ctl.disableCamera(); return ctl.enableCamera(); },
@@ -876,6 +884,7 @@ export async function train({ root, params, query, alive }) {
   const onVis = () => {
     if (!document.hidden) return;
     releaseWake();
+    if (ctl.waiting) return; // камера ещё не включена: дождёмся возвращения на вкладку
     ctl.interruptCamera('Вкладка была скрыта. Включите камеру и заново займите исходную позу.');
   };
   document.addEventListener('visibilitychange', onVis);
