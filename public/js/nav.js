@@ -1,6 +1,6 @@
 // Разделы приложения по ролям: используются боковым меню, мобильным меню и нижней панелью телефона.
 export const ALL = ['candidate', 'employee', 'leader', 'veteran'];
-// roles — кому показывать пункт; bottom — в каких ролях он есть в нижней панели телефона (до 5 пунктов)
+// art — объёмная картинка раздела (public/img/nav); roles — кому показывать пункт; bottom — в каких ролях он есть в нижней панели телефона (до 5 пунктов)
 export const NAV = [
   { key: 'home', href: '#/', label: 'Главная', icon: 'house', roles: ALL, bottom: ALL },
   { key: 'team', href: '#/team/staff', label: 'Подразделение', bottomLabel: 'Команда', icon: 'building-2', roles: ['leader'], bottom: ['leader'] },
@@ -21,3 +21,10 @@ export const NAV = [
   { key: 'admin', href: '#/admin', label: 'Кадры', icon: 'user-check', roles: ALL, admin: true },
   { key: 'settings', href: '#/settings', label: 'Настройки', icon: 'settings', roles: ALL },
 ];
+
+/** Вкладки «Сообщества»: адрес, подпись, картинка и кому видна. */
+const COMMUNITY = [
+  ['/community', 'Лента', 'people'], ['/news', 'Объявления', 'megaphone'], ['/events', 'Мероприятия', 'calendar'],
+  ['/info', 'Полезное', 'question', ['veteran', 'employee', 'leader']], ['/archive', 'Архив', 'trophy', ['veteran']],
+];
+export const communityTabs = (current, role) => COMMUNITY.filter(tab => !tab[3] || tab[3].includes(role)).map(([path, label, picture]) => [`#${path}`, label, picture, path === current]);

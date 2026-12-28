@@ -1,12 +1,11 @@
 import { get, post, put, del, patch } from '../api.js';
 import { state, go } from '../state.js';
 import {
-  icon, esc, avatar, pageHeader, progress, empty, actions, modal, field, readForm, clearErrors, showFieldError, bindClearOnInput, toast, confirmDialog, fmtDate, timeAgo,
-  today, pctColor, debounce, skeleton,
+  icon, esc, avatar, pageHeader, progress, empty, actions, modal, field, readForm, clearErrors, showFieldError, bindClearOnInput, toast, confirmDialog, fmtDate, timeAgo, today, pctColor, debounce, art, picTabs,
 } from '../ui.js';
-import { roleHeader } from './home.js';
+import { roleHeader, hero } from './home.js';
 
-const TABS = [['summary', 'Сводка'], ['readiness', 'Готовность'], ['staff', 'Сотрудники'], ['tasks', 'Задачи'], ['reports', 'Отчёты']];
+const TABS = [['summary', 'Сводка', 'chart'], ['readiness', 'Готовность', 'badge'], ['staff', 'Сотрудники', 'people'], ['tasks', 'Задачи', 'tasks'], ['reports', 'Отчёты', 'folder']];
 const MONTHS = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 const PERIOD_RU = { month: 'За месяц', quarter: 'За квартал', year: 'За год' };
 const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
@@ -17,24 +16,21 @@ export async function render(ctx) {
   const { root, params, alive } = ctx;
   const tab = TABS.some(t => t[0] === params.tab) ? params.tab : 'summary';
   if (!state.me.department) {
-    root.innerHTML = `<div class="page">${roleHeader('Руководитель', 'Аналитика подразделения', 'star')}<div class="card empty">${icon('building-2', 40)}<div>Укажите подразделение в профиле, чтобы увидеть аналитику и сотрудников.</div><a class="btn primary" href="#/profile/edit">Заполнить профиль</a></div></div>`;
+    root.innerHTML = `<div class="page">${roleHeader('Руководитель', 'Аналитика подразделения', 'star')}<div class="card">${empty('building-2', 'Укажите подразделение в профиле, чтобы увидеть аналитику и сотрудников.', '<a class="btn primary mt12" href="#/profile/edit">Заполнить профиль</a>')}</div></div>`;
     return;
   }
   if (!state.me.verified) {
-    root.innerHTML = `<div class="page">${roleHeader('Руководитель', 'Аналитика подразделения', 'star')}<div class="card empty">${icon('shield-check', 40)}<div>Статус руководителя ожидает подтверждения кадровой службой. Аналитика и список сотрудников откроются после подтверждения.</div><a class="btn" href="#/profile">Перейти в профиль</a></div></div>`;
+    root.innerHTML = `<div class="page">${roleHeader('Руководитель', 'Аналитика подразделения', 'star')}<div class="card">${empty('shield-check', 'Статус руководителя ожидает подтверждения кадровой службой. Аналитика и список сотрудников откроются после подтверждения.', '<a class="btn mt12" href="#/profile">Перейти в профиль</a>')}</div></div>`;
     return;
   }
   const d = await get(`/api/dept?period=${period}`);
   if (!alive()) return;
-  const me = state.me;
-  root.innerHTML = `<div class="page work-page">${pageHeader({ title: 'Подразделение', sub: d.department })}
-    <div class="work-layout team-layout">
-      <div class="work-side">
-        <div class="lead-card work-frame">${avatar(me)}<div><div class="small">${esc(me.full_name)}</div><div class="tiny muted">${esc(me.rank || 'Руководитель')}</div></div></div>
-        <nav class="work-nav" aria-label="Подразделение">${TABS.map(([k, l], i) => `<a href="#/team/${k}" ${k === tab ? 'aria-current="page"' : ''}>${icon(['chart-column', 'shield-check', 'users', 'list-checks', 'file-text'][i], 18)}<span>${l}</span>${k === 'tasks' && d.requests.length ? `<span class="badge-dot">${d.requests.length}</span>` : ''}</a>`).join('')}</nav>
-      </div>
-      <div id="tab" class="work-pane"></div>
-    </div></div>`;
+  const head = ctx.home
+    ? hero(state.me, { text: d.requests.length ? `Заявок на рассмотрении: ${d.requests.length}.` : 'Новых заявок нет.', links: '<a class="btn primary" href="#/team/tasks">Задачи отдела</a><a class="btn" href="#/team/readiness">Готовность</a>' })
+    : pageHeader({ title: 'Подразделение', sub: d.department });
+  root.innerHTML = `<div class="page work-page team-page">${head}
+    ${picTabs(TABS.map(([key, label, picture]) => [`#/team/${key}`, label, picture, key === tab, key === 'tasks' ? d.requests.length : 0]), 'Подразделение')}
+    <div id="tab"></div></div>`;
   const el = root.querySelector('#tab');
   const reload = () => render(ctx);
   if (tab === 'summary') summary(el, d, reload);
@@ -64,35 +60,34 @@ function chartSVG(series) {
   const grid = [0, 25, 50, 75, 100].map(v => `<line x1="${L}" x2="${W - R}" y1="${ya(v)}" y2="${ya(v)}" stroke="var(--line)"/>${a.length ? `<text x="${L - 8}" y="${ya(v) + 4}" text-anchor="end">${v}%</text>` : ''}`).join('');
   const rt = b.length ? [0, maxB / 2, maxB].map(v => `<text x="${W - R + 8}" y="${yb(v) + 4}">${number.format(v)}</text>`).join('') : '';
   const labels = months.map(ym => `<text x="${x(ym)}" y="${H - 8}" text-anchor="middle">${MONTHS[Number(ym.slice(5, 7)) - 1]}</text>`).join('');
-  const dots = (arr, fy, color) => arr.map(p => `<circle cx="${x(p.ym)}" cy="${fy(p.value)}" r="3" fill="${color}"><title>${monthName(p.ym)}: ${number.format(p.value)}</title></circle>`).join('');
+  const dots = (arr, fy, color) => arr.map(p => `<circle cx="${x(p.ym)}" cy="${fy(p.value)}" r="5" fill="${color}" stroke="#fff" stroke-width="2"><title>${monthName(p.ym)}: ${number.format(p.value)}</title></circle>`).join('');
   const values = (ym, series) => series.find(p => p.ym === ym)?.value;
   const rows = months.map(ym => {
     const solve = values(ym, a), prev = values(ym, b);
     return `<tr><th scope="row">${monthName(ym)}</th><td>${solve == null ? '—' : `${number.format(solve)}%`}</td><td>${prev == null ? '—' : number.format(prev)}</td></tr>`;
   }).join('');
   return `<figure class="team-chart"><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Динамика раскрываемости и профилактики. Точные значения приведены в таблице ниже">${grid}${rt}
-    ${b.length ? `<path d="${path(b, yb)}" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="5 4"/>${dots(b, yb, 'var(--muted)')}` : ''}
-    ${a.length ? `<path d="${path(a, ya)}" fill="none" stroke="var(--blue)" stroke-width="2.5" stroke-linejoin="round"/>${dots(a, ya, 'var(--blue)')}` : ''}${labels}</svg>
+    ${a.length ? `<path d="${path(a, ya)} L${x(a.at(-1).ym).toFixed(1)},${T + h} L${x(a[0].ym).toFixed(1)},${T + h} Z" fill="var(--sky-100)"/><path d="${path(a, ya)}" fill="none" stroke="var(--sky)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>${dots(a, ya, 'var(--sky)')}` : ''}
+    ${b.length ? `<path d="${path(b, yb)}" fill="none" stroke="var(--tulip)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1 7"/>${dots(b, yb, 'var(--tulip)')}` : ''}${labels}</svg>
     <figcaption class="legend mt8">${a.length ? '<span><i></i>Раскрываемость, %</span>' : ''}${b.length ? '<span><i class="secondary"></i>Профилактика, шт.</span>' : ''}</figcaption>
     <details class="chart-values mt12"><summary>Значения по месяцам</summary><div class="scroll-x"><table class="tbl"><thead><tr><th scope="col">Месяц</th><th scope="col">Раскрываемость</th><th scope="col">Профилактика, шт.</th></tr></thead><tbody>${rows}</tbody></table></div></details></figure>`;
 }
 
 function summary(el, d, reload) {
   const m = d.metrics, pct = m.staff_plan.value ? Math.round(m.staff_actual.value / m.staff_plan.value * 100) : 0;
-  const stat = (label, v, unit, delta, down) => `<div class="card stat g"><div class="k">${label}</div><div class="v">${v}<small>${unit}</small></div>${deltaHTML(delta, down)}</div>`;
+  const stat = (tone, label, value, unit = '', note = '') => `<div class="as-stat as-fill-${tone}"><strong>${value}${unit ? `<small>${unit}</small>` : ''}</strong><span>${label}${note}</span></div>`;
   const top = [...d.members].sort((a, b) => b.pct.professional - a.pct.professional).slice(0, 5);
   el.innerHTML = `<div class="work-panel-head work-summary-head"><h2>Ключевые показатели</h2><div class="row wrap">
       <div class="inp sel"><select id="per" aria-label="Период">${Object.entries(PERIOD_RU).map(([k, l]) => `<option value="${k}" ${k === period ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <button class="btn" data-act="edit">${icon('pencil', 15)} Обновить</button>
     </div></div>
-    <div class="work-summary-metrics">
-      <div class="card stat"><div class="k">Штатная численность</div><div class="v">${m.staff_plan.value}</div></div>
-      <div class="card stat"><div class="k">Фактическая численность</div><div class="v">${m.staff_actual.value} <small class="c-green">(${pct}%)</small></div></div>
-      ${stat('Раскрываемость', m.solve_rate.value, '%', m.solve_rate.delta)}${stat('Профилактика', m.prevention.value, '', m.prevention.delta)}
-      ${stat('Рассмотрение обращений', m.appeals.value, '%', m.appeals.delta)}${stat('Дисциплина', m.discipline.value, '', m.discipline.delta, true)}
+    <div class="as-stats as-stats-six">
+      ${stat('sky', 'Раскрываемость', m.solve_rate.value, '%', deltaHTML(m.solve_rate.delta))}${stat('sun', 'Профилактика', m.prevention.value, '', deltaHTML(m.prevention.delta))}
+      ${stat('tulip', 'Рассмотрение обращений', m.appeals.value, '%', deltaHTML(m.appeals.delta))}${stat('pale', 'Дисциплина', m.discipline.value, '', deltaHTML(m.discipline.delta, true))}
+      ${stat('white', 'Штатная численность', m.staff_plan.value)}${stat('white', 'Фактическая численность', m.staff_actual.value, '', `<span class="delta flat">${pct}% от штата</span>`)}
     </div>
-    <div class="work-columns work-columns-main mt16"><div><div class="sect-title" style="margin-top:0"><span>Динамика показателей по месяцам</span></div><div class="card">${chartSVG(d.series)}</div></div>
-      <div><div class="sect-title" style="margin-top:0"><span>Лучшие по подготовке</span><a href="#/team/staff">Все</a></div><div class="card tight">${top.length ? top.map((s, i) => `<a class="li" href="#/u/${s.user.id}" style="color:inherit"><b class="muted" style="width:18px">${i + 1}</b>${avatar(s.user)}<span class="grow"><span style="display:block;font-weight:600">${esc(s.user.full_name)}</span><span class="tiny muted">${esc(s.user.rank)}</span></span><b class="${s.pct.professional >= 70 ? 'c-green' : 'c-gold'}">${s.pct.professional}%</b></a>`).join('') : empty('users', 'Сотрудников пока нет')}</div></div></div>`;
+    <div class="work-columns-main"><section class="as-card" aria-labelledby="team-chart"><h2 id="team-chart">Динамика по месяцам</h2>${chartSVG(d.series)}</section>
+      <section class="as-card as-fill-sun as-best" aria-labelledby="team-best"><header class="as-card-head">${art('trophy')}<h2 id="team-best">Лучшие по подготовке</h2><a class="as-more" href="#/team/staff">Все</a></header><div class="as-rows">${top.length ? top.map((s, i) => `<a class="as-row" href="#/u/${s.user.id}"><b class="as-place">${i + 1}</b>${avatar(s.user)}<span class="as-row-text">${esc(s.user.full_name)}<small>${esc(s.user.rank)}</small></span><b class="as-score-num">${s.pct.professional}%</b></a>`).join('') : empty('users', 'Сотрудников пока нет')}</div></section></div>`;
   el.querySelector('#per').addEventListener('change', (e) => { period = e.target.value; reload(); });
   actions(el, {
     edit: () => {
@@ -118,15 +113,15 @@ function staff(el, d, reload) {
   const depts = [...new Set(d.members.map(s => s.user.department).filter(Boolean))];
   const draw = () => {
     const list = d.members.filter(s => (!dept || s.user.department === dept) && (!q || s.user.full_name.toLowerCase().includes(q) || (s.user.position || '').toLowerCase().includes(q) || (s.user.department || '').toLowerCase().includes(q)));
-    el.querySelector('#sl').innerHTML = list.length ? `<div role="list" aria-label="Сотрудники">${list.map(s => `<div class="work-register-row staff-entry" role="listitem">
-      <a class="staff-identity registry-identity" href="#/u/${s.user.id}">${avatar(s.user)}<span><strong>${esc(s.user.full_name)}</strong>${s.user.role === 'leader' ? '<span class="staff-role">Руководитель</span>' : ''}<span>${[s.user.rank, s.user.position].filter(Boolean).map(esc).join(' · ')}</span>${s.user.department ? `<span>${esc(s.user.department)}</span>` : ''}</span></a>
+    el.querySelector('#sl').innerHTML = list.length ? `<div role="list" aria-label="Сотрудники">${list.map(s => `<div class="as-card staff-entry" role="listitem">
+      <a class="staff-identity registry-identity" href="#/u/${s.user.id}">${avatar(s.user, 'lg')}<span><strong>${esc(s.user.full_name)}</strong>${s.user.role === 'leader' ? '<span class="staff-role">Руководитель</span>' : ''}<span>${[s.user.rank, s.user.position].filter(Boolean).map(esc).join(' · ')}</span>${s.user.department ? `<span>${esc(s.user.department)}</span>` : ''}</span></a>
       <dl class="registry-values staff-values" aria-label="Показатели сотрудника">
         <div><dt>Уровень</dt><dd>${decimal.format(s.level)}</dd></div><div><dt>Спорт</dt><dd>${s.pct.sport}%</dd></div><div><dt>Тесты</dt><dd>${s.pct.tests}%</dd></div><div><dt>Стрельба</dt><dd>${s.pct.shooting}%</dd></div><div><dt>Собеседование</dt><dd>${s.pct.interview == null ? '—' : s.pct.interview + '%'}</dd></div><div><dt>Открытые задачи</dt><dd>${s.tasks.open}</dd></div>
       </dl>
       <div class="registry-actions"><button class="btn sm ghost" data-act="eval" data-id="${s.user.id}">Оценить собеседование</button><button class="btn sm ghost" data-act="assign" data-id="${s.user.id}">Назначить задачу</button><a class="btn sm icon ghost" href="#/messages/${s.user.id}" aria-label="Написать сотруднику ${esc(s.user.full_name)}">${icon('message-square', 16)}</a></div>
     </div>`).join('')}</div>` : empty('users', d.members.length ? 'Никого не найдено' : 'В подразделении пока нет зарегистрированных сотрудников. Они появятся после регистрации с таким же названием подразделения.');
   };
-  el.innerHTML = `<div class="fgroup mb12"><label for="q">Поиск сотрудников</label><div class="inp">${icon('search', 16)}<input type="search" id="q" placeholder="ФИО или должность" autocomplete="off"></div></div><div class="muted small mb12">Сотрудников в подчинении: ${d.members.length}${d.children?.length ? ` · нижестоящих подразделений: ${d.children.length}` : ''}</div>${depts.length > 1 ? `<div class="seg mb12" id="df" role="group" aria-label="Фильтр по подразделению"><button class="on" data-act="dept" data-d="" aria-pressed="true">Все</button>${depts.map(n => `<button data-act="dept" data-d="${esc(n)}" aria-pressed="false">${esc(n)}</button>`).join('')}</div>` : ''}<div id="sl" class="work-frame work-register"></div>`;
+  el.innerHTML = `<div class="as-filter"><div class="inp"><label class="sr" for="q">Поиск сотрудников</label>${icon('search', 18)}<input type="search" id="q" placeholder="ФИО или должность" autocomplete="off"></div></div><div class="muted small mb12">Сотрудников в подчинении: ${d.members.length}${d.children?.length ? ` · нижестоящих подразделений: ${d.children.length}` : ''}</div>${depts.length > 1 ? `<div class="seg mb12" id="df" role="group" aria-label="Фильтр по подразделению"><button class="on" data-act="dept" data-d="" aria-pressed="true">Все</button>${depts.map(n => `<button data-act="dept" data-d="${esc(n)}" aria-pressed="false">${esc(n)}</button>`).join('')}</div>` : ''}<div id="sl" class="work-frame work-register"></div>`;
   el.querySelector('#q').addEventListener('input', debounce((e) => { q = e.target.value.trim().toLowerCase(); draw(); }, 200));
   draw();
   actions(el, {
@@ -166,10 +161,10 @@ async function tasks(el, d, reload, alive) {
   const { assigned } = await get('/api/tasks');
   if (!alive()) return;
   const ST = { new: ['Новая', ''], progress: ['В работе', 'gold'], done: ['Выполнена', 'green'] };
-  el.innerHTML = `<div class="row between mb12"><h3>Заявки на рассмотрении</h3></div>
-    <div class="card tight mb12">${d.requests.length ? d.requests.map(r => `<div class="li" style="align-items:flex-start">${avatar(r.user)}<div class="grow"><div style="font-weight:600">${esc(r.title)}</div><div class="small muted">${esc(r.user.full_name)} · ${timeAgo(r.created_at)}</div><div class="small mt8" style="white-space:pre-wrap">${esc(r.text)}</div>
+  el.innerHTML = `<div class="work-panel-head"><h2>Заявки на рассмотрении</h2></div>
+    <div class="card tight mb24">${d.requests.length ? d.requests.map(r => `<div class="li" style="align-items:flex-start">${avatar(r.user)}<div class="grow"><div style="font-weight:600">${esc(r.title)}</div><div class="small muted">${esc(r.user.full_name)} · ${timeAgo(r.created_at)}</div><div class="small mt8" style="white-space:pre-wrap">${esc(r.text)}</div>
       <div class="row mt12"><button class="btn sm primary" data-act="decide" data-id="${r.id}" data-s="approved">${icon('check', 16)} Одобрить</button><button class="btn sm danger" data-act="decide" data-id="${r.id}" data-s="rejected">${icon('x', 16)} Отклонить</button></div></div></div>`).join('') : empty('circle-check', 'Новых заявок нет')}</div>
-    <div class="row between mb12"><h3>Назначенные задачи</h3><button class="btn primary sm" data-act="assign">${icon('plus', 16)} Назначить</button></div>
+    <div class="work-panel-head"><h2>Назначенные задачи</h2><button class="btn primary" data-act="assign">${icon('plus', 16)} Назначить</button></div>
     <div class="card tight">${assigned.length ? assigned.map(t => `<div class="li">${avatar(t.owner)}<button class="grow" data-act="edit" data-id="${t.id}" style="background:none;border:0;color:inherit;text-align:left;padding:0"><div style="font-weight:600">${esc(t.title)}</div><div class="small muted">${esc(t.owner?.full_name || '')}${t.due ? ' · до ' + fmtDate(t.due, false) : ''}</div></button>
       <span class="chip ${ST[t.status][1]}">${ST[t.status][0]}</span>${t.overdue ? '<span class="chip red">просрочена</span>' : ''}<button class="btn sm icon ghost" data-act="rm" data-id="${t.id}" aria-label="Удалить">${icon('trash-2', 16)}</button></div>`).join('') : empty('list-checks', 'Вы ещё не назначали задачи')}</div>`;
   actions(el, {
@@ -205,8 +200,8 @@ async function tasks(el, d, reload, alive) {
 function reports(el, d) {
   const rows = d.members;
   const avg = (k) => (rows.length ? Math.round(rows.reduce((a, s) => a + (s.pct[k] ?? 0), 0) / rows.length) : 0);
-  el.innerHTML = `<div class="row between mb12 wrap"><h3>Сводный отчёт по подготовке</h3><button class="btn primary sm" data-act="csv" ${rows.length ? '' : 'disabled'}>${icon('download', 16)} Скачать CSV</button></div>
-    <div class="grid2 mb12" style="grid-template-columns:repeat(2,1fr)"><div class="card stat"><div class="k">Средний показатель</div><div class="v">${avg('professional')}<small>%</small></div></div><div class="card stat"><div class="k">Сотрудников в отчёте</div><div class="v">${rows.length}</div></div></div>
+  el.innerHTML = `<div class="work-panel-head"><h2>Сводный отчёт по подготовке</h2><button class="btn primary sm" data-act="csv" ${rows.length ? '' : 'disabled'}>${icon('download', 16)} Скачать CSV</button></div>
+    <div class="as-stats" data-count="2"><div class="as-stat as-fill-sky"><strong>${avg('professional')}<small>%</small></strong><span>Средний показатель</span></div><div class="as-stat as-fill-sun"><strong>${rows.length}</strong><span>Сотрудников в отчёте</span></div></div>
     <div class="card scroll-x readiness-table" role="region" aria-label="Показатели подготовки сотрудников" tabindex="0"><table class="tbl"><thead><tr><th scope="col">Сотрудник</th><th scope="col">Звание</th><th scope="col">Спорт</th><th scope="col">Тесты</th><th scope="col">Стрельба</th><th scope="col">Собеседование</th><th scope="col">Служебные</th><th scope="col">Уровень</th></tr></thead><tbody>
       ${rows.length ? rows.map(s => `<tr class="clickable" data-act="open" data-id="${s.user.id}"><th scope="row"><a href="#/u/${s.user.id}">${esc(s.user.full_name)}</a>${s.user.role === 'leader' ? '<div class="tiny muted">Руководитель</div>' : ''}<div class="tiny muted">${esc(s.user.department || '')}</div></th><td class="muted">${esc(s.user.rank)}</td>${['sport', 'tests', 'shooting', 'interview', 'service'].map(k => `<td class="${s.pct[k] == null ? 'dim' : ''}">${s.pct[k] ?? '—'}${s.pct[k] == null ? '' : '%'}</td>`).join('')}<td>${decimal.format(s.level)}</td></tr>`).join('') : `<tr><td colspan="8">${empty('users', 'Нет данных')}</td></tr>`}</tbody></table></div>`;
   actions(el, {
@@ -232,11 +227,10 @@ async function readiness(el, alive) {
   const attn = r.people.filter(p => p.reasons.length).slice(0, 10);
   const cell = (n) => `<td class="rd-cell ${CELL[n.state]}" title="${esc(n.title)}: ${n.state === 'none' ? 'нет результата' : esc(n.display) + ' · ' + esc(n.grade || '')}">${n.state === 'none' ? '—' : n.pct + '%'}</td>`;
   el.innerHTML = `<div class="work-panel-head"><h2>Готовность сотрудников</h2></div>
-    <div class="work-summary-metrics readiness-metrics mb12">
-      <div class="card stat"><div class="muted small">Готовы</div><div class="v">${t.ready}<small> из ${t.people}</small></div>${progress(t.ready_pct, pctColor(t.ready_pct))}</div>
-      <div class="card stat"><div class="muted small">Нормативы действуют</div><div class="v">${t.norms_valid_pct}%</div><div class="tiny muted">устарело: ${t.norms_expired} · нет: ${t.norms_missing} · скоро: ${t.norms_soon}</div></div>
-      <div class="card stat"><div class="muted small">Документы</div><div class="v ${t.docs_expired ? 'c-red' : ''}">${t.docs_expired}<small> просрочено</small></div><div class="tiny muted">истекают за 30 дней: ${t.docs_soon}</div></div>
-      <div class="card stat"><div class="muted small">Средний балл «Спорт»</div><div class="v">${t.sport_avg}%</div></div></div>
+    <div class="as-stats"><div class="as-stat as-fill-sky"><strong>${t.ready}<small> из ${t.people}</small></strong><span>Сотрудников готовы</span></div>
+      <div class="as-stat as-fill-sun"><strong>${t.norms_valid_pct}<small>%</small></strong><span>Нормативы действуют. Устарело ${t.norms_expired}, нет ${t.norms_missing}, скоро истекут ${t.norms_soon}</span></div>
+      <div class="as-stat as-fill-tulip"><strong>${t.docs_expired}</strong><span>Документов просрочено. За 30 дней истекут ${t.docs_soon}</span></div>
+      <div class="as-stat as-fill-pale"><strong>${t.sport_avg}<small>%</small></strong><span>Средний балл по спорту</span></div></div>
     <p class="work-readiness-note muted small mb12"><strong>Критерии готовности.</strong> Нормативы сданы не ниже «удовлетворительно» и действуют ${r.valid_days} дн. Просроченных документов нет. Ожидающие зачёта результаты в расчёт не входят.</p>
     ${r.departments.length > 1 ? `<div class="sect-title"><span>По подразделениям</span></div><div class="card"><div class="col gap14">${r.departments.map(d => `<div><div class="row between small mb8"><span>${esc(d.department)} <span class="muted">(${d.ready} из ${d.total})</span></span><b>${d.ready_pct}%</b></div>${progress(d.ready_pct, pctColor(d.ready_pct))}</div>`).join('')}</div></div>` : ''}
     <div class="sect-title"><span>Требуют внимания</span><span class="muted tiny">${attn.length ? `показано ${attn.length} из ${r.people.filter(p => p.reasons.length).length}` : ''}</span></div>

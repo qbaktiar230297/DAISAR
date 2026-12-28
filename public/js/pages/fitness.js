@@ -3,7 +3,7 @@
 import { post } from '../api.js';
 import { toolSection } from '../work-tools.js';
 import { state } from '../state.js';
-import { icon, esc, pageHeader, actions, modal, toast, progress, empty, confirmDialog } from '../ui.js';
+import { icon, esc, pageHeader, actions, modal, toast, progress, empty, confirmDialog, art, award, scan, EX_ART } from '../ui.js';
 import { EXERCISES as CORE_EXERCISES, EXTRA_EXERCISES, MODES, GOAL_PRESETS } from '../fitness/config.js';
 import { TrainerController } from '../fitness/controller.js';
 import { CameraManager, IP_PREFIX, isIpSource, isStreamName, openBridgeStream } from '../fitness/camera.js';
@@ -23,7 +23,6 @@ const EXERCISES = { ...CORE_EXERCISES, ...EXTRA_EXERCISES };
 const isSec = (id) => EXERCISES[id]?.unit === 'sec'; // планка считается в секундах удержания
 const amount = (id, n) => (isSec(id) ? `${n} с` : String(n));
 const VARIANT_RU = { crunch: 'Скручивания', situp: 'Подъёмы корпуса' };
-const EX_ICON = Object.fromEntries(Object.entries(EXERCISES).map(([id, item]) => [id, item.icon]));
 const MODEL_LABELS = { auto: 'Авто', lite: 'Быстрая', full: 'Точная', heavy: 'Heavy' };
 const PHASE_RU = {
   SEARCHING: 'Займите исходное положение',
@@ -56,26 +55,27 @@ export async function hub({ root, alive }) {
   const items = await history();
   if (!alive()) return;
   const st = computeStats(items || []);
-  const card = (id) => {
+  const card = id => {
     const d = EXERCISES[id], e = st.byExercise[id];
     const start = id === 'abs'
-      ? `<div class="fit-variants"><a class="btn sm" href="#/fitness/abs?variant=crunch">Скручивания</a><a class="btn sm" href="#/fitness/abs?variant=situp">Подъёмы корпуса</a></div>`
-      : `<a class="btn sm" href="#/fitness/${id}" aria-label="Открыть упражнение «${esc(d.title)}»">Открыть ${icon('chevron-right', 16)}</a>`;
-    return `<article class="fit-card training-exercise-entry">
-      <div class="training-exercise-copy"><h3>${esc(d.title)}</h3><p>${esc(d.short)}</p><p class="dim">${esc(d.camera)}</p></div>
-      <dl class="training-exercise-metrics"><div><dt>${isSec(id) ? 'Всего секунд' : 'Всего повторений'}</dt><dd>${items ? e.reps : '—'}</dd></div><div><dt>Лучший результат</dt><dd>${e.workouts ? amount(id, e.best) : '—'}</dd></div></dl>
-      <div class="training-exercise-action">${start}</div></article>`;
+      ? `<a class="btn sm primary" href="#/fitness/abs?variant=crunch">Скручивания</a><a class="btn sm" href="#/fitness/abs?variant=situp">Подъёмы корпуса</a>`
+      : `<a class="btn sm primary" href="#/fitness/${id}" aria-label="Начать упражнение «${esc(d.title)}»">${icon('play', 16)} Начать</a>`;
+    return `<article class="as-ex">
+      <a class="as-ex-pic" href="#/fitness/${id}" tabindex="-1" aria-hidden="true">${scan(EX_ART[id])}</a>
+      <div class="as-ex-copy"><div class="as-ex-head"><h3>${esc(d.title)}</h3></div><p>${esc(d.short)}</p>
+        <dl class="as-ex-nums"><div><dt>${isSec(id) ? 'Всего секунд' : 'Всего повторений'}</dt><dd>${items ? e.reps : '—'}</dd></div><div><dt>Лучший результат</dt><dd>${e.workouts ? amount(id, e.best) : '—'}</dd></div></dl>
+        <div class="as-ex-foot">${start}</div></div></article>`;
   };
   root.innerHTML = `<div class="page fit-hub training-workspace">
-    ${pageHeader({ title: 'Тренировки по камере', sub: 'Подсчёт повторений и времени удержания', back: '#/prep/sport', right: `<a class="btn sm" href="#/fitness/history">${icon('chart-column', 18)} История</a>` })}
-    <section class="training-frame training-session-overview" aria-labelledby="fitness-week-title">
-      <div class="training-overview-copy"><h2 id="fitness-week-title">Последние 7 дней</h2><div class="fit-local">Кадры остаются на устройстве</div></div>
-      <div class="fit-kpis"><div><strong>${items ? st.week.workouts : '—'}</strong><span>Тренировки</span></div><div><strong>${items ? st.week.reps : '—'}</strong><span>Повторения</span></div>
-        <div><strong>${st.last ? amount(st.last.exercise, st.last.reps) : '—'}</strong><span>${st.last ? esc(exName(st.last)) : 'Последний результат'}</span></div></div>
-      <a class="btn sm" href="#/fitness/camera">Проверить ракурс лица</a>
+    ${pageHeader({ picture: 'pushup', title: 'Тренировки по камере', sub: 'Подсчёт повторений и времени удержания', back: '#/prep/sport', right: `<a class="btn sm" href="#/fitness/history">${icon('chart-column', 18)} История</a>` })}
+    <section class="as-week" aria-labelledby="fitness-week-title">
+      <div class="as-week-copy"><h2 id="fitness-week-title">Последние 7 дней</h2><p>${icon('lock', 16)} Кадры остаются на устройстве</p><a class="btn sm" href="#/fitness/camera">Проверить ракурс лица</a></div>
+      <div class="as-stat as-fill-sky"><strong>${items ? st.week.workouts : '—'}</strong><span>Тренировки</span></div>
+      <div class="as-stat as-fill-sun"><strong>${items ? st.week.reps : '—'}</strong><span>Повторения</span></div>
+      <div class="as-stat as-fill-tulip"><strong>${st.last ? amount(st.last.exercise, st.last.reps) : '—'}</strong><span>${st.last ? esc(exName(st.last)) : 'Последний результат'}</span></div>
     </section>
-    <section aria-labelledby="fitness-ex-title"><h2 class="workflow-heading" id="fitness-ex-title">Упражнения</h2>
-    <div class="training-frame training-exercise-ledger">${ORDER.map(card).join('')}</div></section>
+    <h2 class="as-h2" id="fitness-ex-title">Упражнения</h2>
+    <div class="as-exs">${ORDER.map(card).join('')}</div>
     ${toolSection('Дополнительные тренировки', ['rope', 'lunges', 'balance', 'circuit'])}
     ${toolSection('Работа с видео', ['video', 'demo'])}
     <p class="muted small mt16">Камера даёт предварительную оценку. Результаты отжиманий, подтягиваний и планки можно записать в физическую карту после тренировки.</p></div>`;
@@ -94,16 +94,16 @@ export async function historyPage({ root, alive }) {
   if (!alive()) return;
   root.innerHTML = `<div class="page training-workspace training-history">${pageHeader({ title: 'История тренировок', sub: 'Тренировки по камере', back: '#/fitness', right: `<a class="btn primary sm" href="#/fitness">${icon('plus', 16)} Тренировка</a>` })}
     ${pend ? `<div class="alert info mb12">${icon('info', 18)}<span>На устройстве: ${pend}. Ожидающие записи повторно отправятся при подключении и открытии истории.</span></div>` : ''}
-    <div class="training-frame training-history-metrics"><div class="stat"><div class="muted small">Тренировок</div><div class="v">${st.total.workouts}</div></div>
-      <div class="stat"><div class="muted small">Повторений</div><div class="v">${st.total.reps}</div></div>
-      <div class="stat"><div class="muted small">За 7 дней</div><div class="v">${st.week.reps}</div><div class="tiny muted">активных дней: ${st.week.activeDays}</div></div>
-      <div class="stat"><div class="muted small">За 30 дней</div><div class="v">${st.month.reps}</div><div class="tiny muted">активных дней: ${st.month.activeDays}</div></div></div>
+    <div class="as-stats"><div class="as-stat as-fill-sky"><strong>${st.total.workouts}</strong><span>Тренировок</span></div>
+      <div class="as-stat as-fill-sun"><strong>${st.total.reps}</strong><span>Повторений</span></div>
+      <div class="as-stat as-fill-tulip"><strong>${st.week.reps}</strong><span>За 7 дней, активных: ${st.week.activeDays}</span></div>
+      <div class="as-stat as-fill-pale"><strong>${st.month.reps}</strong><span>За 30 дней, активных: ${st.month.activeDays}</span></div></div>
     <section class="training-frame training-activity-chart"><h2>Активность за 7 дней</h2><div class="fit-bars">${st.perDay.map(d => `<div class="fb"><i style="height:${Math.round(d.reps / maxDay * 100)}%" title="${d.reps}"></i><span>${d.day.slice(8)}</span><b>${d.reps || ''}</b></div>`).join('')}</div></section>
     <div class="sect-title"><span>По упражнениям</span></div>
-    <div class="training-frame training-matrix training-lists">${[...ORDER, ...Object.keys(EXTRA_EXERCISES).filter(id => st.byExercise[id].workouts)].map(id => { const e = st.byExercise[id]; return `<div class="training-exercise-tile"><div class="row"><span class="training-symbol">${icon(EX_ICON[id], 24)}</span><div class="grow"><b>${esc(EXERCISES[id].title)}</b><div class="muted small">Тренировок: ${e.workouts} · ${isSec(id) ? 'секунд' : 'повторений'}: ${e.reps}</div></div></div>
+    <div class="training-frame training-matrix training-lists">${[...ORDER, ...Object.keys(EXTRA_EXERCISES).filter(id => st.byExercise[id].workouts)].map(id => { const e = st.byExercise[id]; return `<div class="training-exercise-tile"><div class="row">${art(EX_ART[id], 'as-row-pic', 720)}<div class="grow"><b>${esc(EXERCISES[id].title)}</b><div class="muted small">Тренировок: ${e.workouts} · ${isSec(id) ? 'секунд' : 'повторений'}: ${e.reps}</div></div></div>
       <div class="row between small mt8"><span class="muted">Лучший результат</span><b>${e.workouts ? amount(id, e.best) : '—'}</b></div>${e.last ? `<div class="row between small"><span class="muted">Последняя</span><span>${fmtDay(e.last.started_at || e.last.created_at)} · ${amount(id, e.last.reps)}</span></div>` : ''}</div>`; }).join('')}</div>
     <div class="sect-title"><span>Все тренировки</span></div>
-    ${st.list.length ? `<div class="training-frame training-workout-rows">${st.list.map(w => `<div class="row fit-row"><span class="eic fit-ic">${icon(EX_ICON[w.exercise], 22)}</span><div class="grow" style="min-width:0"><b class="ellipsis" style="display:block">${esc(exName(w))}</b>
+    ${st.list.length ? `<div class="training-frame training-workout-rows">${st.list.map(w => `<div class="row fit-row">${art(EX_ART[w.variant] ?? EX_ART[w.exercise], 'as-row-pic', 720)}<div class="grow" style="min-width:0"><b class="ellipsis" style="display:block">${esc(exName(w))}</b>
         <div class="muted small">${fmtDay(w.started_at || w.created_at)} · ${dur(w.duration_sec || 0)} · ${esc(MODES[w.mode] || '')}${w.origin === 'video' ? ' · по записи' : ''}${w.goal ? ` · цель ${w.goal}` : ''}${w.pose_model ? ` · ${esc(MODEL_LABELS[w.pose_model] || '')}` : ''}${w.needs_attention ? ' · требуется внимание' : w.pending ? ' · не отправлено' : ''}</div>
         ${w.vision_stats ? `<div class="muted tiny">${w.exercise === 'rope' ? `Лучшая серия: ${esc(w.vision_stats.longest)} · темп: ${esc(w.vision_stats.pace || '—')}` : `Левая: ${amount(w.exercise, esc(w.vision_stats.left))} · правая: ${amount(w.exercise, esc(w.vision_stats.right))}`}</div>` : ''}</div>
         <div class="right"><b class="fit-big sm">${amount(w.exercise, w.reps)}</b><div class="tiny muted">${w.attempts && !isSec(w.exercise) ? `не засчитано: ${w.attempts}` : isSec(w.exercise) ? 'удержание' : 'повторений'}</div></div>
@@ -131,7 +131,7 @@ export async function train({ root, params, query, alive }) {
   const portrait = innerHeight > innerWidth;
   const secure = globalThis.isSecureContext !== false;
 
-  root.innerHTML = `<div class="page wide fit-page training-workspace training-live">${pageHeader({ title: def.title, sub: 'Тренировка по камере', back: '#/fitness', right: `<a class="btn sm" href="#/fitness/history">${icon('chart-column', 18)} История</a>` })}
+  root.innerHTML = `<div class="page wide fit-page training-workspace training-live">${pageHeader({ title: def.title, sub: 'Тренировка по камере', back: '#/fitness', picture: EX_ART[variant] ?? EX_ART[def.id], right: `<a class="btn sm" href="#/fitness/history">${icon('chart-column', 18)} История</a>` })}
     <div class="fit-wrap fit-layout training-split" id="wrap">
       <div class="fit-main training-frame">
           <div class="training-camera-title">
@@ -153,13 +153,14 @@ export async function train({ root, params, query, alive }) {
           <div class="fit-barline" id="barline" aria-hidden="true" hidden></div>
           <span class="fit-barpoint" id="barFirst" aria-hidden="true" hidden></span>
           <span class="fit-barpoint fit-barpoint-cursor" id="barCursor" aria-hidden="true" hidden></span>
-          <div class="fit-idle" id="idle">
+          <div class="fit-idle as-idle as-photo" id="idle">
+            ${scan(EX_ART[variant] ?? EX_ART[def.id])}
             <div class="training-idle-copy">
               <div class="fit-idle-t">Положение камеры</div><div class="small muted" id="idleHint">${esc(def.camera)}</div>
               <button class="btn primary" id="idleCamera" data-act="cam">${icon('camera', 16)} Включить камеру</button>
             </div>
           </div>
-          <div class="fit-idle" id="done" hidden><div class="fit-idle-t">Тренировка завершена</div></div>
+          <div class="fit-idle as-idle as-photo" id="done" hidden>${art('trophy')}<div class="training-idle-copy"><div class="fit-idle-t">Тренировка завершена</div></div></div>
           <div class="fit-loading hidden" id="loading"><span class="spin"></span><span id="loadTxt">Загрузка модели…</span></div>
           </div>
             <div class="fit-multi" id="multi" aria-label="Остальные камеры" hidden></div>
@@ -206,7 +207,7 @@ export async function train({ root, params, query, alive }) {
           <div class="muted tiny mt8">В кадре должны помещаться ${esc(def.needText)}. Отойдите от камеры, если часть тела уходит за край.</div>
           <a class="btn sm mt12" id="cameraSetup" href="${cameraSetup(variant)}">${icon('scan-face', 16)} Проверить ракурс лица</a>
           <div class="lbl mt12">Модель подсчёта</div><div class="fit-models" id="modelSeg">${Object.entries(MODEL_LABELS).map(([id, label]) => `<button class="btn sm ${id === model ? 'on' : ''}" aria-pressed="${id === model}" data-act="model" data-v="${id}">${label}</button>`).join('')}</div>
-          <div class="tiny muted mt8">Heavy может точнее определять суставы. При задержках попробуйте «Быстрая».</div>
+          <div class="tiny muted mt8">Счёт проверен на модели «Точная», её и выбирает «Авто». При задержках попробуйте «Быстрая».</div>
           <div class="tiny muted mt8" id="perf"></div>
         </div>
         <div class="card" id="liveDetail"></div>
@@ -621,7 +622,7 @@ export async function train({ root, params, query, alive }) {
 
   function goalReached(n) {
     ctl.pause();
-    modal({ title: 'Цель достигнута', html: `<div class="center"><div class="fit-big">${n}</div><div class="muted">${isSec(def.id) ? 'секунд удержания' : 'повторений'} за ${formatTime(ctl.session.elapsedMs)}</div><p class="mt12">Завершить тренировку или продолжить?</p></div>`,
+    modal({ title: 'Цель достигнута', html: `<div class="as-summary center">${award('trophy')}<div class="fit-big">${n}</div><div class="muted">${isSec(def.id) ? 'секунд удержания' : 'повторений'} за ${formatTime(ctl.session.elapsedMs)}</div><p class="mt12">Завершить тренировку или продолжить?</p></div>`,
       buttons: [{ label: 'Продолжить', cls: 'ghost', onClick: () => ctl.resume() }, { label: 'Завершить', cls: 'primary', onClick: () => finish() }], onClose: () => {} });
   }
 
@@ -638,7 +639,7 @@ export async function train({ root, params, query, alive }) {
     const canNorm = def.normId && sum.reps > 0;
     modal({
       title: 'Тренировка завершена',
-      html: `<div class="center"><div class="fit-big">${amount(def.id, sum.reps)}</div><div class="muted">${esc(def.title)}${sum.variant ? ' · ' + esc(VARIANT_RU[sum.variant]) : ''}</div></div>
+      html: `<div class="as-summary">${award(sum.goal && sum.reps >= sum.goal ? 'trophy' : 'medal')}<div class="fit-big">${amount(def.id, sum.reps)}</div><div class="muted">${esc(def.title)}${sum.variant ? ` (${esc(VARIANT_RU[sum.variant].toLowerCase())})` : ''}</div></div>
         <div class="fit-sum mt12"><div><span class="muted">Время</span><b>${dur(sum.duration_sec)}</b></div><div><span class="muted">Режим</span><b>${esc(MODES[sum.mode])}</b></div>
         <div><span class="muted">Цель</span><b>${sum.goal || '—'}</b></div><div><span class="muted">Не засчитано</span><b>${sum.attempts}</b></div></div>
         ${canNorm ? `<div class="lbl mt12">Что сделать с результатом</div><div class="fit-choice" id="rec">

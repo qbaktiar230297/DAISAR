@@ -1,12 +1,10 @@
 // Визуальные компоненты: иконки наград, индикаторы и графики.
-import { esc, icon } from './ui.js';
+import { esc, award, art } from './ui.js';
 
-// значки наград — простые иконки (без иллюстраций)
-const ART = { medal: 'medal', prize: 'trophy', badge: 'award', certificate: 'scroll-text' };
+const AWARD_ART = { medal: 'medal', prize: 'trophy', badge: 'badge', certificate: 'certificate' };
 
-export function awardArt(type, size = '') {
-  return icon(ART[type] || ART.medal, size || 32, 'art');
-}
+/** Снимок награды. */
+export const awardArt = type => (type === 'certificate' ? art('certificate', 'is-full') : award(AWARD_ART[type] || 'medal'));
 
 /** Кольцевой индикатор. pct 0..100; value/sub — подписи в центре. */
 export function ring({ pct = 0, size = 120, stroke = 8, value = null, sub = '' }) {

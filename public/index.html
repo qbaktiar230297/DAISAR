@@ -3,25 +3,29 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#040d24">
+  <meta name="theme-color" content="#e1e9f4">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
   <meta name="description" content="DAISAR — цифровой кабинет сотрудников, кандидатов, руководителей и ветеранов МВД РК">
   <title>DAISAR — цифровой кабинет МВД РК</title>
-  <link rel="icon" href="/img/emblem.png" type="image/png">
-  <link rel="apple-touch-icon" href="/img/icon-192.png">
+  <link rel="icon" href="/img/favicon.png" type="image/png">
+  <link rel="apple-touch-icon" href="/img/app-192.png">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="stylesheet" href="/css/app.css">
-  <link rel="stylesheet" href="/css/theme.css">
-  <link rel="stylesheet" href="/css/fitness.css">
-  <link rel="stylesheet" href="/css/vision.css">
-  <link rel="stylesheet" href="/css/vacancies.css">
-  <link rel="stylesheet" href="/css/minimal.css">
-  <link rel="stylesheet" href="/css/midnight.css">
-  <link rel="stylesheet" href="/css/workspace.css">
-  <link rel="stylesheet" href="/css/entry-home.css">
-  <link rel="stylesheet" href="/css/training-layout.css">
-  <link rel="stylesheet" href="/css/work-area.css">
+  <!-- Прежние стили лежат в слое base: он держит раскладку, а вид задаёт aspan.css и всегда побеждает. -->
+  <style>
+    @import url("/css/app.css") layer(base);
+    @import url("/css/theme.css") layer(base);
+    @import url("/css/fitness.css") layer(base);
+    @import url("/css/vision.css") layer(base);
+    @import url("/css/vacancies.css") layer(base);
+    @import url("/css/minimal.css") layer(base);
+    @import url("/css/midnight.css") layer(base);
+    @import url("/css/workspace.css") layer(base);
+    @import url("/css/entry-home.css") layer(base);
+    @import url("/css/training-layout.css") layer(base);
+    @import url("/css/work-area.css") layer(base);
+  </style>
+  <link rel="stylesheet" href="/css/aspan.css">
 </head>
 <body>
   <div id="app"></div>

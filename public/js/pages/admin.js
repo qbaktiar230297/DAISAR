@@ -1,13 +1,13 @@
 import { get, post, put, patch as patchReq, del as delReq } from '../api.js';
 import { state, go } from '../state.js';
-import { icon, esc, avatar, pageHeader, empty, actions, modal, field, readForm, toast, fmtDate, debounce, ROLE_RU, skeleton, confirmDialog, withLoading } from '../ui.js';
+import { icon, esc, avatar, pageHeader, empty, actions, modal, field, readForm, toast, fmtDate, debounce, ROLE_RU, skeleton, confirmDialog, withLoading, art } from '../ui.js';
 
 const ADMIN_TABS = [
-  ['pending', 'Заявки', 'file-check'],
-  ['users', 'Пользователи', 'users'],
-  ['deps', 'Подразделения', 'building-2'],
-  ['norms', 'Нормативы', 'list-checks'],
-  ['audit', 'Журнал', 'file-text'],
+  ['pending', 'Заявки', 'badge'],
+  ['users', 'Пользователи', 'people'],
+  ['deps', 'Подразделения', 'building'],
+  ['norms', 'Нормативы', 'timer'],
+  ['audit', 'Журнал', 'test'],
 ];
 let tab = 'pending';
 
@@ -15,13 +15,11 @@ export async function render({ root, alive }) {
   if (!state.me.is_admin) return go('#/');
   const label = ADMIN_TABS.find(([key]) => key === tab)[1];
   root.innerHTML = `<div class="page work-page">${pageHeader({ title: 'Кадровая служба', sub: 'Подтверждение статусов и управление доступом' })}
-    <div class="work-layout admin-layout">
-      <nav class="work-nav" aria-label="Кадровая служба">${ADMIN_TABS.map(([key, label, glyph]) => `<button type="button" data-act="tab" data-t="${key}" aria-current="${key === tab ? 'true' : 'false'}">${icon(glyph, 18)}<span>${label}</span></button>`).join('')}</nav>
-      <section class="work-pane" aria-labelledby="admin-pane-title">
-        <h2 class="work-pane-title" id="admin-pane-title">${label}</h2>
-        <div id="tb">${skeleton(3)}</div>
-      </section>
-    </div></div>`;
+    <nav class="as-tabs" aria-label="Кадровая служба">${ADMIN_TABS.map(([key, name, picture]) => `<button type="button" data-act="tab" data-t="${key}" aria-current="${key === tab ? 'true' : 'false'}">${art(picture)}<span>${name}</span></button>`).join('')}</nav>
+    <section aria-labelledby="admin-pane-title">
+      <h2 class="as-h2" id="admin-pane-title">${label}</h2>
+      <div id="tb">${skeleton(3)}</div>
+    </section></div>`;
   const el = root.querySelector('#tb');
   actions(root, { tab: (b) => {
     if (tab === b.dataset.t) return;

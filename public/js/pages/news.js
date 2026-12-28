@@ -1,11 +1,12 @@
 import { get, post, del } from '../api.js';
 import { state } from '../state.js';
+import { communityTabs } from '../nav.js';
 import {
-  icon, esc, avatar, pageHeader, empty, actions, modal, field, chk, readForm, clearErrors, showFieldError, bindClearOnInput, toast, confirmDialog, timeAgo,
+  icon, esc, avatar, pageHeader, empty, actions, modal, field, chk, readForm, clearErrors, showFieldError, bindClearOnInput, toast, confirmDialog, timeAgo, art, picTabs,
 } from '../ui.js';
 
 export const announcementHTML = (a, canDelete) => `<article class="card news ${a.pinned ? 'pinned' : ''}">
-  <div class="row" style="align-items:flex-start"><span class="news-ic">${icon(a.pinned ? 'megaphone' : 'newspaper', 22)}</span>
+  <div class="row" style="align-items:flex-start">${art(a.pinned ? 'megaphone' : 'chat', 'as-row-pic')}
     <div class="grow" style="min-width:0"><div class="row between" style="align-items:flex-start"><b style="line-height:1.3">${esc(a.title)}</b>${canDelete ? `<button class="btn sm icon ghost" data-act="rm" data-id="${a.id}" aria-label="Удалить объявление" style="min-height:30px;width:30px">${icon('trash-2', 15)}</button>` : ''}</div>
       ${a.body ? `<p class="small mt8 muted" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(a.body)}</p>` : ''}
       <div class="work-meta mt8">${a.pinned ? '<span>Закреплено</span><span class="work-meta-separator" aria-hidden="true">·</span>' : ''}<span>${a.department ? esc(a.department) : 'Для всех'}</span><span class="work-meta-separator" aria-hidden="true">·</span><span>${a.author ? esc(a.author.full_name) + ' · ' : ''}${timeAgo(a.created_at)}</span></div></div></div></article>`;
@@ -22,10 +23,9 @@ export async function render({ root, alive }) {
   const { items, can_post } = await get('/api/announcements');
   if (!alive()) return;
   root.innerHTML = `<div class="page workspace-secondary community-page">${pageHeader({ title: 'Объявления', sub: 'Новости и распоряжения', right: can_post ? `<button class="btn primary sm" data-act="new">${icon('plus', 16)} Создать</button>` : '' })}
-    <div class="seg mb12"><button data-act="go" data-h="/community">Лента</button><button class="on">Объявления</button><button data-act="go" data-h="/events">Мероприятия</button><button data-act="go" data-h="/info">Полезное</button></div>
+    ${picTabs(communityTabs('/news', state.me.role), 'Сообщество')}
     <div class="col">${items.length ? items.map(a => announcementHTML(a, state.me.is_admin || a.author?.id === state.me.id)).join('') : `<div class="card">${empty('megaphone', can_post ? 'Объявлений пока нет. Создайте первое.' : 'Объявлений пока нет')}</div>`}</div></div>`;
   actions(root, {
-    go: (b) => { location.hash = '#' + b.dataset.h; },
     rm: async (b) => { if (await confirmDialog('Удалить объявление?', { okLabel: 'Удалить', danger: true })) { await del(`/api/announcements/${b.dataset.id}`); render({ root, alive }); } },
     new: async () => {
       let depts = [];

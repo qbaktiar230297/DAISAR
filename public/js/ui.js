@@ -1,3 +1,4 @@
+import { poseOverlay } from './photo-poses.js';
 import { icon } from './icons.js';
 export { icon };
 
@@ -42,22 +43,77 @@ export function plural(n, one, few, many) {
 }
 
 // ---- Компоненты (HTML-строки) -----------------------------------------------
+/** Фото или цветной кружок с инициалами; цвет закреплён за человеком. */
 export function avatar(u, size = '') {
-  const px = { sm: 18, '': 22, lg: 40, xl: 56 }[size] ?? 22;
-  return `<span class="avatar ${size}">${u?.avatar_url ? `<img src="${esc(u.avatar_url)}" alt="" loading="lazy">` : icon('user-round', px)}</span>`;
+  if (u?.avatar_url) return `<span class="avatar ${size}"><img src="${esc(u.avatar_url)}" alt="" loading="lazy"></span>`;
+  const name = String(u?.full_name ?? '').trim();
+  const letters = name.split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
+  const tone = toneAt([...name].reduce((sum, char) => (sum * 31 + char.codePointAt(0)) % 9973, 7));
+  return `<span class="avatar ${size} tone-${tone}">${letters ? `<b aria-hidden="true">${esc(letters)}</b>` : icon('user-round', size === 'lg' || size === 'xl' ? 40 : 22)}</span>`;
 }
 export function progress(pct, color = '', lg = false, label = 'Прогресс') {
   const value = Math.max(0, Math.min(100, Number(pct) || 0));
   return `<div class="progress ${color} ${lg ? 'lg' : ''}" role="progressbar" aria-label="${esc(label)}" aria-valuenow="${value}" aria-valuemin="0" aria-valuemax="100"><i style="width:${value}%"></i></div>`;
 }
+/** Снимок из набора проекта (public/img/art). Он украшает, поэтому для чтения с экрана пустой. */
+const ART_TONE = Object.fromEntries(Object.entries({
+  sky: 'folder tasks test rope gear lock camera chat idcard loupe star employee veteran plank squat pushup_up people building pullup',
+  sun: 'dumbbell calendar target course briefcase bell box key timer bars kettlebell candidate pushup',
+  tulip: 'certificate law megaphone heart medal trophy abs balance blocks chart question badge mail leader',
+}).flatMap(([tone, names]) => names.split(' ').map(name => [name, tone])));
+/** Цвет фона, на котором снят предмет или человек: небо, охра или терракота. */
+export const toneOf = name => ART_TONE[name] ?? 'sky';
+export const art = (name, cls = '') => `<img class="art3d p-${toneOf(name)} ${cls}" src="/img/art/${name}.webp" alt="" width="960" height="720" loading="lazy" decoding="async">`;
+/** Награда без фона. При наведении на карточку она поворачивается (см. motion.js). */
+export const award = (name, cls = '') => `<img class="award-art ${cls}" src="/img/award/${name}.webp" data-turn="/img/award/${name}-turn.webp" alt="" width="400" height="400" loading="lazy" decoding="async">`;
+/** Снимок упражнения, на котором видно, как камера находит суставы и угол. */
+export const scan = (name, cls = '') => `<span class="as-scan p-${toneOf(name)} ${cls}">${art(name)}${poseOverlay(name)}</span>`;
+/** Картинка упражнения (public/img/art). */
+export const EX_ART = {
+  pushups: 'pushup', plank: 'plank', pullups: 'pullup', squats: 'squat', dips: 'bars', abs: 'abs', crunch: 'abs', situp: 'abs',
+  rope: 'rope', lunges: 'kettlebell', balance: 'balance', circuit: 'dumbbell', sprint100: 'blocks', run1000: 'timer', pistol: 'target',
+};
+const TONES = ['sky', 'sun', 'tulip'];
+/** Цвет по порядку: небо, солнце, тюльпан. */
+export const toneAt = index => TONES[index % TONES.length];
+/** Плитка-ссылка с картинкой: заголовок, пояснение и, если есть, доля выполнения. */
+export function picTile({ href, picture, title, text = '', pct = null, tone = 'sky', cls = '', size = 320 }) {
+  return `<a class="as-pic tone-${tone} ${cls}" href="${esc(href)}">
+    <span class="as-pic-copy"><strong>${esc(title)}</strong>${text ? `<small>${esc(text)}</small>` : ''}
+      ${pct == null ? '' : `<span class="as-pic-pct"><b>${pct}%</b><span class="as-pic-bar" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, pct))}%"></i></span></span>`}</span>
+    ${art(picture, '', size)}</a>`;
+}
+/** Вкладки раздела с картинками: [адрес, подпись, картинка, выбрана ли, счётчик]. */
+export const picTabs = (items, label) => `<nav class="as-tabs" aria-label="${esc(label)}">${items.map(([href, text, picture, on, count]) => `<a href="${esc(href)}" ${on ? 'aria-current="page"' : ''}>${art(picture)}<span>${esc(text)}</span>${count ? `<span class="badge-dot">${count}</span>` : ''}</a>`).join('')}</nav>`;
+/** Число и месяц цветным квадратом. */
+export function dateTile(iso, late = false) {
+  const date = new Date(`${String(iso).slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return '';
+  return `<time class="as-date ${late ? 'is-late' : ''}" datetime="${esc(String(iso).slice(0, 10))}"><strong>${date.getDate()}</strong><span>${date.toLocaleDateString('ru-RU', { month: 'short' }).replace('.', '')}</span></time>`;
+}
+/** Заголовок карточки с картинкой. */
+export const cardHead = (picture, title, extra = '', id = '') => `<header class="as-card-head">${art(picture)}<h2 ${id ? `id="${id}"` : ''}>${title}</h2>${extra}</header>`;
+const EMPTY_ART = {
+  'circle-check': 'badge', bell: 'bell', 'calendar-days': 'calendar', calendar: 'calendar', 'file-text': 'folder', files: 'folder', folder: 'folder', 'file-check': 'test', inbox: 'mail', mail: 'mail',
+  'message-square': 'chat', 'message-circle': 'chat', 'messages-square': 'chat', medal: 'medal', trophy: 'trophy', award: 'badge', briefcase: 'briefcase', users: 'people', 'users-round': 'people', 'user-check': 'people',
+  search: 'loupe', 'triangle-alert': 'loupe', 'scroll-text': 'certificate', 'trending-up': 'chart', star: 'star', 'notebook-pen': 'test', 'list-checks': 'tasks', 'folder-check': 'folder', 'file-plus': 'folder', 'check-check': 'badge', 'building-2': 'building', 'badge-check': 'badge',
+  scale: 'law', gavel: 'law', handshake: 'chat', languages: 'megaphone', hospital: 'heart', 'heart-handshake': 'heart', house: 'building', wallet: 'briefcase', 'badge-info': 'question', 'circle-question-mark': 'question', shield: 'badge', settings: 'gear', 'key-round': 'key', wrench: 'gear',
+  target: 'target', crosshair: 'target', dumbbell: 'dumbbell', activity: 'timer', timer: 'timer', 'chart-column': 'chart', newspaper: 'megaphone', megaphone: 'megaphone', package: 'box', 'graduation-cap': 'course', 'book-open': 'course', 'heart-pulse': 'heart', lock: 'lock', 'shield-check': 'badge', camera: 'camera',
+};
+/** Картинка вместо значка: по имени значка из базы или из кода. */
+export const artFor = (ic, fallback = 'loupe') => EMPTY_ART[ic] ?? fallback;
 export function empty(ic, text, extra = '') {
-  return `<div class="empty">${icon(ic, 24)}<div>${text}</div>${extra}</div>`;
+  return `<div class="empty">${art(EMPTY_ART[ic] ?? 'loupe', 'empty-art')}<div>${text}</div>${extra}</div>`;
 }
 export function skeleton(rows = 3, h = 70) {
   return `<div class="col" role="status"><span class="sr">Загрузка</span>${Array.from({ length: rows }, () => `<div class="skel" aria-hidden="true" style="height:${h}px"></div>`).join('')}</div>`;
 }
-export function pageHeader({ title, sub = '', back = null, right = '', centered = false }) {
-  return `<div class="phead ${centered ? 'centered' : ''}">
+/** Снимки с человеком в полный рост: цвет левого края кадра, чтобы фигура не растворялась в шапке. */
+const FIGURE = { pushup: '#b67c2b', pushup_up: '#143358', plank: '#173859', squat: '#0b2745', pullup: '#1a2836' };
+/** Шапка страницы. picture меняет снимок раздела, заданный в aspan.css; цвет берётся по снимку. */
+export function pageHeader({ title, sub = '', back = null, right = '', centered = false, picture = '' }) {
+  const look = picture ? `--art:url('/img/art/${picture}.webp');--deep:${FIGURE[picture] ?? `var(--deep-${toneOf(picture)})`}` : '';
+  return `<div class="phead ${centered ? 'centered' : ''} ${FIGURE[picture] ? `is-figure is-${picture}` : ''}" ${look ? `style="${look}"` : ''}>
     ${back ? `<a class="iconbtn" href="${esc(back)}" aria-label="Назад">${icon('arrow-left', 20)}</a>` : ''}
     <div class="titles"><h1>${esc(title)}</h1>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>
     ${right ? `<div class="topbar-actions">${right}</div>` : ''}

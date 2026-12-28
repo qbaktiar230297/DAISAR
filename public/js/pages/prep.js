@@ -3,11 +3,10 @@ import { get, post, del } from '../api.js';
 import { mdLite, trendChart } from '../fx.js';
 import { state } from '../state.js';
 import {
-  icon, esc, pageHeader, progress, empty, actions, modal, toast, debounce, gradeClass, fmtDate, pctColor, withLoading, skeleton, timeAgo,
+  icon, esc, pageHeader, progress, empty, actions, modal, toast, debounce, gradeClass, fmtDate, pctColor, withLoading, skeleton, timeAgo, art, award, scan, picTile, EX_ART,
 } from '../ui.js';
 
 const AI_EX = { pullups: 'pullups', pushups: 'pushups', plank: 'plank' }; // нормативы, которые можно считать камерой (тренировки по камере)
-const EX_ICON = { pullups: 'dumbbell', pushups: 'activity', plank: 'timer', sprint100: 'footprints', run1000: 'footprints', pistol: 'crosshair' };
 
 // =====================================================================================
 // Хаб «Подготовка»
@@ -16,40 +15,32 @@ export async function hub({ root, alive }) {
   const [{ skills: s }, courses] = await Promise.all([get('/api/skills'), get('/api/courses')]);
   if (!alive()) return;
   const cp = courses.courses.length ? Math.round(courses.courses.reduce((a, c) => a + c.pct, 0) / courses.courses.length) : 0;
-  const sectionLink = (href, ic, title, detail, pct = null) => `<a class="training-link" href="${href}">
-    <span class="training-symbol">${icon(ic, 22)}</span><span class="training-link-title"><strong>${title}</strong><span class="muted">${detail}</span></span>
-    ${pct == null ? '' : `<b class="training-link-metric">${pct}%</b>`}${icon('arrow-up-right', 18)}
-  </a>`;
+  const shot = s.shooting.items[0]?.display;
   root.innerHTML = `<div class="page training-workspace">
     ${pageHeader({ title: 'Подготовка', sub: 'Физические нормативы, проверка знаний и обучение' })}
-    <div class="training-start">
-      <section class="training-frame training-feature" aria-labelledby="prep-ai-title">
-        <div class="training-feature-copy training-feature-photo">
-          <img class="motion-photo" src="/img/arlan-training-in-motion.webp" alt="" width="1100" height="733" decoding="async">
-          <div class="training-feature-text">
-          <h2 id="prep-ai-title">Тренировки по камере</h2><p class="muted">Камера считает полные повторения и подсказывает, как встать в кадре.</p>
-          <a class="btn primary" href="#/fitness">Выбрать упражнение ${icon('arrow-up-right', 16)}</a>
-          </div>
-        </div>
-        <div class="training-feature-index">
-          <span class="training-index-label">${icon('chart-column', 17)} Профессиональные навыки</span>
-          <strong>${s.professional}<span>%</span></strong>
-          ${progress(s.professional)}
-          <a href="#/skills">Динамика навыков ${icon('arrow-up-right', 14)}</a>
-        </div>
+    <div class="as-bento">
+      <section class="as-card as-photo is-large as-span-7" aria-labelledby="prep-ai-title">
+        <div><h2 id="prep-ai-title">Тренировки по камере</h2><p>Камера считает полные повторения и подсказывает, как встать в кадре.</p>
+          <a class="btn" href="#/fitness">Выбрать упражнение ${icon('arrow-right', 18)}</a></div>
+        ${scan('pushup')}
       </section>
-      <section class="training-frame" aria-labelledby="prep-norm-title">
-        <h2 class="training-frame-title" id="prep-norm-title">Нормативы и тесты</h2>
-        ${sectionLink('#/prep/sport', 'dumbbell', 'Спорт', `Сдано ${s.sport.passed} из ${s.sport.total}`, s.sport.pct)}
-        ${sectionLink('#/prep/tests', 'file-check', 'Тесты', `Пройдено ${s.tests.passed} из ${s.tests.total}`, s.tests.pct)}
-        ${sectionLink('#/prep/shooting', 'crosshair', 'Стрельба', s.shooting.passed ? `Результат: ${esc(s.shooting.items[0].display)}` : 'Результат не введён', s.shooting.pct)}
+      <section class="as-card as-fill-sun as-level as-span-5" aria-labelledby="prep-skill-title">
+        <h2 id="prep-skill-title">Профессиональные навыки</h2>${award('badge', 'as-corner')}
+        <p class="as-big"><strong>${s.professional}</strong>%</p>${progress(s.professional, '', true)}
+        <a class="btn" href="#/skills">Динамика навыков</a>
       </section>
-      <section class="training-frame" aria-labelledby="prep-study-title">
-        <h2 class="training-frame-title" id="prep-study-title">Учебные материалы</h2>
-        ${sectionLink('#/prep/courses', 'graduation-cap', 'Курсы', 'Прогресс обучения', cp)}
-        ${sectionLink('#/prep/npa', 'scale', 'Библиотека НПА', 'Кодексы и законы РК')}
-        ${sectionLink('#/prep/faq', 'circle-question-mark', 'Вопросы и ответы', 'Ответы на частые вопросы')}
-      </section>
+    </div>
+    <h2 class="as-h2">Нормативы и тесты</h2>
+    <div class="as-pics">
+      ${picTile({ href: '#/prep/sport', picture: 'dumbbell', title: 'Спорт', text: `Сдано ${s.sport.passed} из ${s.sport.total}`, pct: s.sport.pct })}
+      ${picTile({ href: '#/prep/tests', picture: 'test', title: 'Тесты', text: `Пройдено ${s.tests.passed} из ${s.tests.total}`, pct: s.tests.pct })}
+      ${picTile({ href: '#/prep/shooting', picture: 'target', title: 'Стрельба', text: s.shooting.passed ? `Результат: ${shot}` : 'Результат не введён', pct: s.shooting.pct })}
+    </div>
+    <h2 class="as-h2">Учебные материалы</h2>
+    <div class="as-pics">
+      ${picTile({ href: '#/prep/courses', picture: 'course', title: 'Курсы', text: 'Прогресс обучения', pct: cp })}
+      ${picTile({ href: '#/prep/npa', picture: 'law', title: 'Библиотека НПА', text: 'Кодексы и законы РК' })}
+      ${picTile({ href: '#/prep/faq', picture: 'loupe', title: 'Вопросы и ответы', text: 'Ответы на частые вопросы' })}
     </div>
   </div>`;
 }
@@ -63,28 +54,24 @@ export async function sport({ root, alive }) {
   const sp = s.sport;
   root.innerHTML = `<div class="page training-workspace">
     ${pageHeader({ title: 'Спорт', sub: 'Нормативы физической подготовки', back: '#/prep' })}
-    <div class="training-split">
-      <section class="training-frame training-exercises" aria-labelledby="sport-exercises">
-        <h2 class="training-frame-title" id="sport-exercises">Упражнения</h2>
-        ${sp.items.map(i => `<article class="training-exercise">
-          <a class="ex-main" href="#/prep/sport/${i.id}">
-            <span class="training-symbol">${icon(EX_ICON[i.id], 23)}</span>
-            <div class="grow"><strong>${esc(i.title)}</strong><span class="training-exercise-meta muted">${i.value == null ? 'Не сдавалось' : `Последний результат: <b>${esc(i.display)}</b>`}</span>
-              ${progress(i.pct ?? 0, pctColor(i.pct ?? 0))}</div>
-            <span class="training-exercise-grade ${gradeClass(i.grade)}">${esc(i.grade || '—')}</span>
-          </a>
-          <div class="ex-btns">${AI_EX[i.id] ? `<a class="btn sm" href="#/fitness/${AI_EX[i.id]}">По камере</a>` : ''}<a class="btn sm ghost" href="#/prep/sport/${i.id}">Пройти вручную ${icon('arrow-up-right', 14)}</a></div>
-        </article>`).join('')}
+    <div class="as-bento">
+      <section class="as-card as-fill-sky as-level as-span-5" aria-labelledby="sport-total">
+        <h2 id="sport-total">Спортивные показатели</h2>${award('medal', 'as-corner')}
+        <p class="as-big"><strong>${sp.pct}</strong>%</p>${progress(sp.pct, '', true)}
+        <p class="as-note">Сдано нормативов: ${sp.passed} из ${sp.total}</p>
       </section>
-      <aside class="training-frame training-sport-summary" aria-label="Спортивные показатели">
-        <div class="training-summary-metric">
-          <span class="muted">Спортивные показатели</span><strong>${sp.pct}%</strong>${progress(sp.pct)}
-          <span class="muted small">Сдано нормативов: ${sp.passed} из ${sp.total}</span>
-        </div>
-        <a class="training-link" href="#/fitness"><span class="training-symbol">${icon('camera', 22)}</span><span class="training-link-title"><strong>Тренировки по камере</strong><span class="muted">Выбор упражнения и история</span></span>${icon('arrow-up-right', 18)}</a>
-        <a class="training-link" href="#/fitcard"><span class="training-symbol">${icon('heart-pulse', 22)}</span><span class="training-link-title"><strong>Физическая карта</strong><span class="muted">Результаты и сроки</span></span>${icon('arrow-up-right', 18)}</a>
-      </aside>
-    </div></div>`;
+      <div class="as-pics as-pics-two as-span-7">
+        ${picTile({ href: '#/fitness', picture: 'camera', title: 'Тренировки по камере', text: 'Выбор упражнения и история' })}
+        ${picTile({ href: '#/fitcard', picture: 'heart', title: 'Физическая карта', text: 'Результаты и сроки' })}
+      </div>
+    </div>
+    <h2 class="as-h2" id="sport-exercises">Упражнения</h2>
+    <div class="as-exs">${sp.items.map((i, n) => `<article class="as-ex">
+      <a class="as-ex-pic" href="#/prep/sport/${i.id}" tabindex="-1" aria-hidden="true">${scan(EX_ART[i.id] ?? 'timer')}</a>
+      <div class="as-ex-copy"><div class="as-ex-head"><h3>${esc(i.title)}</h3>${i.grade ? `<span class="as-grade ${gradeClass(i.grade)}">${esc(i.grade)}</span>` : ''}</div>
+        <p>${i.value == null ? 'Ещё не сдавалось' : `Последний результат: <b>${esc(i.display)}</b>`}</p>${progress(i.pct ?? 0, pctColor(i.pct ?? 0))}
+        <div class="as-ex-foot">${AI_EX[i.id] ? `<a class="btn sm primary" href="#/fitness/${AI_EX[i.id]}">${icon('camera', 16)} По камере</a>` : ''}<a class="btn sm" href="#/prep/sport/${i.id}">${AI_EX[i.id] ? 'Вручную' : 'Ввести результат'}</a></div></div>
+    </article>`).join('')}</div></div>`;
 }
 
 let timerHandle = null;
@@ -104,10 +91,10 @@ export async function sportRun({ root, params, alive }) {
     return isMMSS || t >= 60 ? `${m}:${sec.toFixed(1).padStart(4, '0')}` : sec.toFixed(1);
   };
   const draw = () => {
-    root.innerHTML = `<div class="page training-workspace training-manual">${pageHeader({ title: ex.title, sub: 'Ручное измерение', back: '#/prep/sport' })}
+    root.innerHTML = `<div class="page training-workspace training-manual">${pageHeader({ title: ex.title, sub: 'Ручное измерение', back: '#/prep/sport', picture: EX_ART[ex.id] })}
       <dl class="training-frame training-comparison" aria-label="Последний результат и норматив"><div><dt>Факт</dt><dd>${lastAccepted ? esc(lastAccepted.display) : '—'}</dd><span class="muted small">${lastAccepted ? fmtDate(lastAccepted.created_at) : 'Нет зачтённого результата'}</span></div><div><dt>Норматив</dt><dd>${esc(norm)}</dd><span class="muted small">100% шкалы</span></div></dl>
       <div class="training-split"><div>
-      ${AI_EX[ex.id] ? `<a class="card link fit-promo mb12" href="#/fitness/${AI_EX[ex.id]}"><span class="eic fit-ic">${icon('camera', 18)}</span><div class="grow"><div class="training-promo-title">Счётчик по камере</div><div class="muted small">${ex.input === 'time' ? 'Измерение времени удержания' : 'Подсчёт повторений'}. Результат можно записать в норматив</div></div>${icon('chevron-right', 20)}</a>` : ''}
+      ${AI_EX[ex.id] ? `<a class="card link fit-promo mb12" href="#/fitness/${AI_EX[ex.id]}">${art(EX_ART[ex.id], 'as-promo-mini', 720)}<div class="grow"><div class="training-promo-title">Счётчик по камере</div><div class="muted small">${ex.input === 'time' ? 'Измерение времени удержания' : 'Подсчёт повторений'}. Результат можно записать в норматив</div></div>${icon('chevron-right', 20)}</a>` : ''}
       <div class="card center training-counter">
         <p class="muted small">${esc(ex.hint)}</p>
         ${!isReps ? `<div class="seg mt12" style="max-width:300px;margin-inline:auto"><button data-act="mode" data-m="timer" class="${mode === 'timer' ? 'on' : ''}">Секундомер</button><button data-act="mode" data-m="manual" class="${mode === 'manual' ? 'on' : ''}">Вручную</button></div>` : `<div class="seg mt12" style="max-width:300px;margin-inline:auto"><button data-act="mode" data-m="counter" class="${mode === 'counter' ? 'on' : ''}">Счётчик</button><button data-act="mode" data-m="manual" class="${mode === 'manual' ? 'on' : ''}">Вручную</button></div>`}
@@ -182,7 +169,7 @@ export async function shooting({ root, alive }) {
   if (!alive()) return;
   const sh = sk.skills.shooting;
   root.innerHTML = `<div class="page training-workspace training-shooting">${pageHeader({ title: 'Стрельба', sub: 'Стрельба из пистолета', back: '#/prep' })}
-    <a class="card link fit-promo mb12" href="#/shooting/scan"><span class="eic fit-ic">${icon('crosshair', 28)}</span><div class="grow"><div style="font-weight:700">Подсчёт по фото мишени</div><div class="muted small">Сфотографируйте мишень, отметьте пробоины — очки посчитаются, результат можно отправить инструктору на зачёт</div></div>${icon('chevron-right', 20)}</a>
+    <a class="card link fit-promo mb12" href="#/shooting/scan">${art('camera', 'as-promo-mini')}<div class="grow"><div style="font-weight:700">Подсчёт по фото мишени</div><div class="muted small">Сфотографируйте мишень, отметьте пробоины — очки посчитаются, результат можно отправить инструктору на зачёт</div></div>${icon('chevron-right', 20)}</a>
     <div class="training-split"><div class="card"><div class="row between mb8"><span class="muted">Показатель стрельбы</span><b style="font-size:26px">${sh.pct}%</b></div>${progress(sh.pct, 'gold', true)}
       <p class="muted small mt8">${esc(hist.exercise.hint)} Результат вводится после зачётных стрельб.</p>
       <form class="form mt12" id="sf" novalidate><div class="grid3">${[1, 2, 3].map(i => `<div class="fgroup"><label>Серия ${i}</label><div class="inp"><input type="number" name="s${i}" min="0" max="10" inputmode="numeric" placeholder="0–10"></div></div>`).join('')}</div>
@@ -206,14 +193,16 @@ export async function shooting({ root, alive }) {
 // =====================================================================================
 // Тесты
 // =====================================================================================
+const TEST_ART = { constitution: 'law', law: 'badge', service: 'badge', ethics: 'certificate', corruption: 'lock', anticorruption: 'lock' };
 export async function tests({ root, alive }) {
   const { subjects } = await get('/api/quiz');
   if (!alive()) return;
   root.innerHTML = `<div class="page training-workspace training-tests">${pageHeader({ title: 'Тесты', sub: 'Проверьте знания — результат попадёт в профиль', back: '#/prep' })}
-    <div class="training-frame training-matrix training-studies">${subjects.map(s => `<a class="training-exercise-tile" href="#/prep/tests/${s.id}"><div class="row"><span class="training-symbol">${icon('file-check', 24)}</span>
-      <div class="grow"><div style="font-weight:650">${esc(s.title)}</div><div class="muted small">${esc(s.desc)}</div></div></div>
-      <div class="row between mt12 small"><span class="muted">${s.total} вопросов · попыток: ${s.attempts}</span>${s.last ? `<span class="chip ${s.last.score / s.last.total >= .7 ? 'green' : 'gold'}">Последний: ${s.last.score}/${s.last.total}</span>` : '<span class="chip">Не пройден</span>'}</div>
-      <span class="btn primary block mt12">${s.last ? 'Пройти снова' : 'Начать тест'}</span></a>`).join('')}</div>
+    <div class="as-studies" data-count="${subjects.length}">${subjects.map((s, n) => `<a class="as-study" href="#/prep/tests/${s.id}">
+      ${art(TEST_ART[s.id] ?? ['test', 'law', 'badge', 'certificate'][n % 4])}
+      <span class="as-study-copy"><strong>${esc(s.title)}</strong><small>${esc(s.desc)}</small>
+        <span class="as-study-meta"><span>${s.total} вопросов</span><span>попыток: ${s.attempts}</span>${s.last ? `<b>${s.last.score} из ${s.last.total}</b>` : ''}</span></span>
+      <span class="btn ${s.last ? '' : 'primary'}">${s.last ? 'Пройти снова' : 'Начать тест'}</span></a>`).join('')}</div>
     ${toolSection('Проверка бумажных бланков', ['exam'])}</div>`;
 }
 
@@ -225,7 +214,7 @@ export async function quiz({ root, params, alive }) {
   const draw = (focusQuestion = false) => {
     const cur = q.questions[idx];
     const selected = answers.get(cur.id);
-    root.innerHTML = `<div class="page training-workspace training-quiz">${pageHeader({ title: q.title, sub: `Вопрос ${idx + 1} из ${total}`, back: '#/prep/tests' })}
+    root.innerHTML = `<div class="page training-workspace training-quiz">${pageHeader({ title: q.title, sub: `Вопрос ${idx + 1} из ${total}`, back: '#/prep/tests', picture: TEST_ART[params.subject] })}
       <section class="training-frame training-question" aria-labelledby="training-question-title">
         ${progress((idx / total) * 100)}
         <h2 id="training-question-title" tabindex="-1">${esc(cur.q)}</h2>
@@ -267,7 +256,7 @@ export async function quiz({ root, params, alive }) {
     again: () => quiz({ root, params, alive }),
   });
   function result(r) {
-    root.innerHTML = `<div class="page training-workspace training-quiz">${pageHeader({ title: 'Результат', sub: q.title, back: '#/prep/tests' })}
+    root.innerHTML = `<div class="page training-workspace training-quiz">${pageHeader({ title: 'Результат', sub: q.title, back: '#/prep/tests', picture: r.pct >= 70 ? 'trophy' : 'course' })}
       <div class="training-split training-quiz-results"><section class="card center"><div class="muted">Правильных ответов</div><div class="result-pop"><div class="big ${gradeClass(r.grade)}">${r.score} / ${r.total}</div><span class="chip ${r.pct >= 70 ? 'green' : 'gold'}" style="font-size:14px">${r.grade} · ${r.pct}%</span></div>
         <div class="delta-bar mt16"><span class="small muted nowrap">Шкала «Тесты»</span><div class="grow">${progress(r.after, '', true)}</div><b>${r.before}% → ${r.after}%</b></div>
         <div class="row mt16" style="justify-content:center"><button class="btn" data-act="again">${icon('rotate-ccw', 16)} Пройти снова</button><a class="btn primary" href="#/skills">${icon('chart-column', 16)} К навыкам</a></div></section>
@@ -290,11 +279,17 @@ export async function quiz({ root, params, alive }) {
 // =====================================================================================
 // Курсы
 // =====================================================================================
+/** Обложка курса по его значку из базы. */
+const COURSE_ART = { shield: 'badge', 'shield-check': 'badge', 'message-circle': 'chat', 'messages-square': 'chat', handshake: 'chat', users: 'people', scale: 'law', gavel: 'law', 'heart-pulse': 'heart', 'heart-handshake': 'heart', dumbbell: 'dumbbell', activity: 'dumbbell', languages: 'megaphone', lock: 'lock', 'lock-keyhole': 'lock', crosshair: 'target' };
 export async function mountCourses(el) {
   const { courses } = await get('/api/courses');
-  el.innerHTML = `<div class="training-frame training-matrix training-studies">${courses.map(c => `<a class="training-exercise-tile" href="#/prep/courses/${c.id}"><div class="row"><span class="training-symbol">${icon(c.icon, 24)}</span>
-    <div class="grow"><div style="font-weight:650;line-height:1.3">${esc(c.title)}</div><div class="muted small">${c.hours} ч · ${c.lessons} уроков · ${esc(c.level)}</div></div></div>
-    <div class="row mt12"><div class="grow">${progress(c.pct)}</div><b class="small">${c.pct}%</b></div></a>`).join('')}</div>`;
+  // Начатый курс стоит первым и крупнее остальных
+  const lead = courses.filter(c => c.pct > 0 && c.pct < 100).sort((a, b) => b.pct - a.pct)[0];
+  const list = lead ? [lead, ...courses.filter(c => c !== lead)] : courses;
+  el.innerHTML = `<div class="as-studies">${list.map((c, n) => `<a class="as-study ${c === lead ? 'is-lead' : ''}" href="#/prep/courses/${c.id}">
+    ${art(COURSE_ART[c.icon] ?? 'course')}
+    <span class="as-study-copy"><strong>${esc(c.title)}</strong><span class="as-study-meta"><span>${c.hours} ч</span><span>${c.lessons} уроков</span><span>${esc(c.level)}</span></span></span>
+    <span class="as-pic-pct"><b>${c.pct}%</b><span class="as-pic-bar" aria-hidden="true"><i style="width:${c.pct}%"></i></span></span></a>`).join('')}</div>`;
 }
 export async function courses({ root }) {
   root.innerHTML = `<div class="page training-workspace training-courses">${pageHeader({ title: 'Курсы', sub: 'Обучение и повышение квалификации', back: '#/prep' })}<div id="cl">${skeleton(3)}</div></div>`;
@@ -306,12 +301,12 @@ export async function course({ root, params, alive }) {
   if (!alive()) return;
   let prog = r.progress; const c = r.course;
   const draw = () => {
-    root.innerHTML = `<div class="page training-workspace training-course">${pageHeader({ title: c.title, back: '#/prep/courses', right: `<button class="iconbtn" data-act="bm" aria-label="В избранное">${icon('star', 20)}</button>` })}
+    root.innerHTML = `<div class="page training-workspace training-course">${pageHeader({ title: c.title, back: '#/prep/courses', picture: COURSE_ART[c.icon], right: `<button class="iconbtn" data-act="bm" aria-label="В избранное">${icon('star', 20)}</button>` })}
       <div class="training-split training-course-layout"><article class="card"><h2>О курсе</h2><p class="muted">${esc(c.summary)}</p><div class="row wrap mt12"><span class="chip purple">${icon('clock', 14)} ${c.hours} ч</span><span class="chip">${esc(c.level)}</span><span class="chip blue">${c.lessons.length} уроков</span></div>
         <div class="row mt16"><div class="grow">${progress(prog.pct, '', true)}</div><b>${prog.pct}%</b></div></article>
       <section><h2 class="training-list-title">Уроки</h2>
-      <div class="card tight">${c.lessons.map((l, i) => { const d = prog.done.includes(i); return `<div class="lesson"><button class="tcheck" data-act="lesson" data-i="${i}" data-d="${d ? 0 : 1}" aria-label="Отметить пройденным" style="width:26px;height:26px;border-radius:8px;border:1.5px solid ${d ? 'var(--green)' : 'var(--line2)'};background:${d ? 'var(--green)' : 'rgba(255,255,255,.04)'};color:${d ? '#04261a' : 'transparent'};display:grid;place-items:center;flex:none">${icon('check', 16)}</button>
-        <div class="grow"><div style="font-weight:600;${d ? 'color:var(--muted)' : ''}">${i + 1}. ${esc(l.title)}</div><div class="small muted mt8">${esc(l.text)}</div></div></div>`; }).join('')}</div>
+      <div class="card tight">${c.lessons.map((l, i) => { const d = prog.done.includes(i); return `<div class="lesson"><button type="button" class="as-check ${d ? 'is-done' : ''}" data-act="lesson" data-i="${i}" data-d="${d ? 0 : 1}" aria-pressed="${d}" aria-label="Урок ${i + 1} пройден">${icon('check', 18)}</button>
+        <div class="grow"><strong>${i + 1}. ${esc(l.title)}</strong><p>${esc(l.text)}</p></div></div>`; }).join('')}</div>
       ${prog.pct === 100 ? `<div class="alert ok mt16">${icon('circle-check', 20)}<span>Курс пройден. Прогресс учтён в разделе «Доп. навыки».</span></div>` : ''}</section></div></div>`;
   };
   draw();
@@ -347,6 +342,6 @@ export async function faq({ root, alive }) {
   const { items } = await get('/api/faq');
   if (!alive()) return;
   root.innerHTML = `<div class="page training-workspace training-faq">${pageHeader({ title: 'Вопросы и ответы', back: '#/prep' })}<div class="training-split"><div class="card tight">${items.map((x, i) => `<button class="acc-q" data-act="acc" data-i="${i}" aria-expanded="false"><span>${esc(x.q)}</span>${icon('chevron-down', 20)}</button><div class="acc-a hidden" id="a${i}">${esc(x.a)}</div>`).join('')}</div>
-    <aside class="card training-faq-help"><h2>Остался вопрос?</h2><a class="btn sm primary" href="#/assistant">Спросить помощника ${icon('arrow-up-right', 16)}</a></aside></div></div>`;
+    <aside class="card training-faq-help">${art('question')}<h2>Остался вопрос?</h2><a class="btn sm primary" href="#/assistant">Спросить помощника ${icon('arrow-up-right', 16)}</a></aside></div></div>`;
   actions(root, { acc: (b) => { const a = root.querySelector(`#a${b.dataset.i}`); const open = a.classList.toggle('hidden'); b.setAttribute('aria-expanded', String(!open)); } });
 }

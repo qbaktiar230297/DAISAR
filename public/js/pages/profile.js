@@ -1,20 +1,19 @@
 import { get, post, patch, del, uploadRaw } from '../api.js';
 import { state, go, loadMeta } from '../state.js';
 import {
-  icon, esc, avatar, progress, field, readForm, clearErrors, showFieldError, bindClearOnInput, toast, modal, confirmDialog, actions, withLoading, empty,
-  pageHeader, prepareImage, fmtDate, timeAgo, today, ROLE_RU, AWARD_RU, AWARD_ICON, AWARD_ONE, pctColor, skeleton,
+  icon, esc, avatar, progress, field, readForm, clearErrors, showFieldError, bindClearOnInput, toast, modal, confirmDialog, actions, withLoading, empty, pageHeader, prepareImage, fmtDate, timeAgo, today, ROLE_RU, AWARD_RU, AWARD_ONE, skeleton, art,
 } from '../ui.js';
 import {
   personalFormHTML, bindPersonalForm, validatePersonal, serviceFieldsHTML, openAwardForm, openAwardViewer, awardThumb,
 } from '../components.js';
 import { refreshShellUser } from '../app.js';
-import { ring } from '../fx.js';
+import { awardArt } from '../fx.js';
 import { mountDocs } from './activity.js';
 import { mountNpa, mountCourses } from './prep.js';
 
 const RAIL = [
-  ['npa', 'НПА', 'scale', 'r-npa'], ['plan', 'План', 'folder-check', 'r-plan'], ['notes', 'Заметки', 'notebook-pen', 'r-notes'],
-  ['courses', 'Курсы', 'graduation-cap', 'r-courses'], ['favs', 'Избранное', 'star', 'r-favs'], ['docs', 'Документы', 'file-text', 'r-docs'],
+  ['npa', 'НПА', 'law'], ['plan', 'План', 'tasks'], ['notes', 'Заметки', 'test'],
+  ['courses', 'Курсы', 'course'], ['favs', 'Избранное', 'star'], ['docs', 'Документы', 'folder'],
 ];
 const PANEL_TITLE = { npa: 'Нормативные правовые акты', plan: 'Личный план', notes: 'Заметки', courses: 'Курсы', favs: 'Избранное', docs: 'Документы' };
 const decimal = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -44,18 +43,14 @@ async function drawProfile(ctx, id, panel, { preview = false } = {}) {
   const savedTab = sessionStorage.getItem('arlan_proftab');
   let tab = tabs.some(([key]) => key === savedTab) ? savedTab : 'education';
 
-  const rail = isMe ? `<nav class="rail" aria-label="Разделы профиля">${RAIL.map(([k, l, ic, cls]) => `<a href="#/profile/${k}" class="${cls} ${panel === k ? 'on' : ''}" ${panel === k ? 'aria-current="page"' : ''}>${icon(ic, 18)}<span>${l}</span></a>`).join('')}</nav>` : '';
+  const rail = isMe ? `<nav class="as-quick" aria-label="Разделы профиля">${RAIL.map(([k, l, picture]) => `<a href="#/profile/${k}" ${panel === k ? 'aria-current="page"' : ''}>${art(picture)}<span>${l}</span></a>`).join('')}</nav>` : '';
 
-  const heroPhoto = u.avatar_url ? `<div class="photo" style="background-image:url('${esc(u.avatar_url)}')"></div>` : `<div class="photo empty-photo">${icon('user-round', 110)}</div>`;
-  const hero = `<div class="hero profile-identity">
-    <div class="profile-photo">${heroPhoto}${isMe ? `<button class="btn sm icon cam" data-act="avatar" aria-label="Сменить фото">${icon('camera', 18)}</button><input type="file" accept="image/*" class="sr" id="avf" aria-label="Выбрать фото профиля" tabindex="-1">` : ''}</div>
-    <div class="txt">
-      <h2 class="cap">${esc(u.full_name)}</h2>
-      <div class="rank">${esc(u.rank || ROLE_RU[u.role])}</div>
-      ${u.position ? `<div class="small muted mt8">${esc(u.position)}</div>` : ''}
-      ${u.department ? `<div class="tiny muted">${esc(u.department)}</div>` : ''}
-      <div class="work-meta mt8"><span>${ROLE_RU[u.role]}</span>${['employee', 'leader'].includes(u.role) ? (u.verified ? '<span class="work-meta-separator" aria-hidden="true">·</span><span>Статус подтверждён</span>' : '<span class="work-meta-separator" aria-hidden="true">·</span><span class="work-urgent">Статус не подтверждён</span>') : ''}</div></div>
-  </div>`;
+  const verified = ['employee', 'leader'].includes(u.role) ? `<span class="${u.verified ? 'is-ok' : 'is-wait'}">${icon(u.verified ? 'badge-check' : 'clock', 16)} ${u.verified ? 'Статус подтверждён' : 'Статус не подтверждён'}</span>` : '';
+  const hero = `<div class="as-id">
+    <div class="as-id-photo">${u.avatar_url ? `<img src="${esc(u.avatar_url)}" alt="">` : avatar(u, 'xl')}${isMe ? `<button class="iconbtn" data-act="avatar" aria-label="Сменить фото">${icon('camera', 20)}</button><input type="file" accept="image/*" class="sr" id="avf" aria-label="Выбрать фото профиля" tabindex="-1">` : ''}</div>
+    <div class="as-id-text"><h1>${esc(u.full_name)}</h1>
+      <p><strong>${esc(u.rank || ROLE_RU[u.role])}</strong>${u.position ? `, ${esc(u.position.charAt(0).toLowerCase() + u.position.slice(1))}` : ''}</p>
+      ${u.department ? `<p>${esc(u.department)}</p>` : ''}<div class="as-id-tags"><span>${ROLE_RU[u.role]}</span>${verified}</div></div>`;
 
   const visIcon = (k) => (isMe && !u.visibility[k] ? ` ${icon('lock', 11)}` : '');
   const segHTML = () => `<div class="seg mt12 profile-detail-tabs" role="tablist" aria-label="Сведения профиля">${tabs.map(([k, l]) => `<button type="button" role="tab" id="profile-tab-${k}" aria-controls="tabbody" aria-selected="${k === tab}" tabindex="${k === tab ? 0 : -1}" data-act="tab" data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}${visIcon(k)}</button>`).join('')}</div>`;
@@ -85,13 +80,13 @@ async function drawProfile(ctx, id, panel, { preview = false } = {}) {
 
   const counts = data.awards.counts;
   const awardsSection = !data.awards.visible ? lockedCard('Награды и достижения', false) : `
-    <div class="work-frame profile-award-types">${['medal', 'prize', 'badge', 'certificate'].map(t => `<a href="#/awards?type=${t}&user=${u.id}">${icon(AWARD_ICON[t], 16)}<span>${AWARD_RU[t]}</span><strong>${counts[t]}</strong></a>`).join('')}</div>
-    ${data.awards.latest.length ? `<div class="award-strip profile-recent-awards mt12">${data.awards.latest.map(a => `<button class="mini" data-act="open-award" data-id="${a.id}" title="${esc(a.title)}">${awardThumb(a)}<span>${esc(a.title)}</span></button>`).join('')}</div>` : (isMe ? `<div class="empty">${icon('medal', 34)}<div>Добавьте награды — их увидят другие пользователи</div></div>` : '')}`;
+    <div class="as-award-types">${['medal', 'prize', 'badge', 'certificate'].map(t => `<a href="#/awards?type=${t}&user=${u.id}">${awardArt(t)}<strong>${counts[t]}</strong><span>${AWARD_RU[t]}</span></a>`).join('')}</div>
+    ${data.awards.latest.length ? `<div class="award-strip profile-recent-awards mt12">${data.awards.latest.map(a => `<button class="mini" data-act="open-award" data-id="${a.id}" title="${esc(a.title)}">${awardThumb(a)}<span>${esc(a.title)}</span></button>`).join('')}</div>` : (isMe ? empty('medal', 'Добавьте награды — их увидят другие пользователи') : '')}`;
 
   const sk = data.skills;
-  const bar = (label, pct, color, tick) => `<a class="bar" href="#/skills?user=${u.id}"><div class="top"><span class="tick ${tick}">${icon('check', 20)}</span><span>${label}</span><span class="pct">${pct == null ? '—' : pct}${pct == null ? '' : '<small>%</small>'}</span></div>${progress(pct ?? 0, color)}</a>`;
-  const barsSection = !data.skills_visible ? lockedCard('Показатели', false) : `<div class="bars">
-    ${bar('Профессиональные навыки', sk.professional, 'green', '')}${bar('Служебные показатели', sk.service.pct, '', 'y')}${bar('Доп. навыки', sk.extra.pct, 'gold', 'y')}</div>`;
+  const bar = (label, pct, color) => `<a class="as-profile-bar" href="#/skills?user=${u.id}"><span>${label}</span><b>${pct == null ? '—' : `${pct}%`}</b>${progress(pct ?? 0, color)}</a>`;
+  const barsSection = !data.skills_visible ? lockedCard('Показатели', false) : `<div class="card as-profile-bars">
+    ${bar('Профессиональные навыки', sk.professional, '')}${bar('Служебные показатели', sk.service.pct, 'gold')}${bar('Доп. навыки', sk.extra.pct, 'red')}</div>`;
 
   const tips = [];
   if (isMe && sk) {
@@ -101,9 +96,8 @@ async function drawProfile(ctx, id, panel, { preview = false } = {}) {
     if ((data.completeness ?? 100) < 80) tips.push(`Профиль заполнен на ${data.completeness}% — <a href="#/profile/edit">дополните данные</a>.`);
     if (sk.extra.skills.length === 0) tips.push('Укажите дополнительные навыки (языки, вождение и др.) в «Отчёте».');
   }
-  const analytics = isMe && sk ? `<div class="panel-title"><span>Рекомендации по подготовке</span></div>
-    <div class="card advice"><ul class="tips">${tips.slice(0, 3).map(t => `<li>${t}</li>`).join('')}</ul>
-      <a class="btn" href="#/skills">Посмотреть отчёт ${icon('chevron-right', 16)}</a></div>` : '';
+  const analytics = isMe && sk ? `<section class="as-card as-photo as-advice"><div><h2>Что подтянуть</h2><ul>${tips.slice(0, 3).map(t => `<li>${t}</li>`).join('')}</ul>
+      <a class="btn" href="#/skills">Посмотреть отчёт</a></div>${art('pushup')}</section>` : '';
 
   const actionsRow = isMe ? '' : `<div class="row wrap mt12">
     <a class="btn primary grow" href="#/messages/${u.id}">${icon('message-square', 18)} Написать</a>
@@ -112,25 +106,24 @@ async function drawProfile(ctx, id, panel, { preview = false } = {}) {
     ${u.show_contacts && (u.email || u.phone) ? `<div class="card tight mt12"><div class="info-grid">${u.phone ? kv('Телефон', u.phone) : ''}${u.email ? kv('E-mail', u.email) : ''}</div></div>` : ''}`;
 
   const awardsTotal = Object.values(counts).reduce((a, b) => a + b, 0);
-  const statRow = (data.awards.visible || data.skills_visible) ? `<dl class="stat-row">
-    <div class="s"><dt>Уровень</dt><dd>${data.skills_visible ? `${decimal.format(sk.level)} / 10` : '—'}</dd></div>
-    <div class="s"><dt>Награды</dt><dd>${data.awards.visible ? awardsTotal : '—'}</dd></div>
-    <div class="s"><dt>Навыки</dt><dd>${data.skills_visible ? sk.professional + '%' : '—'}</dd></div></dl>` : '';
+  const statRow = (data.awards.visible || data.skills_visible) ? `<dl class="as-id-nums">
+    <div class="as-fill-sky"><dt>Уровень</dt><dd>${data.skills_visible ? decimal.format(sk.level) : '—'}</dd></div>
+    <div class="as-fill-sun"><dt>Награды</dt><dd>${data.awards.visible ? awardsTotal : '—'}</dd></div>
+    <div class="as-fill-tulip"><dt>Навыки</dt><dd>${data.skills_visible ? sk.professional + '%' : '—'}</dd></div></dl>` : '';
   const compl = isMe && data.completeness < 100 ? `<div class="card compl mt12"><div class="row between"><b>Профиль заполнен на ${data.completeness}%</b><a class="small" href="#/profile/edit">Заполнить</a></div>${progress(data.completeness, data.completeness >= 80 ? 'green' : 'gold')}
-    <div class="row wrap mt8" style="gap:6px">${(data.missing || []).slice(0, 8).map(m => `<a class="chip" href="${esc(m.link)}">${icon('plus', 12)} ${esc(m.label)}</a>`).join('')}</div></div>` : '';
+    <div class="row wrap mt8" style="gap:6px">${(data.missing || []).slice(0, 8).map(m => `<a class="chip blue" href="${esc(m.link)}">${icon('plus', 12)} ${esc(m.label)}</a>`).join('')}</div></div>` : '';
   const overview = `<div class="profile-detail-card"><h2>Сведения</h2>${segHTML()}<div id="tabbody" role="tabpanel" aria-labelledby="profile-tab-${tab}">${panelBody()}</div></div>${actionsRow}`;
   const right = `<div class="panel-title"><span>Награды и достижения</span>${isMe ? `<button class="btn sm" data-act="add-award" aria-label="Добавить награду">${icon('plus', 16)}<span class="hide-m">Добавить</span></button>` : ''}</div>${awardsSection}
     <div class="panel-title"><span>Показатели</span></div>${barsSection}`;
 
   const head = panel
-    ? pageHeader({ title: PANEL_TITLE[panel], back: '#/profile' })
-    : `<div class="phead"><a class="iconbtn" href="${isMe ? '#/' : preview ? '#/settings' : '#/people'}" aria-label="Назад">${icon('arrow-left', 20)}</a><div class="titles"><h1>Профиль</h1></div><button class="iconbtn" data-act="print" aria-label="Личное дело (печать / PDF)" title="Личное дело (печать / PDF)">${icon('printer', 20)}</button>${isMe ? `<a class="iconbtn" href="#/settings" aria-label="Настройки">${icon('settings', 22)}</a>` : ''}</div>`;
+    ? pageHeader({ title: PANEL_TITLE[panel], back: '#/profile', picture: RAIL.find(([key]) => key === panel)[2] })
+    : `<header class="as-cover" data-sky="day" data-living="steppe" data-crop-narrow="0.80 0.5"><img class="as-hero-scene" src="/img/scene/steppe.webp" alt="" width="2200" height="1100"><canvas aria-hidden="true"></canvas>
+      <div class="as-cover-tools"><a class="iconbtn" href="${isMe ? '#/' : preview ? '#/settings' : '#/people'}" aria-label="Назад">${icon('arrow-left', 20)}</a><span></span><button class="iconbtn" data-act="print" aria-label="Личное дело (печать / PDF)" title="Личное дело (печать / PDF)">${icon('printer', 20)}</button>${isMe ? `<a class="iconbtn" href="#/settings" aria-label="Настройки">${icon('settings', 22)}</a>` : ''}</div></header>`;
 
   root.innerHTML = `<div class="page work-page profile-page">${head}
     ${preview ? `<div class="alert info mb12">${icon('eye', 18)}<span class="grow">Режим просмотра: так ваш профиль видят другие пользователи.</span><a class="btn sm" href="#/settings">Настройки</a></div>` : ''}
-    ${panel ? '' : `<div class="profile-masthead ${statRow ? '' : 'profile-masthead-single'}">
-      ${hero}${statRow ? `<div class="profile-stat-panel work-frame"><h2 class="work-frame-head">Показатели профиля</h2>${statRow}</div>` : ''}
-    </div>`}
+    ${panel ? '' : `${hero}${statRow}</div>`}
     <div class="prof ${isMe ? '' : 'norail'}">${rail}<div class="prof-main">
       ${panel ? `<div id="panel">${skeleton(3)}</div>` : `<div class="prof-body"><div class="lcol">${overview}${compl}</div><div class="rcol">${right}${analytics}</div></div>`}
     </div></div></div>`;
@@ -260,7 +253,7 @@ async function mountPlan(el) {
     const done = items.filter(i => i.done).length;
     el.innerHTML = `<div class="card"><div class="row between small muted mb8"><span>Выполнено ${done} из ${items.length}</span><b style="color:var(--text)">${items.length ? Math.round(done / items.length * 100) : 0}%</b></div>${progress(items.length ? done / items.length * 100 : 0, 'green')}</div>
       <form class="card mt12 form" id="pf" novalidate><div class="grid2" style="grid-template-columns:1fr 150px">${field({ name: 'title', placeholder: 'Новая цель или шаг плана', maxlength: 160 })}${field({ name: 'due', type: 'date', value: '' })}</div><button class="btn primary" type="submit">${icon('plus', 18)} Добавить</button></form>
-      <div class="card mt12 tight">${items.length ? items.map(i => `<div class="li"><button class="tcheck task ${i.done ? 'done' : ''}" style="padding:0;width:26px;height:26px;border-radius:8px;border:1.5px solid var(--line2);background:${i.done ? 'var(--green)' : 'rgba(255,255,255,.04)'};color:${i.done ? '#04261a' : 'transparent'};display:grid;place-items:center" data-act="toggle" data-id="${i.id}" data-done="${i.done ? 0 : 1}" aria-label="Отметить">${icon('check', 16)}</button>
+      <div class="card mt12 tight">${items.length ? items.map(i => `<div class="li"><button type="button" class="as-check ${i.done ? 'is-done' : ''}" data-act="toggle" data-id="${i.id}" data-done="${i.done ? 0 : 1}" aria-pressed="${Boolean(i.done)}" aria-label="Цель «${esc(i.title)}» выполнена">${icon('check', 18)}</button>
         <div class="grow"><div style="${i.done ? 'text-decoration:line-through;color:var(--muted)' : ''}">${esc(i.title)}</div>${i.due ? `<div class="tiny ${!i.done && i.due < today() ? 'grade-bad' : 'muted'}">до ${fmtDate(i.due)}</div>` : ''}</div>
         <button class="btn sm icon danger" data-act="del" data-id="${i.id}" aria-label="Удалить">${icon('trash-2', 16)}</button></div>`).join('') : empty('folder-check', 'План пуст. Добавьте первую цель.')}</div>`;
     const f = el.querySelector('#pf'); bindClearOnInput(f);
@@ -311,8 +304,8 @@ async function mountNotes(el) {
 async function mountFavs(el) {
   const draw = async () => {
     const { items } = await get('/api/bookmarks');
-    const ic = { user: 'user', npa: 'scale', course: 'graduation-cap' }, lab = { user: 'Профиль', npa: 'НПА', course: 'Курс' };
-    el.innerHTML = `<div class="card tight">${items.length ? items.map(b => `<div class="li"><span class="tile-ic" style="width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:rgba(47,123,255,.15);color:#6aaeff;flex:none">${icon(ic[b.kind], 22)}</span>
+    const picture = { user: 'idcard', npa: 'law', course: 'course' }, lab = { user: 'Профиль', npa: 'НПА', course: 'Курс' };
+    el.innerHTML = `<div class="card tight">${items.length ? items.map(b => `<div class="li">${art(picture[b.kind], 'as-row-pic')}
       <a class="grow" href="${esc(b.link)}" style="color:inherit"><div style="font-weight:600">${esc(b.title)}</div><div class="tiny muted">${lab[b.kind]}</div></a>
       <button class="btn sm icon" data-act="rm" data-kind="${b.kind}" data-ref="${esc(b.ref)}" aria-label="Убрать">${icon('x', 16)}</button></div>`).join('') : empty('star', 'Здесь появятся сохранённые профили, курсы и документы НПА')}</div>`;
   };

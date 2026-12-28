@@ -4,7 +4,7 @@ import { awardArt } from './fx.js';
 import { state, loadMeta } from './state.js';
 import {
   icon, esc, field, chk, modal, confirmDialog, toast, uploadZone, readForm, clearErrors, showFieldError, bindClearOnInput, maskPhone, maskDigits,
-  AWARD_RU, AWARD_ONE, AWARD_ICON, fmtDate, today, fmtBytes, actions,
+  AWARD_RU, AWARD_ONE, AWARD_ICON, fmtDate, today, fmtBytes, actions, art,
 } from './ui.js';
 
 // ---------------------------------------------------------------------------------------------
@@ -107,7 +107,7 @@ export function openAwardViewer(a, { canEdit = false, onChange = () => {} } = {}
 export function openAwardForm({ award = null, type = 'medal', draft = null, onSaved = () => {} } = {}) {
   let curType = award?.type || type;
   let photoZone, scanZone;
-  const typeBtns = () => Object.entries(AWARD_ONE).map(([k, l]) => `<button type="button" data-type="${k}" class="${k === curType ? 'on' : ''}">${awardArt(k, 30)}<span>${l}</span></button>`).join('');
+  const typeBtns = () => Object.entries(AWARD_ONE).map(([k, l]) => `<button type="button" data-type="${k}" class="${k === curType ? 'on' : ''}">${awardArt(k)}<span>${l}</span></button>`).join('');
   const m = modal({
     title: award ? 'Изменить награду' : 'Добавить награду',
     html: `<form class="form" novalidate>
@@ -199,7 +199,7 @@ export function docRowHTML(d, reviewPending = false) {
   const soon = d.expires && new Date(d.expires) < new Date(Date.now() + 60 * 86400000);
   const expired = d.expires && new Date(d.expires) < new Date();
   return `<div class="li">
-    <span class="doc-type-mark">${icon(d.file?.mime === 'application/pdf' ? 'file-text' : 'image', 18)}</span>
+    ${art(d.file?.mime === 'application/pdf' ? 'certificate' : 'folder', 'as-row-pic')}
     <div class="grow"><div style="font-weight:600" class="ellipsis">${esc(d.title)}</div>
       <div class="muted tiny">${esc(d.category)}${d.file ? ' · ' + fmtBytes(d.file.size) : ''}${d.expires ? ` · до ${fmtDate(d.expires)}` : ''}</div>
       ${expired ? '<span class="doc-expiry is-expired tiny">Срок истёк</span>' : soon ? '<span class="doc-expiry tiny">Срок скоро истечёт</span>' : ''}
