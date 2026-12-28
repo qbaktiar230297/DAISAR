@@ -540,7 +540,7 @@ ok(modelOrder('auto', { memory: 16 })[0] === 'full' && modelOrder('auto', { memo
   ok(st.week.workouts === 2 && st.week.reps === 45 && st.month.workouts === 3 && st.month.reps === 75, 'статистика: 7 и 30 дней');
   ok(st.last.exercise === 'abs' && st.perDay.length === 7, 'статистика: последняя тренировка и 7 дней');
   ok(near(resolveConfig('pushups', 'strict').bodyLineMin, 164) && resolveConfig('pushups', 'standard').bodyLineMin === 158 && resolveConfig('abs', 'strict').situp.lift === 55 && resolveConfig('abs', 'strict').situp.scale === 90, 'конфигурация: режимы переопределяют пороги');
-  ok(Object.keys(EXERCISES).length === 6 && EXERCISES.abs.variants.crunch && EXERCISES.abs.variants.situp && EXERCISES.plank.unit === 'sec', 'пять упражнений с повторениями + планка (секунды); у пресса два варианта');
+  ok(Object.keys(EXERCISES).length === 8 && EXERCISES.rope.oneMode && EXERCISES.lunges.oneMode && EXERCISES.abs.variants.crunch && EXERCISES.abs.variants.situp && EXERCISES.plank.unit === 'sec', 'пять упражнений с повторениями + планка (секунды); у пресса два варианта');
 }
 
 // ============== планка (AI-счётчик нормативов): секунды удержания ==============

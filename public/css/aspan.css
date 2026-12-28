@@ -572,6 +572,8 @@ html:has(.as-shell) { scroll-padding-top: 88px; }
 .as-plan-day.is-now { background: var(--sky); color: #fff; } .as-plan-day.is-now h3 { color: #fff; } .as-plan-day.is-now summary small { color: #fff; } .as-plan-day.is-now .as-plan-no { background: var(--sun); color: var(--ink); } .as-plan-day.is-now li > a { background: rgb(255 255 255 / .13); color: #fff; } .as-plan-day.is-now li > a:hover { background: rgb(255 255 255 / .2); } .as-plan-day.is-now li :is(b, small) { color: #fff; } .as-plan-day.is-now .as-ticks i { background: rgb(255 255 255 / .32); } .as-plan-day.is-now .as-ticks i.is-on { background: var(--sun); } .as-plan-day.is-now > .btn { background: #fff; color: var(--sky-deep); }
 .as-plan-day.is-over .as-plan-no { background: var(--green); color: #fff; }
 
+@media (min-width: 1240px) { .fit-hub .as-exs { grid-template-columns: repeat(4, minmax(0, 1fr)); } .fit-hub .as-ex-pic { height: 188px; } .fit-hub .as-ex-copy { padding: 16px 20px 20px; } .fit-hub .as-ex h3 { font-size: 21px; } }
+
 /* ---------- подходы, отдых и нормативы на табло ---------- */
 .as-sets, .as-marks { display: flex; flex-wrap: wrap; gap: 7px; margin: 0 0 14px; padding: 0; list-style: none; } :is(.as-sets, .as-marks)[hidden] { display: none; }
 .as-sets li { display: grid; place-items: center; min-width: 42px; height: 40px; padding: 0 8px; border-radius: 9px; background: rgb(255 255 255 / .14); color: #fff; font: 640 18px/1 var(--font-title); font-variant-numeric: tabular-nums; } .as-sets .is-done { background: #fff; color: var(--sky-deep); } .as-sets .is-now { background: var(--sun); color: var(--ink); }

@@ -64,7 +64,7 @@ export class LungeCounter {
     const pt = (id, v = 0.3) => pose.pt(id, v), hips = [pt(LM.L_HIP, 0.5), pt(LM.R_HIP, 0.5)], knees = [pt(LM.L_KNEE), pt(LM.R_KNEE)], ankles = [pt(LM.L_ANKLE), pt(LM.R_ANKLE)];
     if (hips.some(p => !p) || !knees.some(Boolean) || !ankles.some(Boolean)) return null;
     const hip = (hips[0].y + hips[1].y) / 2, floor = Math.max(...ankles.filter(Boolean).map(p => p.y)), height = floor - hip;
-    if (!(height > 0.05) || floor > 0.995) return null;
+    if (!(height > 0.05) || floor > 1.05) return null; // носок передней ноги часто чуть уходит за нижний край — это не мешает
     const angle = side => pose.angle(...(side ? [LM.R_HIP, LM.R_KNEE, LM.R_ANKLE] : [LM.L_HIP, LM.L_KNEE, LM.L_ANKLE]), 0.3), angles = [angle(0), angle(1)].filter(Number.isFinite);
     if (!angles.length) return null;
     const w = id => pose.wpt(id, 0.3), wk = [w(LM.L_KNEE), w(LM.R_KNEE)], wh = [w(LM.L_HIP), w(LM.R_HIP)], wa = [w(LM.L_ANKLE), w(LM.R_ANKLE)];

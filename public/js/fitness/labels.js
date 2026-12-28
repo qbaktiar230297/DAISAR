@@ -2,7 +2,7 @@
 import { EXERCISES as CORE, EXTRA_EXERCISES } from './config.js';
 
 export const EXERCISES = { ...CORE, ...EXTRA_EXERCISES };
-export const ORDER = ['pushups', 'plank', 'pullups', 'squats', 'dips', 'abs'];
+export const ORDER = ['pushups', 'plank', 'pullups', 'squats', 'dips', 'abs', 'lunges', 'rope'];
 export const VARIANT_RU = { crunch: 'Скручивания', situp: 'Подъёмы корпуса' };
 export const isSec = id => EXERCISES[id]?.unit === 'sec'; // планка и равновесие считаются в секундах удержания
 export const amount = (id, n) => (isSec(id) ? `${n} с` : String(n));

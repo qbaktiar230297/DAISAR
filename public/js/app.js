@@ -26,6 +26,7 @@ const PREP = { nav: 'prep', roles: TRAINING_ROLES };
 add('/prep', 'prep', 'hub', PREP);
 add('/fitness', 'training', 'hub', PREP); add('/fitness/history', 'training', 'historyPage', PREP);
 add('/fitness/face', 'face', 'render', PREP); add('/fitness/:ex', 'fitness', 'train', PREP);
+add('/fitness/practice/:ex', 'fitness', 'train', PREP); // прежние адреса скакалки и выпадов
 add('/vision', 'work-tools', 'legacy'); add('/vision/:group', 'work-tools', 'legacy');
 add('/prep/sport', 'prep', 'sport', PREP); add('/prep/sport/:ex', 'prep', 'sportRun', PREP);
 add('/prep/shooting', 'prep', 'shooting', PREP); add('/shooting/scan', 'shoot', 'scan', PREP);

@@ -21,6 +21,7 @@ import { loadHistory, saveWorkout } from '../fitness/storage.js';
 import { beep, numberWord } from '../fitness/voice.js';
 
 const MODEL_LABELS = { auto: 'Авто', lite: 'Быстрая', full: 'Точная', heavy: 'Heavy' };
+const NO_DEMO = ['rope']; // манекен пока не умеет прыгать
 const GRADE_SHORT = { Удовлетворительно: 'Удовл.' };
 const PHASE_RU = {
   SEARCHING: 'Займите исходное положение',
@@ -28,7 +29,7 @@ const PHASE_RU = {
   STANDING: 'Стойка', SQUAT_BOTTOM: 'Низ приседа',
   DEAD_HANG: 'Вис', PULLING_UP: 'Подтягивание', LOWERING: 'Опускание',
   HOLDING: 'Удержание', BROKEN: 'Положение нарушено',
-  TOP_SUPPORT: 'Упор вверху', LYING: 'Исходное положение', RISING: 'Подъём',
+  JUMPING: 'Прыжки', LUNGE: 'Выпад', TOP_SUPPORT: 'Упор вверху', LYING: 'Исходное положение', RISING: 'Подъём',
 };
 const STATUS_RU = { 'no-person': 'Человек не обнаружен', 'low-visibility': 'Не удаётся уверенно определить положение тела', positioning: 'Займите исходное положение', ready: 'Готово — начинайте', active: 'Выполняется', paused: 'Пауза', calibrating: 'Выполните пробное движение' };
 
@@ -50,10 +51,10 @@ export async function train({ root, params, query, alive }) {
   const model = Object.hasOwn(MODEL_LABELS, prefs.model) ? prefs.model : 'auto';
   const variant = def.variants ? (Object.hasOwn(def.variants, query.variant) ? query.variant : prefs[`variant_${def.id}`] || 'crunch') : null;
   const cameraSetup = choice => `#/fitness/camera?exercise=${def.id}${choice ? `&variant=${encodeURIComponent(choice)}` : ''}`;
-  let mode = prefs.mode === 'strict' ? 'strict' : 'standard';
+  let mode = prefs.mode === 'strict' && !def.oneMode ? 'strict' : 'standard';
   const PRESETS = def.goalPresets || GOAL_PRESETS;
   // из плана приходят готовые числа, иначе — то, что человек выбрал в прошлый раз
-  let goal = within(query.goal, 1, 1000, within(prefs[`goal_${def.id}`], 1, 1000, isSec(def.id) ? 30 : 10));
+  let goal = within(query.goal, 1, 1000, within(prefs[`goal_${def.id}`], 1, 1000, def.goal ?? (isSec(def.id) ? 30 : 10)));
   const series = new WorkoutSeries({ sets: within(query.sets, 1, 10, within(prefs[`sets_${def.id}`], 1, 10, 1)), rest: within(query.rest, 10, 600, within(prefs.rest, 10, 600, 60)) });
   const portrait = innerHeight > innerWidth;
   const secure = globalThis.isSecureContext !== false;
@@ -87,7 +88,7 @@ export async function train({ root, params, query, alive }) {
             ${scan(EX_ART[variant] ?? EX_ART[def.id])}
             <div class="training-idle-copy">
               <div class="fit-idle-t">Положение камеры</div><div class="small muted" id="idleHint">${esc(def.camera)}</div>
-              <div class="as-idle-actions"><button class="btn primary" id="idleCamera" data-act="cam">${icon('camera', 16)} Включить камеру</button><button class="btn as-technique" type="button" data-act="technique" aria-pressed="false">${icon('play', 16)} <span>Показать технику</span></button></div>
+              <div class="as-idle-actions"><button class="btn primary" id="idleCamera" data-act="cam">${icon('camera', 16)} Включить камеру</button>${NO_DEMO.includes(def.id) ? '' : `<button class="btn as-technique" type="button" data-act="technique" aria-pressed="false">${icon('play', 16)} <span>Показать технику</span></button>`}</div>
             </div>
           </div>
           <div class="fit-idle as-idle as-photo" id="done" hidden>${art('trophy')}<div class="training-idle-copy"><div class="fit-idle-t">Тренировка завершена</div></div></div>
@@ -131,8 +132,8 @@ export async function train({ root, params, query, alive }) {
         <div class="card" id="setup">
           <h2>Настройки подхода</h2>
           ${def.variants ? `<div class="lbl">Вариант</div><div class="seg mb12" id="variantSeg">${Object.entries(def.variants).map(([k, l]) => `<button class="${k === variant ? 'on' : ''}" data-act="variant" data-v="${k}">${l}</button>`).join('')}</div>` : ''}
-          <div class="lbl">Режим подсчёта</div><div class="seg mb12" id="modeSeg">${Object.entries(MODES).map(([k, l]) => `<button class="${k === mode ? 'on' : ''}" data-act="mode" data-v="${k}">${l}</button>`).join('')}</div>
-          <div class="tiny muted mb12" id="modeHint"></div>
+          <div ${def.oneMode ? 'hidden' : ''}><div class="lbl">Режим подсчёта</div><div class="seg mb12" id="modeSeg">${Object.entries(MODES).map(([k, l]) => `<button class="${k === mode ? 'on' : ''}" data-act="mode" data-v="${k}">${l}</button>`).join('')}</div>
+          <div class="tiny muted mb12" id="modeHint"></div></div>
           <div class="lbl">Цель, ${isSec(def.id) ? 'секунд удержания' : 'повторений'}</div><div class="fit-goals" id="goals">${PRESETS.map(g => `<button class="${g === goal ? 'on' : ''}" data-act="goal" data-v="${g}">${g}</button>`).join('')}<input id="goalIn" type="number" inputmode="numeric" min="1" max="1000" placeholder="своя" aria-label="Своя цель"></div>
           <div class="as-norm-goals" id="normGoals" hidden></div>
           <div class="lbl">Подходы</div><div class="fit-goals" id="setsSeg">${SET_PRESETS.map(n => `<button type="button" data-act="sets" data-v="${n}">${n}</button>`).join('')}</div>
@@ -149,8 +150,8 @@ export async function train({ root, params, query, alive }) {
         <div class="card" id="liveDetail"></div>
         <details class="card training-advanced" id="tools"><summary>Дополнительные настройки ${icon('chevron-down', 16)}</summary><div class="training-advanced-content">
           <div class="fit-tools">
-            ${isSec(def.id) ? '' : `<button class="btn ghost sm" data-act="calib" id="bCalib" disabled>${icon('target', 15)} Пробное движение</button>`}</div>
-          <div class="tiny muted mt8" id="toolHint">${isSec(def.id) ? 'Секунды копятся, пока корпус ровный. Если положение нарушено дольше допуска, попытка завершается и результат фиксируется.' : def.id === 'pullups' ? 'Укажите две точки на перекладине по обе стороны от места подтягивания. С клавиатуры используйте стрелки и Enter. После разметки держите камеру неподвижно.' : 'Пробное движение один раз калибрует вашу амплитуду и не попадает в счёт.'}</div>
+            ${isSec(def.id) || def.oneMode ? '' : `<button class="btn ghost sm" data-act="calib" id="bCalib" disabled>${icon('target', 15)} Пробное движение</button>`}</div>
+          <div class="tiny muted mt8" id="toolHint">${isSec(def.id) ? 'Секунды копятся, пока корпус ровный. Если положение нарушено дольше допуска, попытка завершается и результат фиксируется.' : def.id === 'pullups' ? 'Укажите две точки на перекладине по обе стороны от места подтягивания. С клавиатуры используйте стрелки и Enter. После разметки держите камеру неподвижно.' : def.oneMode ? 'Для этого упражнения настройка не нужна.' : 'Пробное движение один раз калибрует вашу амплитуду и не попадает в счёт.'}</div>
         </div></details>
         <a class="card fit-face-link" href="#/fitness/face?from=${def.id}">${icon('scan-face', 20)}<span><b>Сверка лица</b><small>По желанию перед тренировкой</small></span>${icon('chevron-right', 16)}</a>
         <p class="training-inspector-note small muted">${PRIVACY}</p>
@@ -686,13 +687,15 @@ export async function train({ root, params, query, alive }) {
     const many = sum.sets.length > 1, canNorm = def.normId && sum.best.reps > 0, top = Math.max(1, ...sum.sets.map(set => set.reps));
     const misses = explainMisses(def.id, mergeMisses(sum.sets)), missed = sum.sets.reduce((n, set) => n + set.attempts, 0), seconds = sum.sets.reduce((n, set) => n + set.duration_sec, 0);
     const tempos = sum.sets.map(set => set.tempo_ms).filter(Boolean), tempo = tempos.length ? (tempos.reduce((a, b) => a + b, 0) / tempos.length / 1000).toFixed(1).replace('.', ',') : null;
+    const stats = sum.sets.map(set => set.vision_stats).filter(Boolean), add = key => stats.reduce((n, item) => n + item[key], 0);
+    const extra = !stats.length ? null : def.id === 'rope' ? [['Лучшая серия', Math.max(...stats.map(item => item.longest))], ['Темп в минуту', Math.round(add('pace') / stats.length) || '—']] : [['Левая нога', add('left')], ['Правая нога', add('right')]];
     const record = sum.best.reps > sum.before && sum.before > 0, first = !sum.before && sum.best.reps > 0;
     modal({
       title: 'Тренировка завершена',
       html: `<div class="as-summary">${award(record || sum.sets.every(set => set.goal && set.reps >= set.goal) ? 'trophy' : 'medal')}<div class="fit-big">${amount(def.id, sum.reps)}</div><div class="muted">${esc(def.title)}${sum.variant ? ` (${esc(VARIANT_RU[sum.variant].toLowerCase())})` : ''}${many ? `, ${sum.sets.length} ${plural(sum.sets.length, 'подход', 'подхода', 'подходов')}` : ''}</div>
-          ${record ? `<p class="as-record">Новый личный рекорд: ${amount(def.id, sum.best.reps)}. Прежний — ${amount(def.id, sum.before)}.</p>` : first ? '<p class="as-record">Первый результат в этом упражнении. План недели подстроится под него.</p>' : ''}${gradeLine(sum.best.reps)}</div>
+          ${record ? `<p class="as-record">Новый личный рекорд: ${amount(def.id, sum.best.reps)}. Прежний — ${amount(def.id, sum.before)}.</p>` : first ? '<p class="as-record">Первый результат в этом упражнении.' + (def.oneMode || def.id === 'dips' ? '' : ' План недели подстроится под него.') + '</p>' : ''}${gradeLine(sum.best.reps)}</div>
         ${many ? `<ol class="as-set-bars" aria-label="Повторы по подходам">${sum.sets.map((set, i) => `<li style="--h:${(set.reps / top).toFixed(3)}"><b>${set.reps}</b><i aria-hidden="true"></i><span>${i + 1}<span class="sr"> подход</span></span></li>`).join('')}</ol>` : ''}
-        <div class="fit-sum mt12"><div><span class="muted">Время работы</span><b>${duration(seconds)}</b></div>${tempo ? `<div><span class="muted">На один повтор</span><b>${tempo} с</b></div>` : `<div><span class="muted">Режим</span><b>${esc(MODES[sum.mode])}</b></div>`}
+        <div class="fit-sum mt12"><div><span class="muted">Время работы</span><b>${duration(seconds)}</b></div>${extra ? extra.map(([label, value]) => `<div><span class="muted">${label}</span><b>${value}</b></div>`).join('') : tempo ? `<div><span class="muted">На один повтор</span><b>${tempo} с</b></div>` : `<div><span class="muted">Режим</span><b>${esc(MODES[sum.mode])}</b></div>`}
         <div><span class="muted">Цель подхода</span><b>${sum.goal ? amount(def.id, sum.goal) : '—'}</b></div><div><span class="muted">Не засчитано</span><b>${isSec(def.id) ? '—' : missed}</b></div></div>
         ${misses.length ? `<div class="as-misses"><h3>${isSec(def.id) ? 'Почему попытка закончилась' : 'Почему не засчитано'}</h3><ul>${misses.map(miss => `<li>${isSec(def.id) ? '' : `<b>${miss.count}</b>`}<span><strong>${esc(miss.title)}</strong><small>${esc(miss.advice)}</small></span></li>`).join('')}</ul></div>` : ''}
         ${canNorm ? `<div class="lbl mt12">Что сделать с результатом</div><div class="fit-choice" id="rec">
@@ -953,5 +956,5 @@ export async function train({ root, params, query, alive }) {
   ctl.emit();
   fit();
   // где нет снимка человека, технику сразу показывает манекен
-  if (!hasPose(EX_ART[variant] ?? EX_ART[def.id]) && !matchMedia('(prefers-reduced-motion: reduce)').matches) openTechnique();
+  if (!NO_DEMO.includes(def.id) && !hasPose(EX_ART[variant] ?? EX_ART[def.id]) && !matchMedia('(prefers-reduced-motion: reduce)').matches) openTechnique();
 }

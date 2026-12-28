@@ -1,6 +1,6 @@
 import { get } from '../api.js';
 import { state } from '../state.js';
-import { icon, esc, art, award, scan, progress, ROLE_RU, fmtDate, timeAgo, empty, actions, plural } from '../ui.js';
+import { icon, esc, art, award, scan, picTile, progress, ROLE_RU, fmtDate, timeAgo, empty, actions, plural } from '../ui.js';
 import { newsStrip } from './news.js';
 import { openEmailVerify } from '../components.js';
 import { planCard, workouts } from './training.js';
@@ -116,11 +116,20 @@ export function hero(me, { text = '', links = '' } = {}) {
   </section>`;
 }
 
+/** Кадровая служба видит свою очередь сразу после входа. */
+async function adminDesk() {
+  const [pending, credits] = await Promise.all([get('/api/admin/pending'), get('/api/credits')].map(request => request.catch(() => null)));
+  const queue = (list, none) => (!list ? 'Очередь сейчас недоступна' : list.length ? `Ждут решения: ${list.length}` : none);
+  return `<section aria-labelledby="home-desk"><h2 class="as-h2" id="home-desk">Кадровая служба</h2><div class="as-pics" data-count="2">
+    ${picTile({ href: '#/admin', picture: 'badge', title: 'Подтверждение статусов', text: queue(pending?.items, 'Новых заявок нет') })}
+    ${picTile({ href: '#/credits', picture: 'certificate', title: 'Зачёты по нормативам', text: queue(credits?.pending, 'Результатов на проверку нет') })}</div></section>`;
+}
+
 function dashboard(ctx, me, top, body) {
   const { root } = ctx;
   root.innerHTML = `<div class="page as-home">
     ${top}
-    ${verifyNotice(me)}${emailNotice(me)}
+    ${verifyNotice(me)}${emailNotice(me)}${ctx.desk ?? ''}
     <div class="as-bento">${body}</div>
   </div>`;
   actions(root, { 'verify-email': () => openEmailVerify(() => render(ctx)) });
@@ -206,6 +215,7 @@ export async function render(ctx) {
     return;
   }
 
+  if (me.is_admin) { ctx = { ...ctx, desk: await adminDesk() }; if (!ctx.alive()) return; }
   const requests = [get('/api/notifications'), newsStrip()];
   if (me.role === 'employee') {
     const [{ items }, news, { skills }, { mine }, history] = await Promise.all([...requests, get('/api/skills'), get('/api/tasks'), workouts()]);

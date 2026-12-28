@@ -122,11 +122,24 @@ export const EXERCISES = {
     modes: { standard: {}, strict: { crunch: { returnPart: 0.80, bouncePart: 0.70, lift: 9, ownPart: 0.70 }, situp: { returnPart: 0.85, bouncePart: 0.80, lift: 55, sitMs: 0 } } },
     calibLimits: {},
   },
+  // границы этих двух — в самих счётчиках vision/lunge.js и vision/rope.js; режим у них один
+  lunges: {
+    id: 'lunges', title: 'Выпады', en: 'Lunges', icon: 'footprints', normId: null, oneMode: true, goalPresets: [6, 10, 16, 20, 30, 40],
+    short: 'Шаг вперёд и опускание, пока колено задней ноги не окажется у пола.',
+    camera: 'Спереди или сбоку; плечи, таз, колени и стопы целиком в кадре.',
+    need: ['legs', 'torso'], needText: 'плечи, таз, колени и стопы',
+    base: {}, modes: { standard: {}, strict: {} }, calibLimits: {},
+  },
+  rope: {
+    id: 'rope', title: 'Скакалка', en: 'Jump rope', icon: 'activity', normId: null, oneMode: true, goal: 100, goalPresets: [50, 100, 150, 200, 300, 500],
+    short: 'Прыжки в ровном темпе: с двух ног или с ноги на ногу.',
+    camera: 'Спереди или под углом; тело целиком в кадре, вместе со стопами. Над головой оставьте место.',
+    need: ['body'], needText: 'плечи, таз и стопы',
+    base: {}, modes: { standard: {}, strict: {} }, calibLimits: {},
+  },
 };
 
 export const EXTRA_EXERCISES = {
-  rope: { title: 'Скакалка', icon: 'activity' },
-  lunges: { title: 'Выпады', icon: 'footprints' },
   balance: { title: 'Равновесие', icon: 'timer', unit: 'sec' },
 };
 export const MODES = { standard: 'Стандартный', strict: 'Строгий' };

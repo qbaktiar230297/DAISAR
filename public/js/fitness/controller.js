@@ -290,11 +290,11 @@ export class TrainerController {
   /** Результат кадра любой камеры → общий счёт, сессия и голос. */
   takeResult(view, result) {
     this.fusion.add(view.analyzer, result.t);
-    const { repAdded, goalJustReached } = this.session.apply(this.fusion);
-    const reps = this.session.reps;
+    const before = this.session.reps, { repAdded, goalJustReached } = this.session.apply(this.fusion);
+    const reps = this.session.reps, every = view.analyzer.sayEvery ?? (view.analyzer.unit === 'sec' ? 10 : 1);
     if (repAdded) view.countedAt = this.now();
     if (repAdded && !goalJustReached) {
-      if (view.analyzer.unit === 'sec') { if (reps % 10 === 0) this.coach.count(reps); } // планка: озвучиваем каждые 10 секунд
+      if (every > 1) { if (Math.floor(reps / every) > Math.floor(before / every)) this.coach.count(reps - reps % every); } // секунды планки и прыжки — десятками
       else { this.coach.count(reps); this.speakRemaining(); }
     }
     if (this.leadView !== view) return;
@@ -385,7 +385,7 @@ export class TrainerController {
     if (this.stage !== 'running' && this.stage !== 'paused') return null;
     if (Number.isFinite(at)) this.session.pause(at);
     else if (this.loop?.running && this.now() - this.lastMeasuredAt > this.loop.stallMs) this.session.pause(this.lastMeasuredAt);
-    const summary = { ...this.session.finish(), ...this.review(), pose_model: this.usedModels.size === 1 ? [...this.usedModels][0] : null };
+    const summary = { ...this.session.finish(), ...this.review(), ...(this.analyzer.stats && { vision_stats: this.analyzer.stats }), pose_model: this.usedModels.size === 1 ? [...this.usedModels][0] : null };
     this.stage = stage; this.idleLeft = null;
     this.coach.cancel();
     this.emit();

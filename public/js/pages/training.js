@@ -72,7 +72,7 @@ export async function hub({ root, alive }) {
     return `<article class="as-ex">
       <a class="as-ex-pic" href="#/fitness/${id}" tabindex="-1" aria-hidden="true">${scan(EX_ART[id])}</a>
       <div class="as-ex-copy"><div class="as-ex-head"><h3>${esc(d.title)}</h3></div><p>${esc(d.short)}</p>
-        <dl class="as-ex-nums"><div><dt>Лучший подход</dt><dd>${e.workouts ? amount(id, e.best) : '—'}</dd></div><div><dt>${isSec(id) ? 'Всего секунд' : 'Всего повторений'}</dt><dd>${items ? e.reps : '—'}</dd></div></dl>
+        <dl class="as-ex-nums"><div><dt>Лучший</dt><dd>${e.workouts ? amount(id, e.best) : '—'}</dd></div><div><dt>${isSec(id) ? 'Всего секунд' : 'Всего'}</dt><dd>${items ? e.reps : '—'}</dd></div></dl>
         <div class="as-ex-foot">${start}</div></div></article>`;
   };
   const week = !items ? 'История сейчас недоступна.' : st.week.workouts ? `За 7 дней: ${st.week.workouts} ${plural(st.week.workouts, 'тренировка', 'тренировки', 'тренировок')}, ${st.week.reps} ${plural(st.week.reps, 'повторение', 'повторения', 'повторений')}` : 'Подсчёт повторений и времени удержания';
@@ -81,7 +81,7 @@ export async function hub({ root, alive }) {
     ${planSection(items)}
     <h2 class="as-h2" id="fitness-ex-title">Все упражнения</h2>
     <div class="as-exs">${ORDER.map(card).join('')}</div>
-    ${toolSection('Дополнительные тренировки', ['rope', 'lunges', 'balance', 'circuit'])}
+    ${toolSection('Дополнительные тренировки', ['balance', 'circuit'])}
     ${toolSection('Работа с видео', ['video', 'demo'])}
     <p class="muted small mt16">Кадры обрабатываются на вашем устройстве. Счёт по камере — предварительная оценка; отжимания, подтягивания и планку после тренировки можно записать в физическую карту.</p></div>`;
 }

@@ -79,6 +79,12 @@
 | График попыток | `trendChart()` в `fx.js` |
 | Кодекс или закон | `.as-code` с обложкой `cover_sky`, `cover_sun`, `cover_tulip` |
 | Показ техники | `mountDemo()` в `fitness/demo3d.js`, манекен — `fitness/model3d.js` |
+| План на неделю | `.as-plan`, день — `.as-plan-day`, подходы — `.as-ticks` (`pages/training.js`) |
+| Подходы и нормативы на табло | `.as-sets`, `.as-marks`; отдых — `.fit-hud.is-rest` |
+| Итоги тренировки | `.as-set-bars`, `.as-record`, `.as-misses` |
+| Урок | `.as-course`: слева список `.as-lessons`, справа `.as-lesson` с текстом `.as-prose` и вопросом `.as-self-check` |
+| Ответ на вопрос | `.q-opt` с `.is-right` и `.is-wrong`, пояснение — `.as-answer` |
+| Экзамен | `.as-exam-bar`: время и номера вопросов `.as-qmap` |
 | Витрина на стартовой | `.as-showcase[data-showcase]`: посетитель выбирает упражнение, Three.js загружается, когда блок появился на экране |
 
 ## Движение
