@@ -51,7 +51,7 @@ function chartSVG(series) {
   const a = series.solve_rate, b = series.prevention;
   if (!a.length && !b.length) return empty('trending-up', 'Нет данных за период');
   const months = [...new Set([...a, ...b].map(p => p.ym))].sort();
-  const W = 560, H = 230, L = 38, R = 44, T = 14, B = 30, w = W - L - R, h = H - T - B;
+  const W = 560, H = 318, L = 42, R = 44, T = 16, B = 32, w = W - L - R, h = H - T - B;
   const x = (ym) => L + (months.length === 1 ? w / 2 : (w * months.indexOf(ym)) / (months.length - 1));
   const maxB = Math.ceil(Math.max(...b.map(p => p.value), 1) * 1.15 / 2) * 2;
   const ya = (v) => T + h - (v / 100) * h, yb = (v) => T + h - (v / maxB) * h;
@@ -67,7 +67,7 @@ function chartSVG(series) {
     return `<tr><th scope="row">${monthName(ym)}</th><td>${solve == null ? '—' : `${number.format(solve)}%`}</td><td>${prev == null ? '—' : number.format(prev)}</td></tr>`;
   }).join('');
   return `<figure class="team-chart"><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Динамика раскрываемости и профилактики. Точные значения приведены в таблице ниже">${grid}${rt}
-    ${a.length ? `<path d="${path(a, ya)} L${x(a.at(-1).ym).toFixed(1)},${T + h} L${x(a[0].ym).toFixed(1)},${T + h} Z" fill="var(--sky-100)"/><path d="${path(a, ya)}" fill="none" stroke="var(--sky)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>${dots(a, ya, 'var(--sky)')}` : ''}
+    <defs><linearGradient id="solve-rate" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--sky)" stop-opacity=".26"/><stop offset="1" stop-color="var(--sky)" stop-opacity=".02"/></linearGradient></defs>${a.length ? `<path d="${path(a, ya)} L${x(a.at(-1).ym).toFixed(1)},${T + h} L${x(a[0].ym).toFixed(1)},${T + h} Z" fill="url(#solve-rate)"/><path d="${path(a, ya)}" fill="none" stroke="var(--sky)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>${dots(a, ya, 'var(--sky)')}` : ''}
     ${b.length ? `<path d="${path(b, yb)}" fill="none" stroke="var(--tulip)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1 7"/>${dots(b, yb, 'var(--tulip)')}` : ''}${labels}</svg>
     <figcaption class="legend mt8">${a.length ? '<span><i></i>Раскрываемость, %</span>' : ''}${b.length ? '<span><i class="secondary"></i>Профилактика, шт.</span>' : ''}</figcaption>
     <details class="chart-values mt12"><summary>Значения по месяцам</summary><div class="scroll-x"><table class="tbl"><thead><tr><th scope="col">Месяц</th><th scope="col">Раскрываемость</th><th scope="col">Профилактика, шт.</th></tr></thead><tbody>${rows}</tbody></table></div></details></figure>`;
@@ -165,9 +165,25 @@ async function tasks(el, d, reload, alive) {
     <div class="card tight mb24">${d.requests.length ? d.requests.map(r => `<div class="li" style="align-items:flex-start">${avatar(r.user)}<div class="grow"><div style="font-weight:600">${esc(r.title)}</div><div class="small muted">${esc(r.user.full_name)} · ${timeAgo(r.created_at)}</div><div class="small mt8" style="white-space:pre-wrap">${esc(r.text)}</div>
       <div class="row mt12"><button class="btn sm primary" data-act="decide" data-id="${r.id}" data-s="approved">${icon('check', 16)} Одобрить</button><button class="btn sm danger" data-act="decide" data-id="${r.id}" data-s="rejected">${icon('x', 16)} Отклонить</button></div></div></div>`).join('') : empty('circle-check', 'Новых заявок нет')}</div>
     <div class="work-panel-head"><h2>Назначенные задачи</h2><button class="btn primary" data-act="assign">${icon('plus', 16)} Назначить</button></div>
-    <div class="card tight">${assigned.length ? assigned.map(t => `<div class="li">${avatar(t.owner)}<button class="grow" data-act="edit" data-id="${t.id}" style="background:none;border:0;color:inherit;text-align:left;padding:0"><div style="font-weight:600">${esc(t.title)}</div><div class="small muted">${esc(t.owner?.full_name || '')}${t.due ? ' · до ' + fmtDate(t.due, false) : ''}</div></button>
-      <span class="chip ${ST[t.status][1]}">${ST[t.status][0]}</span>${t.overdue ? '<span class="chip red">просрочена</span>' : ''}<button class="btn sm icon ghost" data-act="rm" data-id="${t.id}" aria-label="Удалить">${icon('trash-2', 16)}</button></div>`).join('') : empty('list-checks', 'Вы ещё не назначали задачи')}</div>`;
+    <div id="assigned">${assigned.length ? '' : `<div class="card">${empty('list-checks', 'Вы ещё не назначали задачи')}</div>`}</div>`;
+  const KIND = { all: ['Все', () => true], overdue: ['Просрочены', t => t.overdue], open: ['В работе', t => t.status !== 'done' && !t.overdue], done: ['Выполнены', t => t.status === 'done'] };
+  const count = (list, kind) => list.filter(KIND[kind][1]).length;
+  const row = t => `<div class="li"><button class="grow" data-act="edit" data-id="${t.id}" style="background:none;border:0;color:inherit;text-align:left;padding:0"><div style="font-weight:600">${esc(t.title)}</div>${t.due ? `<div class="small muted">До ${fmtDate(t.due, false)}</div>` : ''}</button>
+      <span class="chip ${ST[t.status][1]}">${ST[t.status][0]}</span>${t.overdue ? '<span class="chip red">просрочена</span>' : ''}<button class="btn sm icon ghost" data-act="rm" data-id="${t.id}" aria-label="Удалить">${icon('trash-2', 16)}</button></div>`;
+  /** Сотрудники с просроченными задачами стоят первыми, верхний раскрыт; отбор показывает только подходящие задачи. */
+  const order = task => (task.overdue ? 0 : task.status === 'done' ? 2 : 1);
+  const drawAssigned = only => {
+    const owners = new Map();
+    for (const task of assigned) { const key = task.owner?.id ?? 0; if (!owners.has(key)) owners.set(key, { user: task.owner, tasks: [] }); owners.get(key).tasks.push(task); }
+    const list = [...owners.values()].map(owner => ({ ...owner, shown: owner.tasks.filter(KIND[only][1]).sort((x, y) => order(x) - order(y)), late: count(owner.tasks, 'overdue'), done: count(owner.tasks, 'done') })).filter(owner => owner.shown.length)
+      .sort((x, y) => y.late - x.late || (x.user?.full_name || '').localeCompare(y.user?.full_name || '', 'ru'));
+    el.querySelector('#assigned').innerHTML = `<div class="as-pills" role="group" aria-label="Какие задачи показать">${Object.entries(KIND).map(([key, [label]]) => `<button type="button" aria-pressed="${key === only}" data-act="only" data-k="${key}">${label} <span class="as-pill-count">${count(assigned, key)}</span></button>`).join('')}</div>
+      ${list.length ? list.map((owner, index) => `<details class="as-owner" ${only !== 'all' || (!index && owner.late) ? 'open' : ''}><summary>${avatar(owner.user)}<span class="as-owner-name"><strong>${esc(owner.user?.full_name || 'Сотрудник')}</strong><small>Выполнено ${owner.done} из ${owner.tasks.length}</small></span>
+        <span class="as-owner-bar" aria-hidden="true">${progress(owner.done / owner.tasks.length * 100)}</span>${owner.late ? `<span class="chip red">Просрочено: ${owner.late}</span>` : ''}${icon('chevron-down', 20)}</summary>${owner.shown.map(row).join('')}</details>`).join('') : `<div class="card">${empty('list-checks', 'Таких задач нет')}</div>`}`;
+  };
+  if (assigned.length) drawAssigned('all');
   actions(el, {
+    only: (b) => { drawAssigned(b.dataset.k); el.querySelector(`[data-act=only][data-k="${b.dataset.k}"]`).focus({ preventScroll: true }); },
     assign: () => assignTask(d, null, reload),
     edit: (b) => {
       const t = assigned.find(x => x.id === Number(b.dataset.id));

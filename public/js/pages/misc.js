@@ -1,22 +1,37 @@
 import { get, post, patch } from '../api.js';
 import { state, go, refreshCounters } from '../state.js';
 import {
-  icon, esc, pageHeader, empty, actions, modal, field, readForm, clearErrors, showFieldError, bindClearOnInput, toast, confirmDialog, toggleRow, timeAgo, ROLE_RU, avatar, art, cardHead,
+  icon, esc, pageHeader, empty, actions, modal, field, readForm, clearErrors, showFieldError, bindClearOnInput, toast, confirmDialog, toggleRow, timeAgo, fmtDate, ROLE_RU, avatar, art, cardHead,
 } from '../ui.js';
 import { logout } from '../app.js';
 import { openEmailVerify, openPrivacy } from '../components.js';
 
 // ---------------------------------------------------------------------------------------------
+/** Значок подсказывает, о чём уведомление: он берётся из раздела, куда оно ведёт. */
+const NOTICE_ICON = [['#/settings', 'lock'], ['#/activity/tasks', 'list-checks'], ['#/activity', 'file-text'], ['#/team', 'users-round'], ['#/skills', 'star'], ['#/messages', 'message-square'], ['#/events', 'calendar-days'], ['#/news', 'megaphone'], ['#/vacancies', 'briefcase'], ['#/prep', 'graduation-cap'], ['#/fit', 'dumbbell'], ['#/awards', 'medal'], ['#/admin', 'user-check'], ['#/profile', 'user-round'], ['#/community', 'users']];
+const noticeIcon = link => NOTICE_ICON.find(([start]) => String(link || '').startsWith(start))?.[1] ?? 'bell';
+/** Дни по порядку; одинаковые уведомления одного дня стоят одной строкой со счётчиком. */
+function noticeDays(items) {
+  const day = shift => { const date = new Date(); date.setDate(date.getDate() - shift); return date.toDateString(); }, days = [];
+  for (const item of [...items].sort((a, b) => b.created_at.localeCompare(a.created_at))) {
+    const when = new Date(item.created_at).toDateString(), title = when === day(0) ? 'Сегодня' : when === day(1) ? 'Вчера' : fmtDate(item.created_at);
+    if (days.at(-1)?.title !== title) days.push({ title, rows: [] });
+    const { rows } = days.at(-1), same = rows.find(row => row.text === item.text && row.link === item.link);
+    if (same) { same.ids.push(item.id); same.read = same.read && item.read; } else rows.push({ ...item, ids: [item.id] });
+  }
+  return days;
+}
 export async function notifications({ root, alive }) {
   const { items } = await get('/api/notifications');
   if (!alive()) return;
-  root.innerHTML = `<div class="page workspace-secondary notice-page">${pageHeader({ title: 'Уведомления', right: items.length ? `<button class="btn sm" data-act="all">Отметить все прочитанными</button><button class="btn sm icon ghost" data-act="clear" aria-label="Удалить все уведомления">${icon('trash-2', 16)}</button>` : '' })}
-    <div class="as-notices">${items.length ? items.map(n => `<a class="as-row notice-row" href="${esc(n.link || '#/notifications')}" data-act="read" data-id="${n.id}" data-unread="${!n.read}"><span class="as-dot ${n.read ? '' : 'is-new'}" aria-hidden="true">${icon('bell', 20)}</span>
-      <span class="grow"><span class="notice-text">${esc(n.text)}</span><span class="tiny dim">${n.read ? '' : 'Не прочитано · '}${timeAgo(n.created_at)}</span></span>${n.link ? icon('chevron-right', 16) : ''}</a>`).join('') : `<div class="card">${empty('bell', 'Новых уведомлений нет')}</div>`}</div></div>`;
+  const unread = items.some(item => !item.read);
+  root.innerHTML = `<div class="page workspace-secondary notice-page">${pageHeader({ title: 'Уведомления', sub: items.length ? '' : 'Здесь появятся задачи, оценки и сообщения службы', right: items.length ? `${unread ? '<button class="btn sm" data-act="all">Отметить все прочитанными</button>' : ''}<button class="btn sm icon ghost" data-act="clear" aria-label="Удалить все уведомления">${icon('trash-2', 16)}</button>` : '' })}
+    ${items.length ? noticeDays(items).map(day => `<section class="as-notice-day"><h2>${esc(day.title)}</h2><div class="as-notices">${day.rows.map(n => `<a class="as-row notice-row" href="${esc(n.link || '#/notifications')}" data-act="read" data-ids="${n.ids.join(',')}" data-unread="${!n.read}"><span class="as-dot ${n.read ? '' : 'is-new'}" aria-hidden="true">${icon(noticeIcon(n.link), 20)}</span>
+      <span class="grow"><span class="notice-text">${esc(n.text)}</span><span class="tiny dim">${n.read ? '' : 'Не прочитано · '}${timeAgo(n.created_at)}</span></span>${n.ids.length > 1 ? `<span class="as-count" aria-label="Одинаковых уведомлений: ${n.ids.length}">${n.ids.length}</span>` : ''}${n.link ? icon('chevron-right', 16) : ''}</a>`).join('')}</div></section>`).join('') : `<div class="card">${empty('bell', 'Новых уведомлений нет')}</div>`}</div>`;
   actions(root, {
     all: async () => { await post('/api/notifications/read'); refreshCounters(); notifications({ root, alive }); },
     clear: async () => { if (await confirmDialog('Удалить все уведомления?', { okLabel: 'Удалить', danger: true })) { await post('/api/notifications/clear'); refreshCounters(); notifications({ root, alive }); } },
-    read: async (a) => { post('/api/notifications/read', { id: Number(a.dataset.id) }).then(refreshCounters).catch(() => {}); },
+    read: async (a) => { Promise.all(a.dataset.ids.split(',').map(id => post('/api/notifications/read', { id: Number(id) }))).then(refreshCounters).catch(() => {}); },
   });
 }
 

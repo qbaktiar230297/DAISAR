@@ -15,7 +15,7 @@ export const salaryText = (v) => {
 const lines = (t) => String(t || '').split('\n').map(x => x.trim()).filter(Boolean);
 const ul = (t) => { const l = lines(t); return l.length ? `<ul class="vac-ul">${l.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''; };
 /** Снимок по категории вакансии. */
-const LOOK = { it: 'lock', ops: 'badge', investigation: 'loupe', patrol: 'employee', legal: 'law', hr: 'people', edu: 'course', medical: 'heart', finance: 'chart', logistics: 'box', other: 'briefcase' };
+const LOOK = { it: 'lock', ops: 'cuffs', investigation: 'loupe', patrol: 'employee', legal: 'gavel', hr: 'people', edu: 'course', medical: 'medkit', finance: 'chart', logistics: 'box', other: 'briefcase' };
 const look = v => LOOK[v.category] ?? LOOK.other;
 const APP_CLASS = { new: '', viewed: 'blue', invited: 'green', rejected: 'red' };
 const vacancyMeta = (v) => [v.city, v.employment_label, v.experience_label, v.category_label]
@@ -69,9 +69,10 @@ export async function list(ctx) {
     }
     const active = ['city', 'organization', 'category', 'employment', 'experience', 'salary_min'].filter(k => st[k]).length;
     root.querySelectorAll('[data-filter-count]').forEach(el => { el.textContent = active ? String(active) : ''; });
-    root.querySelector('#count').textContent = total ? `${total} ${plural(total, 'вакансия', 'вакансии', 'вакансий')}` : 'Вакансий не найдено';
+    const narrowed = ['q', 'city', 'organization', 'category', 'employment', 'experience', 'salary_min'].some(key => st[key]);
+    root.querySelector('#count').textContent = total ? `${total} ${plural(total, 'вакансия', 'вакансии', 'вакансий')}` : narrowed ? 'Вакансий не найдено' : 'Открытых вакансий пока нет';
     root.querySelector('#results').innerHTML = items.length ? items.map(card).join('') + (items.length < total ? `<button class="btn ghost block" data-act="more">Показать ещё (${total - items.length})</button>` : '')
-      : `<div class="card">${empty('briefcase', 'По вашему запросу вакансий нет. Измените поиск или сбросьте фильтры.', '<button class="btn primary mt12" data-act="reset">Сбросить фильтры</button>')}</div>`;
+      : `<div class="card">${narrowed ? empty('briefcase', 'По вашему запросу вакансий нет. Измените поиск или сбросьте фильтры.', '<button class="btn primary mt12" data-act="reset">Сбросить фильтры</button>') : empty('briefcase', 'Новые вакансии появятся здесь, как только их опубликует кадровая служба.')}</div>`;
     root.querySelector('#postBtn')?.classList.toggle('hidden', !canPost);
   }
 

@@ -1,4 +1,4 @@
-import { icon, pageHeader, toneOf } from '../ui.js';
+import { dropzones, esc, icon, pageHeader, toneOf } from '../ui.js';
 import { state } from '../state.js';
 import { EXERCISES } from '../fitness/config.js';
 import { TOOLS, TOOL_ROLES, TRAINING_ROLES, toolSection } from '../work-tools.js';
@@ -25,11 +25,15 @@ export async function render({ root, path, query, alive }) {
   root.innerHTML = `<div class="page wide workspace-secondary vision-page workflow-page" style="--art:url('/img/art/${tool.art}.webp');--deep:var(--deep-${toneOf(tool.art)})">
     ${pageHeader({ title: tool.title, sub: tool.description, back: back || '#/', picture: tool.art })}
     ${id === 'face' && canTrain ? `<p class="mb12"><a class="btn" href="#/fitness/face?from=camera${workoutQuery}">${icon('scan-face', 16)} Сверить со своим шаблоном</a></p>` : ''}
-    <div class="workflow-body"><p class="muted" role="status">Загрузка…</p></div>
+    <div class="as-tool"><div class="workflow-body"><p class="muted" role="status">Загрузка…</p></div>
+      <details class="as-howto" ${matchMedia('(min-width: 1040px)').matches ? 'open' : ''}><summary>Порядок действий ${icon('chevron-down', 20)}</summary><ol>${tool.steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol><p>${icon('info', 18)}<span>${esc(tool.note)}</span></p></details></div>
     ${id === 'inventory' ? toolSection('Состояние и осмотр', ['photo', 'uniform']) : ''}
   </div>`;
   const mod = await ENGINES[tool.engine]();
-  if (alive()) await mod.mount(root.querySelector('.workflow-body'), id, { alive, query });
+  if (!alive()) return;
+  const body = root.querySelector('.workflow-body');
+  await mod.mount(body, id, { alive, query });
+  if (alive()) dropzones(body);
 }
 
 export function legacy({ params, query }) {

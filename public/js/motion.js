@@ -21,13 +21,29 @@ const NUMBERS = '.as-stat > strong, .as-big > strong, .as-pic-pct > b, .as-id-nu
 
 /** Снимок «читается»: луч проходит по кадру, появляются суставы, линии и угол. */
 function readPose(scan) {
-  const degrees = scan.querySelector('[data-degrees]'); if (!degrees || scan.classList.contains('is-read')) return;
-  scan.classList.add('is-read'); if (calm.matches) return;
+  const degrees = scan.querySelector('[data-degrees]'); if (!scan.querySelector('.as-pose') || scan.classList.contains('is-read')) return;
+  scan.classList.add('is-read'); if (calm.matches || !degrees) return;
   degrees.textContent = '0°'; setTimeout(() => { if (degrees.isConnected) { degrees.textContent = `${degrees.dataset.degrees}°`; countUp(degrees, 700); } }, 1250);
+}
+
+/** Живой показ упражнений: Three.js загружается, только когда блок появился на экране. До этого виден снимок. */
+function showcase(host) {
+  const view = host.querySelector('.as-showcase-view'), badge = host.querySelector('.as-demo-angle'), buttons = [...host.querySelectorAll('[data-demo]')]; let demo = null, wanted = buttons[0].dataset.demo, started = false;
+  const start = async () => {
+    if (started) return; started = true;
+    try {
+      const { mountDemo } = await import('./fitness/demo3d.js'); if (!host.isConnected) return;
+      demo = await mountDemo(view, wanted, { onAngle: (label, value) => { badge.innerHTML = `${label} <b>${value}°</b>`; } });
+      if (!host.isConnected) demo.dispose(); else { if (wanted !== buttons[0].dataset.demo) demo.choose(wanted); host.classList.add('is-live'); }
+    } catch { host.classList.add('is-still'); }
+  };
+  host.addEventListener('click', event => { const button = event.target.closest('[data-demo]'); if (!button) return; wanted = button.dataset.demo; for (const item of buttons) item.setAttribute('aria-pressed', String(item === button)); if (demo) demo.choose(wanted); else start(); });
+  const near = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) { near.disconnect(); start(); } }, { rootMargin: '160px' }); near.observe(host);
 }
 
 /** Запускается один раз после показа страницы. */
 export function enliven(root) {
+  for (const host of root.querySelectorAll('[data-showcase]')) showcase(host);
   for (const host of root.querySelectorAll('[data-living]')) livingPhoto(host, LIVING[host.dataset.living]);
   const seen = new IntersectionObserver(entries => { for (const { isIntersecting, target } of entries) if (isIntersecting) { seen.unobserve(target); if (target.matches('.as-scan')) readPose(target); else countUp(target.childElementCount ? target.firstChild : target); } }, { threshold: .45 });
   for (const node of root.querySelectorAll(`${NUMBERS}, .as-scan:not(.on-hover)`)) seen.observe(node);

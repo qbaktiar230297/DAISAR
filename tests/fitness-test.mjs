@@ -20,6 +20,7 @@ import { videoRect, project, unproject } from '../public/js/fitness/draw.js';
 import { computeStats } from '../public/js/fitness/stats.js';
 import { resolveConfig, EXERCISES } from '../public/js/fitness/config.js';
 import { squatFeatures, thighAngle } from '../public/js/fitness/squat-model.js';
+import { DEMOS, demoAngle } from '../public/js/fitness/demo3d.js';
 import { pushupPose, pushupFrontPose, squatPose, pullupPose, dipPose, absPose, cycleValues, play, frameAt, emptyFrame, noise, FPS, blank } from './fitness/synth.mjs';
 
 let fails = 0, n = 0;
@@ -1057,6 +1058,21 @@ ok(modelOrder('auto', { memory: 16 })[0] === 'full' && modelOrder('auto', { memo
   await new Promise(resolve => setTimeout(resolve, 80));
   ok(tries === 3 && opened.join() === 'ip:a', 'пропавшая камера переподключается сама');
   view.stop();
+}
+
+// ---- показ техники: манекен не растягивается, не проваливается в пол, амплитуда упражнения видна ----
+{
+  const gap = (points, a, b) => Math.hypot(points[LM[a]].x - points[LM[b]].x, points[LM[a]].y - points[LM[b]].y, points[LM[a]].z - points[LM[b]].z);
+  for (const [name, demo] of Object.entries(DEMOS)) {
+    const steps = Array.from({ length: 21 }, (_, index) => demo.pose(index / 20).points);
+    const sides = ['L', 'R'], whole = steps.every(points => points.filter(Boolean).every(({ x, y, z }) => [x, y, z].every(Number.isFinite)));
+    const limbs = steps.every(points => sides.every(s => near(gap(points, `${s}_SHOULDER`, `${s}_ELBOW`), .29, .012) && near(gap(points, `${s}_ELBOW`, `${s}_WRIST`), .26, .012) && near(gap(points, `${s}_HIP`, `${s}_KNEE`), .44, .012) && near(gap(points, `${s}_KNEE`, `${s}_ANKLE`), .43, .012)));
+    const floor = Math.min(...steps.flat().filter(Boolean).map(({ y }) => y)), range = Math.abs(demoAngle(name, steps[0]) - demoAngle(name, steps.at(-1)));
+    ok(whole && limbs, `показ «${name}»: длины рук и ног постоянны на всём движении`);
+    const hangs = ['pullups', 'dips'].includes(name);
+    ok(floor > -.045 && (hangs ? floor > .2 : floor < .07), `показ «${name}»: ${hangs ? 'ноги не касаются пола' : 'стопы стоят на полу'} (${floor.toFixed(2)} м)`);
+    ok(name === 'plank' ? range <= 3 : range >= 20, `показ «${name}»: ${name === 'plank' ? 'корпус неподвижен' : `амплитуда ${range}°`}`);
+  }
 }
 
 console.log(fails ? `\n${fails} FAILED из ${n}` : `\nALL PASSED (${n})`);

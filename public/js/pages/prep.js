@@ -1,9 +1,9 @@
 import { toolSection } from '../work-tools.js';
 import { get, post, del } from '../api.js';
-import { mdLite, trendChart } from '../fx.js';
+import { dial, mdLite, setDial, trendChart } from '../fx.js';
 import { state } from '../state.js';
 import {
-  icon, esc, pageHeader, progress, empty, actions, modal, toast, debounce, gradeClass, fmtDate, pctColor, withLoading, skeleton, timeAgo, art, award, scan, picTile, EX_ART,
+  icon, esc, pageHeader, progress, empty, actions, modal, toast, debounce, gradeClass, fmtDate, pctColor, withLoading, skeleton, timeAgo, art, award, scan, picTile, EX_ART, pause,
 } from '../ui.js';
 
 const AI_EX = { pullups: 'pullups', pushups: 'pushups', plank: 'plank' }; // нормативы, которые можно считать камерой (тренировки по камере)
@@ -61,7 +61,7 @@ export async function sport({ root, alive }) {
         <p class="as-note">Сдано нормативов: ${sp.passed} из ${sp.total}</p>
       </section>
       <div class="as-pics as-pics-two as-span-7">
-        ${picTile({ href: '#/fitness', picture: 'camera', title: 'Тренировки по камере', text: 'Выбор упражнения и история' })}
+        ${picTile({ href: '#/fitness', picture: 'tripod', title: 'Тренировки по камере', text: 'Выбор упражнения и история' })}
         ${picTile({ href: '#/fitcard', picture: 'heart', title: 'Физическая карта', text: 'Результаты и сроки' })}
       </div>
     </div>
@@ -98,9 +98,9 @@ export async function sportRun({ root, params, alive }) {
       <div class="card center training-counter">
         <p class="muted small">${esc(ex.hint)}</p>
         ${!isReps ? `<div class="seg mt12" style="max-width:300px;margin-inline:auto"><button data-act="mode" data-m="timer" class="${mode === 'timer' ? 'on' : ''}">Секундомер</button><button data-act="mode" data-m="manual" class="${mode === 'manual' ? 'on' : ''}">Вручную</button></div>` : `<div class="seg mt12" style="max-width:300px;margin-inline:auto"><button data-act="mode" data-m="counter" class="${mode === 'counter' ? 'on' : ''}">Счётчик</button><button data-act="mode" data-m="manual" class="${mode === 'manual' ? 'on' : ''}">Вручную</button></div>`}
-        ${mode === 'counter' ? `<button class="counter-btn" data-act="inc" aria-label="Добавить повторение"><span id="cnt">${count}</span></button><div class="muted small">Нажимайте на счётчик после каждого ${ex.id === 'pistol' ? 'очка' : 'повторения'}</div>
+        ${mode === 'counter' ? `${dial(count / ex.target, ex.target, `<button class="counter-btn" data-act="inc" aria-label="Добавить повторение"><span id="cnt">${count}</span><small>из ${ex.target}</small></button>`)}<div class="muted small">Нажимайте на счётчик после каждого ${ex.id === 'pistol' ? 'очка' : 'повторения'}</div>
           <div class="row mt12" style="justify-content:center"><button class="btn" data-act="dec">−1</button><button class="btn ghost" data-act="reset">Сброс</button></div>` : ''}
-        ${mode === 'timer' ? `<div class="big-timer" id="tm">${fmtTimer(elapsed)}</div><div class="row" style="justify-content:center"><button class="btn ${running ? 'danger' : 'primary'}" data-act="toggle" style="min-width:140px">${icon(running ? 'square' : 'play', 18)} ${running ? 'Стоп' : elapsed ? 'Продолжить' : 'Старт'}</button><button class="btn ghost" data-act="reset">${icon('rotate-ccw', 16)} Сброс</button></div>` : ''}
+        ${mode === 'timer' ? `${dial(elapsed / 1000 / ex.target, 60, `<div class="big-timer" id="tm">${fmtTimer(elapsed)}</div><small>норматив ${esc(norm)}</small>`)}<div class="row" style="justify-content:center"><button class="btn ${running ? 'danger' : 'primary'}" data-act="toggle" style="min-width:140px">${icon(running ? 'square' : 'play', 18)} ${running ? 'Стоп' : elapsed ? 'Продолжить' : 'Старт'}</button><button class="btn ghost" data-act="reset">${icon('rotate-ccw', 16)} Сброс</button></div>` : ''}
         ${mode === 'manual' ? `<div class="form mt16" style="max-width:300px;margin-inline:auto;text-align:left">${isMMSS
           ? `<div class="grid2"><div class="fgroup"><label>Минуты</label><div class="inp"><input id="m_min" type="number" min="0" max="15" inputmode="numeric" placeholder="4"></div></div><div class="fgroup"><label>Секунды</label><div class="inp"><input id="m_sec" type="number" min="0" max="59" inputmode="numeric" placeholder="05"></div></div></div>`
           : `<div class="fgroup"><label>Результат (${esc(ex.unit)})</label><div class="inp"><input id="m_val" type="number" step="${ex.input === 'time' ? '0.1' : '1'}" min="0" inputmode="decimal" placeholder="${ex.target}"></div></div>`}</div>` : ''}
@@ -117,6 +117,7 @@ export async function sportRun({ root, params, alive }) {
       if (!alive()) return clearInterval(timerHandle);
       elapsed = performance.now() - startAt;
       const el = root.querySelector('#tm'); if (el) el.textContent = fmtTimer(elapsed);
+      setDial(root, elapsed / 1000 / ex.target);
     }, 50);
   };
   const currentValue = () => {
@@ -129,8 +130,8 @@ export async function sportRun({ root, params, alive }) {
   draw();
   actions(root, {
     mode: (b) => { if (running) { running = false; clearInterval(timerHandle); } mode = b.dataset.m; draw(); },
-    inc: () => { count = Math.min(ex.id === 'pistol' ? 30 : 300, count + 1); root.querySelector('#cnt').textContent = count; navigator.vibrate?.(15); },
-    dec: () => { count = Math.max(0, count - 1); root.querySelector('#cnt').textContent = count; },
+    inc: () => { count = Math.min(ex.id === 'pistol' ? 30 : 300, count + 1); root.querySelector('#cnt').textContent = count; setDial(root, count / ex.target); navigator.vibrate?.(count === ex.target ? [30, 60, 30] : 15); },
+    dec: () => { count = Math.max(0, count - 1); root.querySelector('#cnt').textContent = count; setDial(root, count / ex.target); },
     reset: () => { count = 0; elapsed = 0; running = false; clearInterval(timerHandle); draw(); },
     toggle: () => {
       if (running) { running = false; clearInterval(timerHandle); elapsed = performance.now() - startAt; }
@@ -164,21 +165,33 @@ export async function sportRun({ root, params, alive }) {
 // =====================================================================================
 // Стрельба
 // =====================================================================================
+const RINGS = Array.from({ length: 10 }, (_, index) => index + 1);
+/** Мишень серии: щелчок по кольцу ставит очки, поле ввода остаётся рядом. */
+const targetFace = series => `<svg class="as-target" viewBox="0 0 220 220" data-series="${series}" aria-hidden="true">${RINGS.map(value => `<circle class="${value > 9 ? 'is-ten' : value > 6 ? 'is-dark' : ''}" data-value="${value}" cx="110" cy="110" r="${(108 - (value - 1) * 10.6).toFixed(1)}"/>`).join('')}<text x="110" y="110" dy=".36em" text-anchor="middle"></text></svg>`;
 export async function shooting({ root, alive }) {
   const [hist, sk] = await Promise.all([get('/api/results?exercise=pistol'), get('/api/skills')]);
   if (!alive()) return;
   const sh = sk.skills.shooting;
   root.innerHTML = `<div class="page training-workspace training-shooting">${pageHeader({ title: 'Стрельба', sub: 'Стрельба из пистолета', back: '#/prep' })}
-    <a class="card link fit-promo mb12" href="#/shooting/scan">${art('camera', 'as-promo-mini')}<div class="grow"><div style="font-weight:700">Подсчёт по фото мишени</div><div class="muted small">Сфотографируйте мишень, отметьте пробоины — очки посчитаются, результат можно отправить инструктору на зачёт</div></div>${icon('chevron-right', 20)}</a>
+    <a class="card link fit-promo mb12" href="#/shooting/scan">${art('target', 'as-promo-mini')}<div class="grow"><div style="font-weight:700">Подсчёт по фото мишени</div><div class="muted small">Сфотографируйте мишень и отметьте пробоины. Очки посчитаются сами, результат можно отправить инструктору</div></div>${icon('chevron-right', 20)}</a>
     <div class="training-split"><div class="card"><div class="row between mb8"><span class="muted">Показатель стрельбы</span><b style="font-size:26px">${sh.pct}%</b></div>${progress(sh.pct, 'gold', true)}
       <p class="muted small mt8">${esc(hist.exercise.hint)} Результат вводится после зачётных стрельб.</p>
-      <form class="form mt12" id="sf" novalidate><div class="grid3">${[1, 2, 3].map(i => `<div class="fgroup"><label>Серия ${i}</label><div class="inp"><input type="number" name="s${i}" min="0" max="10" inputmode="numeric" placeholder="0–10"></div></div>`).join('')}</div>
+      <form class="form mt12" id="sf" novalidate><div class="as-series">${[1, 2, 3].map(i => `<div class="fgroup">${targetFace(i)}<label for="series-${i}">Серия ${i}</label><div class="inp"><input type="number" id="series-${i}" name="s${i}" min="0" max="10" inputmode="numeric" placeholder="0–10"></div></div>`).join('')}</div>
         <div class="row between"><span class="muted">Итого</span><b id="tot" style="font-size:22px">0 / 30</b></div>
         <button class="btn primary" type="submit">${icon('check', 18)} Сохранить результат</button></form></div>
       <div><div class="sect-title" style="margin-top:0"><span>История</span></div><div class="card tight">${hist.history.length ? hist.history.map(h => `<div class="hist"><span>${esc(h.display)} <span class="tiny dim">· ${fmtDate(h.created_at)}</span></span><span class="row gap6"><b class="${gradeClass(h.grade)}">${h.grade} · ${h.pct}%</b><button class="btn sm icon ghost" data-act="rm" data-id="${h.id}" aria-label="Удалить" style="min-height:28px;width:28px">${icon('trash-2', 14)}</button></span></div>`).join('') : empty('crosshair', 'Результатов пока нет')}</div></div></div></div>`;
   const form = root.querySelector('#sf');
   const sum = () => [1, 2, 3].reduce((a, i) => a + (Number(form[`s${i}`].value) || 0), 0);
-  form.addEventListener('input', () => { root.querySelector('#tot').textContent = `${sum()} / 30`; });
+  const paint = () => {
+    root.querySelector('#tot').textContent = `${sum()} / 30`;
+    for (const face of root.querySelectorAll('.as-target')) {
+      const raw = form[`s${face.dataset.series}`].value, value = raw === '' ? null : Number(raw);
+      for (const ring of face.querySelectorAll('circle')) ring.classList.toggle('is-hit', Number(ring.dataset.value) === value);
+      face.querySelector('text').textContent = value ?? ''; face.classList.toggle('has-value', value != null);
+    }
+  };
+  form.addEventListener('input', paint);
+  form.addEventListener('click', event => { const ring = event.target.closest('.as-target circle'); if (!ring) return; form[`s${ring.closest('.as-target').dataset.series}`].value = ring.dataset.value; paint(); });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     for (let i = 1; i <= 3; i++) { const v = form[`s${i}`].value; if (v === '' || v < 0 || v > 10) { toast(`Серия ${i}: введите от 0 до 10`, 'err'); return; } }
@@ -193,7 +206,7 @@ export async function shooting({ root, alive }) {
 // =====================================================================================
 // Тесты
 // =====================================================================================
-const TEST_ART = { constitution: 'law', law: 'badge', service: 'badge', ethics: 'certificate', corruption: 'lock', anticorruption: 'lock' };
+const TEST_ART = { constitution: 'law', law: 'cap', service: 'cap', ethics: 'certificate', corruption: 'gavel', anticorruption: 'gavel' };
 export async function tests({ root, alive }) {
   const { subjects } = await get('/api/quiz');
   if (!alive()) return;
@@ -211,16 +224,18 @@ export async function quiz({ root, params, alive }) {
   if (!alive()) return;
   const answers = new Map(); let idx = 0;
   const total = q.questions.length;
-  const draw = (focusQuestion = false) => {
+  const draw = (focusQuestion = false, step = 0) => { // step: 1 — вперёд, −1 — назад; вопрос приезжает с той же стороны
     const cur = q.questions[idx];
     const selected = answers.get(cur.id);
     root.innerHTML = `<div class="page training-workspace training-quiz">${pageHeader({ title: q.title, sub: `Вопрос ${idx + 1} из ${total}`, back: '#/prep/tests', picture: TEST_ART[params.subject] })}
-      <section class="training-frame training-question" aria-labelledby="training-question-title">
+      <section class="training-frame training-question ${step ? (step > 0 ? 'is-next' : 'is-prev') : ''}" aria-labelledby="training-question-title">
         ${progress((idx / total) * 100)}
         <h2 id="training-question-title" tabindex="-1">${esc(cur.q)}</h2>
         <div class="col" role="radiogroup" aria-labelledby="training-question-title">${cur.options.map((o, n) => `<button class="q-opt ${selected === o.i ? 'sel' : ''}" role="radio" aria-checked="${selected === o.i}" tabindex="${selected === o.i || (selected == null && n === 0) ? 0 : -1}" data-act="pick" data-i="${o.i}"><span class="mark">${'АБВГ'[n]}</span><span>${esc(o.t)}</span></button>`).join('')}</div>
       <div class="row training-question-nav">${idx > 0 ? `<button class="btn ghost grow" data-act="prev">${icon('arrow-left', 16)} Назад</button>` : ''}<button class="btn primary grow" data-act="next" ${answers.has(cur.id) ? '' : 'disabled'}>${idx === total - 1 ? 'Завершить' : 'Далее'} ${icon(idx === total - 1 ? 'check' : 'arrow-right', 16)}</button></div></section></div>`;
-    if (focusQuestion) root.querySelector('#training-question-title').focus();
+    const line = root.querySelector('.training-question .progress > i');
+    if (step && line) { const width = line.style.width; line.style.width = `${((idx - step) / total) * 100}%`; void line.offsetWidth; line.style.width = width; }
+    if (focusQuestion) root.querySelector('#training-question-title').focus({ preventScroll: true });
   };
   const choose = button => {
     answers.set(q.questions[idx].id, Number(button.dataset.i));
@@ -247,9 +262,9 @@ export async function quiz({ root, params, alive }) {
   };
   actions(root, {
     pick: choose,
-    prev: () => { idx--; draw(true); },
+    prev: () => { idx--; draw(true, -1); },
     next: async (b) => {
-      if (idx < total - 1) { idx++; draw(true); return; }
+      if (idx < total - 1) { idx++; draw(true, 1); return; }
       const r = await withLoading(b, () => post(`/api/quiz/${params.subject}`, { answers: [...answers].map(([qq, i]) => ({ q: qq, i })) }));
       result(r);
     },
@@ -257,13 +272,14 @@ export async function quiz({ root, params, alive }) {
   });
   function result(r) {
     root.innerHTML = `<div class="page training-workspace training-quiz">${pageHeader({ title: 'Результат', sub: q.title, back: '#/prep/tests', picture: r.pct >= 70 ? 'trophy' : 'course' })}
-      <div class="training-split training-quiz-results"><section class="card center"><div class="muted">Правильных ответов</div><div class="result-pop"><div class="big ${gradeClass(r.grade)}">${r.score} / ${r.total}</div><span class="chip ${r.pct >= 70 ? 'green' : 'gold'}" style="font-size:14px">${r.grade} · ${r.pct}%</span></div>
+      <div class="training-split training-quiz-results"><section class="card center"><div class="muted">Правильных ответов</div>${dial(0, r.total, `<span class="as-dial-score">${r.score}</span><small>из ${r.total}</small>`)}<div class="result-pop"><span class="chip ${r.pct >= 70 ? 'green' : 'gold'}" style="font-size:14px">${r.grade} · ${r.pct}%</span></div>
         <div class="delta-bar mt16"><span class="small muted nowrap">Шкала «Тесты»</span><div class="grow">${progress(r.after, '', true)}</div><b>${r.before}% → ${r.after}%</b></div>
         <div class="row mt16" style="justify-content:center"><button class="btn" data-act="again">${icon('rotate-ccw', 16)} Пройти снова</button><a class="btn primary" href="#/skills">${icon('chart-column', 16)} К навыкам</a></div></section>
       <section><h2 class="training-list-title">Разбор ответов</h2>
       <div class="col">${r.review.map((x, n) => `<div class="card tight"><div class="row" style="align-items:flex-start"><span class="chip ${x.ok ? 'green' : 'red'}">${x.ok ? icon('check', 14) : icon('x', 14)} ${n + 1}</span><div class="grow"><div style="font-weight:600">${esc(x.q)}</div>
         ${x.ok ? '' : `<div class="small mt8 grade-bad">Ваш ответ: ${esc(x.chosen || '—')}</div>`}<div class="small mt8 c-green">Верно: ${esc(x.correct)}</div><div class="small muted mt8">${esc(x.explanation)}</div>
         ${state.config.ai ? `<button class="btn sm mt8" data-act="explain" data-id="${x.id}" data-ch="${esc(x.chosen || '')}">${icon('message-circle', 14)} Объяснить с ИИ</button><div class="ai-md small mt8 hidden" id="ex${x.id}"></div>` : ''}</div></div></div>`).join('')}</div></section></div></div>`;
+    root.querySelector('.as-dial').classList.toggle('is-low', r.pct < 70); requestAnimationFrame(() => setDial(root, r.score / r.total));
     actions(root, {
       again: () => quiz({ root, params, alive }),
       explain: async (b) => {
@@ -280,7 +296,7 @@ export async function quiz({ root, params, alive }) {
 // Курсы
 // =====================================================================================
 /** Обложка курса по его значку из базы. */
-const COURSE_ART = { shield: 'badge', 'shield-check': 'badge', 'message-circle': 'chat', 'messages-square': 'chat', handshake: 'chat', users: 'people', scale: 'law', gavel: 'law', 'heart-pulse': 'heart', 'heart-handshake': 'heart', dumbbell: 'dumbbell', activity: 'dumbbell', languages: 'megaphone', lock: 'lock', 'lock-keyhole': 'lock', crosshair: 'target' };
+const COURSE_ART = { shield: 'cuffs', 'shield-check': 'cuffs', 'message-circle': 'chat', 'messages-square': 'chat', handshake: 'chat', users: 'people', scale: 'law', gavel: 'gavel', 'heart-pulse': 'medkit', 'heart-handshake': 'heart', dumbbell: 'dumbbell', activity: 'dumbbell', languages: 'megaphone', lock: 'lock', 'lock-keyhole': 'lock', crosshair: 'target' };
 export async function mountCourses(el) {
   const { courses } = await get('/api/courses');
   // Начатый курс стоит первым и крупнее остальных
@@ -311,7 +327,7 @@ export async function course({ root, params, alive }) {
   };
   draw();
   actions(root, {
-    lesson: async (b) => { const r2 = await post(`/api/courses/${params.id}/lesson`, { index: Number(b.dataset.i), done: b.dataset.d === '1' }); prog = r2.progress; draw(); },
+    lesson: async (b) => { const closing = b.dataset.d === '1'; if (closing) { b.classList.add('is-done'); b.closest('.lesson').classList.add('just-done'); } const [r2] = await Promise.all([post(`/api/courses/${params.id}/lesson`, { index: Number(b.dataset.i), done: closing }), closing ? pause(560) : null]); prog = r2.progress; draw(); },
     bm: async () => { const b = await post('/api/bookmarks', { kind: 'course', ref: params.id }); toast(b.bookmarked ? 'Курс добавлен в избранное' : 'Убрано из избранного', 'ok'); },
   });
 }
@@ -319,18 +335,21 @@ export async function course({ root, params, alive }) {
 // =====================================================================================
 // НПА и FAQ
 // =====================================================================================
+const COVER = { Конституция: 'sky', Кодекс: 'tulip', Закон: 'sun' };
+/** Название на обложке: без приписок в скобках и без повтора вида акта. */
+const coverTitle = item => item.title.replace(/\s*\([^)]*\)\s*$/, '').replace(/^Закон\s+«(.+)»$/, '$1');
 export async function mountNpa(el) {
   el.innerHTML = `<div class="inp mb12">${icon('search', 18)}<input type="search" id="q" placeholder="Поиск по законам и кодексам" autocomplete="off"></div><div id="list">${skeleton(3)}</div>`;
   const list = el.querySelector('#list');
   const load = async (q = '') => {
     const { items } = await get(`/api/npa?q=${encodeURIComponent(q)}`);
-    list.innerHTML = items.length ? `<div class="training-frame training-matrix training-studies">${items.map(n => `<article class="training-exercise-tile"><div class="row" style="align-items:flex-start"><span class="chip blue">${esc(n.kind)}</span><span class="grow"></span>
-      <button class="btn sm icon ${n.bookmarked ? 'gold' : ''}" data-act="bm" data-id="${n.id}" aria-label="В избранное">${icon('star', 16)}</button></div>
-      <h3 class="mt8" style="line-height:1.35">${esc(n.title)}</h3><p class="muted small mt8">${esc(n.desc)}</p>
-      <a class="btn sm mt12" href="${esc(n.link)}" target="_blank" rel="noopener noreferrer">${icon('external-link', 16)} Открыть на adilet.zan.kz</a></article>`).join('')}</div>` : empty('search', 'Ничего не найдено');
+    list.innerHTML = items.length ? `<div class="as-library">${items.map(n => `<article class="as-code">
+      <a class="as-code-cover" style="--cover:url('/img/art/cover_${COVER[n.kind] ?? 'sky'}.webp')" href="${esc(n.link)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(n.title)}. Открыть на adilet.zan.kz"><small>${esc(n.kind)}</small><strong lang="ru">${esc(coverTitle(n))}</strong><img src="/img/award/badge.webp" alt="" width="400" height="400" loading="lazy"></a>
+      <p>${esc(n.desc)}</p>
+      <div class="as-code-foot"><a href="${esc(n.link)}" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true">adilet.zan.kz ${icon('arrow-up-right', 16)}</a><button class="btn sm icon ${n.bookmarked ? 'gold' : ''}" data-act="bm" data-id="${n.id}" aria-label="В избранное: ${esc(n.title)}" aria-pressed="${Boolean(n.bookmarked)}">${icon('star', 16)}</button></div></article>`).join('')}</div>` : empty('search', 'Ничего не найдено');
   };
   el.querySelector('#q').addEventListener('input', debounce((e) => load(e.target.value), 250));
-  actions(el, { bm: async (b) => { const r = await post('/api/bookmarks', { kind: 'npa', ref: b.dataset.id }); b.classList.toggle('gold', r.bookmarked); toast(r.bookmarked ? 'Добавлено в избранное' : 'Убрано из избранного', 'ok'); } });
+  actions(el, { bm: async (b) => { const r = await post('/api/bookmarks', { kind: 'npa', ref: b.dataset.id }); b.classList.toggle('gold', r.bookmarked); b.setAttribute('aria-pressed', String(Boolean(r.bookmarked))); toast(r.bookmarked ? 'Добавлено в избранное' : 'Убрано из избранного', 'ok'); } });
   load();
 }
 export async function npa({ root }) {

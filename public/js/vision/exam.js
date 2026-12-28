@@ -43,7 +43,7 @@ export function scanAnswers(canvas, corners, count) {
 }
 
 export function exam(root, { bind, report }) {
-  root.innerHTML = `<p class="muted">Скачайте и распечатайте бланк DAISAR. Загрузите заполненный лист и отметьте четыре угла внешней рамки по часовой стрелке, начиная с верхнего левого.</p>
+  root.innerHTML = `
     <label>Количество вопросов <input id="vd-count" type="number" min="1" max="30" value="20"></label>
     <div class="vision-actions"><button id="vd-form" class="btn">Скачать бланк</button>
       <label>Заполненный бланк <input type="file" id="vd-file" accept="image/*"></label></div>

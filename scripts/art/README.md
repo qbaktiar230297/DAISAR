@@ -6,6 +6,7 @@
 |---|---|
 | `kit.py` | студия для Blender: материалы, формы, свет, три фона |
 | `objects.py`, `objects2.py` | предметы разделов: гантели, документы, весы, мишень и другие |
+| `objects3.py` | служебные предметы (наручники, фуражка, рация, аптечка, молоток, штатив) и обложки кодексов |
 | `emblem.py` | служебный знак из металла и эмали, 24 кадра поворота |
 | `awards.py` | медаль и кубок, 24 кадра поворота с прозрачным фоном |
 | `photos/` | исходные фотографии ролей, упражнений и степи, маски для движения |
@@ -23,6 +24,10 @@
 
 ```powershell
 & "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b -P objects2.py -- fin\objects 1200 96
+```
+
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b -P objects3.py -- fin\objects 1200 96
 ```
 
 ```powershell

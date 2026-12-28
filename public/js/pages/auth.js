@@ -58,8 +58,12 @@ export async function start({ root }) {
           ${art(role.id)}
         </button>`).join('')}</div>
       </section>
+      <section class="as-showcase" data-showcase aria-labelledby="showcase-title">
+        ${scan('squat')}<div class="as-showcase-view" role="img" aria-label="Манекен показывает выбранное упражнение"></div>
+        <div class="as-showcase-copy"><h2 id="showcase-title">Камера считает повторы и следит за техникой</h2><p>Выберите упражнение и посмотрите, как его выполнять. На тренировке камера считает только полные повторы. Видео остаётся на вашем устройстве.</p>
+          <div class="as-showcase-list" role="group" aria-label="Упражнения">${[['squats', 'Приседания'], ['pushups', 'Отжимания'], ['pullups', 'Подтягивания'], ['dips', 'Брусья'], ['situp', 'Пресс'], ['plank', 'Планка']].map(([id, title], index) => `<button type="button" data-demo="${id}" aria-pressed="${!index}">${title}</button>`).join('')}</div></div>
+        <p class="as-demo-angle" aria-hidden="true"></p></section>
       <section class="as-gate-tiles" aria-label="Что внутри">
-        <div class="as-photo"><div><h3>Камера считает повторы</h3><p>Отжимания, приседания, подтягивания, пресс и планка. Видео остаётся на вашем устройстве.</p></div>${scan('squat')}</div>
         <div class="as-photo"><div><h3>Учёба рядом</h3><p>Курсы, тесты и библиотека законов с подсказками.</p></div>${art('course')}</div>
         <div class="as-photo"><div><h3>Документы под рукой</h3><p>Справки, рапорты и сроки в одном календаре.</p></div>${art('certificate')}</div>
       </section>

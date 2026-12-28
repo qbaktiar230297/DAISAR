@@ -206,7 +206,7 @@ async function printDossier(u, data) {
     .grid th,.grid td{border:1px solid #c9d3e6;padding:5px 7px;width:auto} .grid th{background:#eef2f9;font-weight:bold}
     footer{margin-top:22px;color:#666;font-size:11px;border-top:1px solid #c9d3e6;padding-top:8px;display:flex;justify-content:space-between}
     @page{size:A4;margin:14mm} @media print{body{padding:0}}</style></head><body>
-    <header><div><h1>Личное дело</h1><div class="org">${esc(state.config.org || 'DAISAR — цифровой кабинет')}</div></div></header>
+    <header><img src="${o}/img/award/badge.webp" alt="" width="58" height="58" style="object-fit:contain"><div><h1>Личное дело</h1><div class="org">${esc(state.config.org || 'DAISAR — цифровой кабинет')}</div></div></header>
     <div class="top">${u.avatar_url ? `<img class="photo" src="${o}${esc(u.avatar_url)}" alt="">` : '<div class="nophoto">фото</div>'}
       <div style="flex:1"><div class="name">${esc(u.full_name)}</div><table>${row('Статус', ROLE_RU[u.role] + (['employee', 'leader'].includes(u.role) ? (u.verified ? ' (подтверждён)' : ' (не подтверждён)') : ''))}${row('Звание', u.rank)}${row('Должность', u.position)}${row('Подразделение', u.department)}
         ${row('Дата рождения', dt(p.birth_date))}${row('Место рождения', p.birth_place)}${row('На службе с', dt(p.service_start))}${row('Годы службы', p.service_years)}${u.show_contacts ? row('Телефон', u.phone) + row('E-mail', u.email) : ''}</table></div></div>
@@ -252,7 +252,7 @@ async function mountPlan(el) {
     const { items } = await get('/api/plan');
     const done = items.filter(i => i.done).length;
     el.innerHTML = `<div class="card"><div class="row between small muted mb8"><span>Выполнено ${done} из ${items.length}</span><b style="color:var(--text)">${items.length ? Math.round(done / items.length * 100) : 0}%</b></div>${progress(items.length ? done / items.length * 100 : 0, 'green')}</div>
-      <form class="card mt12 form" id="pf" novalidate><div class="grid2" style="grid-template-columns:1fr 150px">${field({ name: 'title', placeholder: 'Новая цель или шаг плана', maxlength: 160 })}${field({ name: 'due', type: 'date', value: '' })}</div><button class="btn primary" type="submit">${icon('plus', 18)} Добавить</button></form>
+      <form class="card mt12 as-plan-form" id="pf" novalidate>${field({ name: 'title', label: 'Новая цель или шаг плана', placeholder: 'Например, пробежать 1000 м за 3:45', maxlength: 160 })}${field({ name: 'due', label: 'Срок', type: 'date', value: '' })}<button class="btn primary" type="submit">${icon('plus', 18)} Добавить</button></form>
       <div class="card mt12 tight">${items.length ? items.map(i => `<div class="li"><button type="button" class="as-check ${i.done ? 'is-done' : ''}" data-act="toggle" data-id="${i.id}" data-done="${i.done ? 0 : 1}" aria-pressed="${Boolean(i.done)}" aria-label="Цель «${esc(i.title)}» выполнена">${icon('check', 18)}</button>
         <div class="grow"><div style="${i.done ? 'text-decoration:line-through;color:var(--muted)' : ''}">${esc(i.title)}</div>${i.due ? `<div class="tiny ${!i.done && i.due < today() ? 'grade-bad' : 'muted'}">до ${fmtDate(i.due)}</div>` : ''}</div>
         <button class="btn sm icon danger" data-act="del" data-id="${i.id}" aria-label="Удалить">${icon('trash-2', 16)}</button></div>`).join('') : empty('folder-check', 'План пуст. Добавьте первую цель.')}</div>`;
@@ -275,7 +275,7 @@ async function mountNotes(el) {
   let notes = [];
   const draw = async () => {
     notes = (await get('/api/notes')).notes;
-    el.innerHTML = `<button class="btn primary block" data-act="new">${icon('plus', 18)} Новая заметка</button>
+    el.innerHTML = `<div class="work-panel-head"><h2>Мои заметки${notes.length ? ` <span class="as-count">${notes.length}</span>` : ''}</h2><button class="btn primary" data-act="new">${icon('plus', 18)} Новая заметка</button></div>
       <div class="mt12">${notes.length ? `<div class="notes-grid">${notes.map(n => `<button class="note ${n.color}" data-act="edit" data-id="${n.id}"><div class="nt">${esc(n.title || 'Без названия')}</div><div class="nb">${esc(n.body)}</div><div class="tiny dim mt8">${timeAgo(n.updated_at)}</div></button>`).join('')}</div>` : `<div class="card">${empty('notebook-pen', 'Заметок пока нет')}</div>`}</div>`;
   };
   const edit = (n) => {

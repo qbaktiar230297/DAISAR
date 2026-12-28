@@ -39,9 +39,9 @@ export async function chat({ root, params, alive }) {
   if (!alive()) return;
   let msgs = r.messages, last = msgs.length ? msgs[msgs.length - 1].id : 0, readUpto = r.read_upto || 0;
   const rc = (id) => { const read = id <= readUpto; return `<span class="rc ${read ? 'read' : ''}" data-rc="${id}" title="${read ? 'Прочитано' : 'Доставлено'}">${icon(read ? 'check-check' : 'check', 13)}</span>`; };
-  const bubble = (m, prev) => {
+  const bubble = (m, prev, fresh = false) => {
     const newDay = !prev || fmtDate(prev.created_at) !== fmtDate(m.created_at);
-    return `${newDay ? `<div class="center tiny dim" style="margin:6px 0">${fmtDate(m.created_at)}</div>` : ''}<div class="bubble ${m.mine ? 'me' : 'they'}">${esc(m.body)}<time>${fmtTime(m.created_at)}${m.mine ? rc(m.id) : ''}</time></div>`;
+    return `${newDay ? `<div class="center tiny dim" style="margin:6px 0">${fmtDate(m.created_at)}</div>` : ''}<div class="bubble ${m.mine ? 'me' : 'they'} ${fresh ? 'is-new' : ''}">${esc(m.body)}<time>${fmtTime(m.created_at)}${m.mine ? rc(m.id) : ''}</time></div>`;
   };
   root.innerHTML = `<div class="page workspace-secondary message-page conversation-page">
     ${pageHeader({ title: r.peer.full_name, sub: ROLE_RU[r.peer.role], back: '#/messages', right: `<a class="btn sm" href="#/u/${r.peer.id}">Профиль</a>` })}
@@ -54,7 +54,7 @@ export async function chat({ root, params, alive }) {
     if (!list.length) return;
     const follow = list.some(m => m.mine) || box.scrollHeight - box.scrollTop - box.clientHeight < 48;
     const wasEmpty = !msgs.length; if (wasEmpty) box.innerHTML = '';
-    list.forEach((m) => { box.insertAdjacentHTML('beforeend', bubble(m, msgs[msgs.length - 1])); msgs.push(m); last = m.id; });
+    list.forEach((m) => { box.insertAdjacentHTML('beforeend', bubble(m, msgs[msgs.length - 1], true)); msgs.push(m); last = m.id; });
     if (follow) scroll();
   };
   ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(120, ta.scrollHeight) + 'px'; });

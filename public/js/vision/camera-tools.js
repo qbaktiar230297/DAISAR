@@ -57,7 +57,7 @@ function photoSource(root, { bind, alive, report }, receive, { guide = () => {} 
 
 function inventory(root, ctx) {
   const { bind, report, alive, query } = ctx;
-  root.innerHTML = `<p class="muted">Отсканируйте QR-код, сфотографируйте инвентарный номер или введите его вручную. Карточки и журнал выдачи доступны в вашем аккаунте.</p>
+  root.innerHTML = `
     ${sourceMarkup('Фото этикетки')}
     <label>Код оборудования <input id="vc-code" maxlength="180" autocomplete="off" value="${esc(String(query.code || '').slice(0, 180))}"></label>
     <div class="vision-actions"><button id="vc-search" class="btn primary">Открыть карточку</button><button id="vc-list" class="btn">Моё оборудование</button></div>
@@ -121,7 +121,7 @@ function drawCover(ctx, image, w, h, dx = 0, dy = 0) {
 function photo(root, ctx) {
   const { bind, report, alive, query } = ctx;
   const code = String(query.code || '').slice(0, 180);
-  root.innerHTML = `${code ? `<p><b>Код оборудования:</b> ${esc(code)}</p>` : ''}<p class="muted">Загрузите первый снимок. Его полупрозрачный контур поможет выставить камеру для второго снимка.</p>
+  root.innerHTML = `${code ? `<p><b>Код оборудования:</b> ${esc(code)}</p>` : ''}
     ${imageInput('vc-before', 'Первый снимок')}${sourceMarkup('Второй снимок')}
     <label>Видимость второго снимка <input type="range" id="vc-mix" min="0" max="100" value="50"></label>
     <label>Сдвиг второго снимка по горизонтали <input type="range" id="vc-x" min="-20" max="20" value="0"></label>
@@ -182,7 +182,7 @@ function photo(root, ctx) {
 
 function room(root, ctx) {
   const { bind, alive, report, query } = ctx;
-  root.innerHTML = `<p class="muted">Снимите зал и выделите зону на кадре. Люди учитываются по нижней точке рамки. Проверьте отметки перед сохранением. В историю записываются число, зал и время.</p>
+  root.innerHTML = `
     ${sourceMarkup('Фото зала')}
     <label>Режим подсчёта <select id="vc-engine">
       <option value="large">Повышенная точность · RF-DETR Large</option>
@@ -286,7 +286,7 @@ function room(root, ctx) {
 
 function uniform(root, ctx) {
   const { bind, alive, report } = ctx;
-  root.innerHTML = `<p class="muted">Сфотографируйте форму спереди. Можно выделить участок груди. DAISAR предложит отметки по тексту или QR на бейдже и по ярким полосам. Итоговые галочки отмечает пользователь.</p>
+  root.innerHTML = `
     ${sourceMarkup('Фото формы')}
     <canvas class="vision-canvas select-area hidden" id="vc-preview" aria-label="Фото формы. Можно выделить область проверки."></canvas>
     <button class="btn primary" id="vc-run">Проверить видимые отметки</button>

@@ -3,12 +3,12 @@ import { get, post, patch, del } from '../api.js';
 import { state, loadMeta } from '../state.js';
 import {
   icon, esc, pageHeader, progress, empty, actions, modal, field, readForm, clearErrors, showFieldError, bindClearOnInput, toast, confirmDialog,
-  fmtDate, timeAgo, skeleton, art, picTabs, picTile, dateTile,
+  fmtDate, timeAgo, skeleton, art, picTabs, picTile, dateTile, pause,
 } from '../ui.js';
 import { openDocForm, docRowHTML, changeDocumentSharing } from '../components.js';
 
 const ALL_TABS = [['tasks', 'Задачи', 'tasks'], ['kpi', 'Показатели', 'chart'], ['services', 'Заявки', 'certificate'], ['docs', 'Документы', 'folder']];
-const REQUEST_ART = { certificate: 'certificate', leave: 'calendar', sick: 'heart', report: 'mail', reference: 'idcard' };
+const REQUEST_ART = { certificate: 'certificate', leave: 'calendar', sick: 'medkit', report: 'mail', reference: 'idcard' };
 const PRIO = { low: 'Низкий', normal: 'Обычный', high: 'Высокий' };
 const decimal = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const STATUS = { new: 'Новая', progress: 'В работе', done: 'Выполнена' };
@@ -78,8 +78,9 @@ async function tasksTab(el, alive) {
     add: () => form(null),
     open: (b) => form(data.mine.find(t => t.id === Number(b.dataset.id))),
     toggle: async (b) => {
-      const t = data.mine.find(x => x.id === Number(b.dataset.id));
-      await patch(`/api/tasks/${t.id}`, { status: t.status === 'done' ? 'new' : 'done' });
+      const t = data.mine.find(x => x.id === Number(b.dataset.id)), closing = t.status !== 'done';
+      if (closing) b.closest('.work-task').classList.add('done', 'just-done');
+      await Promise.all([patch(`/api/tasks/${t.id}`, { status: closing ? 'done' : 'new' }), closing ? pause(760) : null]);
       await load();
       el.querySelector(`[data-act="toggle"][data-id="${t.id}"]`)?.focus({ preventScroll: true });
     },

@@ -8,11 +8,18 @@ def save(x,name,q=80):
     global tot; p=D+name; os.makedirs(os.path.dirname(p),exist_ok=True); im=Image.fromarray(cv2.cvtColor(x,cv2.COLOR_BGRA2RGBA if x.shape[2]==4 else cv2.COLOR_BGR2RGB)); im.save(p,'WEBP',quality=q,method=6); tot+=os.path.getsize(p)
 def fit(x,w,h,fx=.5,fy=.5):  # cover crop
     H,W=x.shape[:2]; k=max(w/W,h/H); y=cv2.resize(x,(round(W*k),round(H*k)),interpolation=cv2.INTER_AREA if k<1 else cv2.INTER_CUBIC); X=int((y.shape[1]-w)*fx); Y=int((y.shape[0]-h)*fy); return y[Y:Y+h,X:X+w]
-for f in glob.glob(H+'fin/objects/*.png'): save(fit(rd(f),960,720),f'art/{os.path.basename(f)[:-4]}.webp',80)
+for f in glob.glob(H+'fin/objects/*.png'):
+    n=os.path.basename(f)[:-4]; save(fit(rd(f),480,640) if n.startswith('cover_') else fit(rd(f),960,720),f'art/{n}.webp',84 if n.startswith('cover_') else 80)
 P=H+'photos/'; R={'candidate':P+'candidate.jpg','employee':P+'employee.jpg','leader':P+'leader.jpg','veteran':P+'veteran.jpg'}
 em=rd(R['employee']); h,w=em.shape[:2]; f=em[int(h*.12):int(h*.29),int(w*.40):int(w*.61)]; f[:]=cv2.addWeighted(f,.45,cv2.bilateralFilter(cv2.medianBlur(f,9),15,34,15),.55,0)  # softer studio make-up
 for n,p in R.items(): save(fit(em if n=='employee' else rd(p),900,1125,.5,.0),f'art/{n}.webp',84)
-save(np.hstack([fit(em if n=='employee' else rd(R[n]),240,720,{'candidate':.44,'employee':.52,'leader':.60,'veteran':.52}[n],0) for n in ('employee','candidate','leader','veteran')]),'art/people.webp',84)
+people=np.hstack([fit(em if n=='employee' else rd(R[n]),240,720,{'candidate':.44,'employee':.52,'leader':.60,'veteran':.52}[n],0) for n in ('employee','candidate','leader','veteran')]); save(people,'art/people.webp',84)
+# лицо под проверкой камеры (сетка в photo-poses.js снята с этого кадра) и группа с закрытыми лицами
+save(cv2.resize(em[96:846,223:1348],(1200,800),interpolation=cv2.INTER_CUBIC),'art/faceid.webp',84)
+hid=people.copy()
+for x0,y0,x1,y1 in ((69,88,163,196),(311,91,428,224),(537,66,626,168),(746,85,885,229)):
+    a,b=int((x1-x0)*.10),int((y1-y0)*.14); q=hid[y0-b:y1+b,x0-a:x1+a]; q[:]=cv2.resize(cv2.resize(q,(9,11),interpolation=cv2.INTER_AREA),(q.shape[1],q.shape[0]),interpolation=cv2.INTER_NEAREST)
+save(hid,'art/blur.webp',84)
 for n,p in {'pushup':P+'pushup.jpg','plank':P+'plank.jpg','squat':P+'squat.jpg','pushup_up':P+'pushup_up.jpg'}.items(): save(fit(rd(p),1200,800),f'art/{n}.webp',82)
 old=D+'arlan-training-editorial.webp'; x=rd(old); save(x[:, 480:480+int(810*1.5)] if x.shape[1]>=480+1215 else fit(x[:,225:],1200,800,.5,.4),'art/pullup.webp',84)
 v=rd(D+'photo-veteran.webp'); save(fit(v[70:700,560:1400],960,720),'art/building.webp',82)

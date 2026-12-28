@@ -1,5 +1,5 @@
 import { confirmAccount, state } from '../state.js';
-import { actions, confirmDialog, esc, icon, pageHeader } from '../ui.js';
+import { actions, confirmDialog, esc, icon, pageHeader, scan } from '../ui.js';
 import { CameraManager } from '../fitness/camera.js';
 import { EXERCISES } from '../fitness/config.js';
 import { compareFaceSamples, deleteFace, faceKey, FACE_MODEL_NAMES, MATCH_THRESHOLD, openFaceModel, saveFace, similarity, storedFace, TEMPLATE_SAMPLES } from '../fitness/face.js';
@@ -26,7 +26,7 @@ export async function render({ root, alive, query }) {
       <div class="training-frame training-face-stage"><div class="training-camera-title"><span class="training-camera-state" role="status" data-camera-status data-state="${secure ? 'idle' : 'warn'}">${secure ? 'Камера выключена' : 'Нужен HTTPS'}</span><span class="training-camera-privacy">${icon('lock', 16)} Кадры остаются на устройстве</span></div><div class="fit-face-camera" data-live="false">
         <video muted playsinline autoplay aria-label="Изображение с фронтальной камеры"></video>
         <div class="fit-face-guide" aria-hidden="true"></div>
-        <div class="fit-face-idle">${icon('scan-face', 24)}<span>${secure ? 'Захват кадра для сверки' : 'Для доступа к камере откройте страницу по HTTPS или на localhost'}</span></div>
+        <div class="fit-face-idle">${scan('faceid')}<span>${secure ? 'Захват кадра для сверки' : 'Для доступа к камере откройте страницу по HTTPS или на localhost'}</span></div>
       </div></div>
       <section class="card fit-face-panel training-frame">
         <h2>Шаблон лица</h2>

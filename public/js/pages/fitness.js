@@ -3,6 +3,7 @@
 import { post } from '../api.js';
 import { toolSection } from '../work-tools.js';
 import { state } from '../state.js';
+import { hasPose } from '../photo-poses.js';
 import { icon, esc, pageHeader, actions, modal, toast, progress, empty, confirmDialog, art, award, scan, EX_ART } from '../ui.js';
 import { EXERCISES as CORE_EXERCISES, EXTRA_EXERCISES, MODES, GOAL_PRESETS } from '../fitness/config.js';
 import { TrainerController } from '../fitness/controller.js';
@@ -84,6 +85,22 @@ export async function hub({ root, alive }) {
 // =====================================================================================
 // История и статистика
 // =====================================================================================
+/** История, когда в ней есть записи: сводка, дни, упражнения и список. */
+const historyBody = (st, maxDay) => `<div class="as-stats"><div class="as-stat as-fill-sky"><strong>${st.total.workouts}</strong><span>Тренировок</span></div>
+      <div class="as-stat as-fill-sun"><strong>${st.total.reps}</strong><span>Повторений за всё время</span></div>
+      <div class="as-stat as-fill-tulip"><strong>${st.week.reps}</strong><span>Повторений за 7 дней, активных дней: ${st.week.activeDays}</span></div>
+      <div class="as-stat as-fill-pale"><strong>${st.month.reps}</strong><span>Повторений за 30 дней, активных дней: ${st.month.activeDays}</span></div></div>
+    <section class="training-frame training-activity-chart"><h2>Повторения за 7 дней</h2><div class="fit-bars">${st.perDay.map(d => `<div class="fb ${d.reps ? '' : 'is-zero'}" style="--h:${Math.round(d.reps / maxDay * 100)}"><i></i><span>${d.day.slice(8)}</span><b>${d.reps || ''}</b></div>`).join('')}</div></section>
+    <div class="sect-title"><span>По упражнениям</span></div>
+    <div class="training-frame training-matrix training-lists">${[...ORDER, ...Object.keys(EXTRA_EXERCISES).filter(id => st.byExercise[id].workouts)].map(id => { const e = st.byExercise[id]; return `<div class="training-exercise-tile"><div class="row">${art(EX_ART[id], 'as-row-pic', 720)}<div class="grow"><b>${esc(EXERCISES[id].title)}</b><div class="muted small">Тренировок: ${e.workouts} · ${isSec(id) ? 'секунд' : 'повторений'}: ${e.reps}</div></div></div>
+      <div class="row between small mt8"><span class="muted">Лучший результат</span><b>${e.workouts ? amount(id, e.best) : '—'}</b></div>${e.last ? `<div class="row between small"><span class="muted">Последняя</span><span>${fmtDay(e.last.started_at || e.last.created_at)} · ${amount(id, e.last.reps)}</span></div>` : ''}</div>`; }).join('')}</div>
+    <div class="sect-title"><span>Все тренировки</span></div>
+    <div class="training-frame training-workout-rows">${st.list.map(w => `<div class="row fit-row">${art(EX_ART[w.variant] ?? EX_ART[w.exercise], 'as-row-pic', 720)}<div class="grow" style="min-width:0"><b class="ellipsis" style="display:block">${esc(exName(w))}</b>
+        <div class="muted small">${fmtDay(w.started_at || w.created_at)} · ${dur(w.duration_sec || 0)} · ${esc(MODES[w.mode] || '')}${w.origin === 'video' ? ' · по записи' : ''}${w.goal ? ` · цель ${w.goal}` : ''}${w.pose_model ? ` · ${esc(MODEL_LABELS[w.pose_model] || '')}` : ''}${w.needs_attention ? ' · требуется внимание' : w.pending ? ' · не отправлено' : ''}</div>
+        ${w.vision_stats ? `<div class="muted tiny">${w.exercise === 'rope' ? `Лучшая серия: ${esc(w.vision_stats.longest)} · темп: ${esc(w.vision_stats.pace || '—')}` : `Левая: ${amount(w.exercise, esc(w.vision_stats.left))} · правая: ${amount(w.exercise, esc(w.vision_stats.right))}`}</div>` : ''}</div>
+        <div class="right"><b class="fit-big sm">${amount(w.exercise, w.reps)}</b><div class="tiny muted">${w.attempts && !isSec(w.exercise) ? `не засчитано: ${w.attempts}` : isSec(w.exercise) ? 'удержание' : 'повторений'}</div></div>
+        ${w.id ? `<button class="iconbtn" data-act="rm" data-id="${w.id}" aria-label="Удалить">${icon('trash-2', 18)}</button>` : ''}</div>`).join('')}</div>`;
+
 export async function historyPage({ root, alive }) {
   const items = await history();
   if (!alive()) return;
@@ -94,21 +111,7 @@ export async function historyPage({ root, alive }) {
   if (!alive()) return;
   root.innerHTML = `<div class="page training-workspace training-history">${pageHeader({ title: 'История тренировок', sub: 'Тренировки по камере', back: '#/fitness', right: `<a class="btn primary sm" href="#/fitness">${icon('plus', 16)} Тренировка</a>` })}
     ${pend ? `<div class="alert info mb12">${icon('info', 18)}<span>На устройстве: ${pend}. Ожидающие записи повторно отправятся при подключении и открытии истории.</span></div>` : ''}
-    <div class="as-stats"><div class="as-stat as-fill-sky"><strong>${st.total.workouts}</strong><span>Тренировок</span></div>
-      <div class="as-stat as-fill-sun"><strong>${st.total.reps}</strong><span>Повторений</span></div>
-      <div class="as-stat as-fill-tulip"><strong>${st.week.reps}</strong><span>За 7 дней, активных: ${st.week.activeDays}</span></div>
-      <div class="as-stat as-fill-pale"><strong>${st.month.reps}</strong><span>За 30 дней, активных: ${st.month.activeDays}</span></div></div>
-    <section class="training-frame training-activity-chart"><h2>Активность за 7 дней</h2><div class="fit-bars">${st.perDay.map(d => `<div class="fb"><i style="height:${Math.round(d.reps / maxDay * 100)}%" title="${d.reps}"></i><span>${d.day.slice(8)}</span><b>${d.reps || ''}</b></div>`).join('')}</div></section>
-    <div class="sect-title"><span>По упражнениям</span></div>
-    <div class="training-frame training-matrix training-lists">${[...ORDER, ...Object.keys(EXTRA_EXERCISES).filter(id => st.byExercise[id].workouts)].map(id => { const e = st.byExercise[id]; return `<div class="training-exercise-tile"><div class="row">${art(EX_ART[id], 'as-row-pic', 720)}<div class="grow"><b>${esc(EXERCISES[id].title)}</b><div class="muted small">Тренировок: ${e.workouts} · ${isSec(id) ? 'секунд' : 'повторений'}: ${e.reps}</div></div></div>
-      <div class="row between small mt8"><span class="muted">Лучший результат</span><b>${e.workouts ? amount(id, e.best) : '—'}</b></div>${e.last ? `<div class="row between small"><span class="muted">Последняя</span><span>${fmtDay(e.last.started_at || e.last.created_at)} · ${amount(id, e.last.reps)}</span></div>` : ''}</div>`; }).join('')}</div>
-    <div class="sect-title"><span>Все тренировки</span></div>
-    ${st.list.length ? `<div class="training-frame training-workout-rows">${st.list.map(w => `<div class="row fit-row">${art(EX_ART[w.variant] ?? EX_ART[w.exercise], 'as-row-pic', 720)}<div class="grow" style="min-width:0"><b class="ellipsis" style="display:block">${esc(exName(w))}</b>
-        <div class="muted small">${fmtDay(w.started_at || w.created_at)} · ${dur(w.duration_sec || 0)} · ${esc(MODES[w.mode] || '')}${w.origin === 'video' ? ' · по записи' : ''}${w.goal ? ` · цель ${w.goal}` : ''}${w.pose_model ? ` · ${esc(MODEL_LABELS[w.pose_model] || '')}` : ''}${w.needs_attention ? ' · требуется внимание' : w.pending ? ' · не отправлено' : ''}</div>
-        ${w.vision_stats ? `<div class="muted tiny">${w.exercise === 'rope' ? `Лучшая серия: ${esc(w.vision_stats.longest)} · темп: ${esc(w.vision_stats.pace || '—')}` : `Левая: ${amount(w.exercise, esc(w.vision_stats.left))} · правая: ${amount(w.exercise, esc(w.vision_stats.right))}`}</div>` : ''}</div>
-        <div class="right"><b class="fit-big sm">${amount(w.exercise, w.reps)}</b><div class="tiny muted">${w.attempts && !isSec(w.exercise) ? `не засчитано: ${w.attempts}` : isSec(w.exercise) ? 'удержание' : 'повторений'}</div></div>
-        ${w.id ? `<button class="iconbtn" data-act="rm" data-id="${w.id}" aria-label="Удалить">${icon('trash-2', 18)}</button>` : ''}</div>`).join('')}</div>`
-      : `<div class="card">${empty('activity', 'Тренировок пока нет. Выберите упражнение и начните.', '<a class="btn primary mt12" href="#/fitness">К упражнениям</a>')}</div>`}</div>`;
+    ${st.list.length ? historyBody(st, maxDay) : `<section class="as-card as-photo as-first" aria-labelledby="first-workout">${art('tripod')}<div><h2 id="first-workout">Здесь появятся ваши тренировки</h2><p>Поставьте телефон на штатив или стол, выберите упражнение и начните. Итог, лучший результат и активность по дням сохранятся сами.</p><a class="btn" href="#/fitness">Выбрать упражнение ${icon('arrow-right', 18)}</a></div></section>`}</div>`;
   actions(root, {
     rm: async (b) => { if (!(await confirmDialog('Запись исчезнет из истории и статистики.', { title: 'Удалить тренировку?', danger: true, okLabel: 'Удалить' }))) return; await removeWorkout(b.dataset.id); historyPage({ root, alive }); },
   });
@@ -144,6 +147,7 @@ export async function train({ root, params, query, alive }) {
               <div><dt>Цель</dt><dd id="hGoal">${goal}${isSec(def.id) ? ' с' : ' повт.'}</dd></div>
               <div><dt>Время</dt><dd id="hTimer">00:00</dd></div>
             </dl>
+            <div class="as-goal-line" aria-hidden="true"><i></i></div>
             <div class="training-camera-feedback"><span id="hPhase">Подготовка</span><span id="hTrack" hidden></span><span class="hud-msg" id="hMsg" role="status" hidden></span></div>
           </div>
           <div class="training-camera-media"><div class="fit-stage" id="stage" style="--ar:${portrait ? 0.75 : 1.5}">
@@ -157,7 +161,7 @@ export async function train({ root, params, query, alive }) {
             ${scan(EX_ART[variant] ?? EX_ART[def.id])}
             <div class="training-idle-copy">
               <div class="fit-idle-t">Положение камеры</div><div class="small muted" id="idleHint">${esc(def.camera)}</div>
-              <button class="btn primary" id="idleCamera" data-act="cam">${icon('camera', 16)} Включить камеру</button>
+              <div class="as-idle-actions"><button class="btn primary" id="idleCamera" data-act="cam">${icon('camera', 16)} Включить камеру</button><button class="btn as-technique" type="button" data-act="technique" aria-pressed="false">${icon('play', 16)} <span>Показать технику</span></button></div>
             </div>
           </div>
           <div class="fit-idle as-idle as-photo" id="done" hidden>${art('trophy')}<div class="training-idle-copy"><div class="fit-idle-t">Тренировка завершена</div></div></div>
@@ -319,6 +323,22 @@ export async function train({ root, params, query, alive }) {
     setAspect();
   }
   const onPicture = scene => (source.panorama && scene.frame?.lm ? { ...scene, frame: { ...scene.frame, lm: scene.frame.lm.map(point => source.toPicture(point)) } } : scene);
+
+  // ---- показ техники: манекен повторяет упражнение на месте снимка, пока камера выключена ----
+  const demoName = variant && variant !== 'crunch' ? variant : def.id === 'abs' ? 'crunch' : def.id;
+  let technique = null, techniqueRun = 0;
+  const techniqueButton = on => { const button = root.querySelector('[data-act=technique]'); if (!button) return; button.setAttribute('aria-pressed', String(on)); button.querySelector('span').textContent = on ? 'Скрыть технику' : 'Показать технику'; };
+  function closeTechnique() { techniqueRun++; if (!technique) return; technique.demo?.dispose(); technique.host.remove(); technique = null; techniqueButton(false); }
+  async function openTechnique() {
+    const run = ++techniqueRun, host = document.createElement('div');
+    host.className = 'as-demo'; host.innerHTML = '<div class="as-demo-view" role="img" aria-label="Манекен показывает правильное движение"></div><p class="as-demo-angle" aria-hidden="true"></p>';
+    technique = { host, demo: null }; techniqueButton(true); $('idle').querySelector('.as-scan').after(host);
+    try {
+      const { mountDemo } = await import('../fitness/demo3d.js'); if (run !== techniqueRun) return;
+      const demo = await mountDemo(host.firstElementChild, demoName, { onAngle: (label, value) => { host.lastElementChild.innerHTML = `${label} <b>${value}°</b>`; } });
+      if (run !== techniqueRun) demo.dispose(); else { technique.demo = demo; host.classList.add('is-ready'); }
+    } catch { if (run === techniqueRun) { closeTechnique(); toast('Браузер не поддерживает 3D. Подсчёт работает как обычно.', 'info'); } }
+  }
 
   // ---- 3D-модель ----
   const calibrationKey = 'daisar-fitness-calibration';
@@ -530,6 +550,7 @@ export async function train({ root, params, query, alive }) {
     wasCameraActive = cam;
     video.style.transform = ctl.camera.mirrored ? 'scaleX(-1)' : '';
     $('idle').hidden = cam || s.stage === 'done';
+    if ($('idle').hidden) closeTechnique();
     let cameraState = 'Камера выключена';
     let stateKind = 'idle';
     if (!secure) { cameraState = 'Нужен HTTPS'; stateKind = 'warn'; }
@@ -560,6 +581,11 @@ export async function train({ root, params, query, alive }) {
     const sess = s.session; const reps = sess?.reps ?? 0;
     setText('hCount', amount(def.id, reps));
     setText('hGoal', `${sess?.goal || goal}${isSec(def.id) ? ' с' : ' повт.'}`);
+    if (ui.beatReps !== reps) { // линия до цели растёт, засчитанное повторение отзывается на табло
+      const hud = $('hud'), share = Math.min(1, reps / (sess?.goal || goal || 1)), up = ui.beatReps != null && reps > ui.beatReps && !isSec(def.id);
+      ui.beatReps = reps; hud.style.setProperty('--share', share); hud.classList.toggle('is-goal', share >= 1);
+      if (up) { hud.classList.remove('is-beat'); void hud.offsetWidth; hud.classList.add('is-beat'); }
+    }
     setText('hTimer', formatTime(sess?.elapsedMs || 0));
 
     // фаза и статус
@@ -677,6 +703,7 @@ export async function train({ root, params, query, alive }) {
 
   actions(root, {
     cam: async () => { ui.stage = null; await ctl.enableCamera(); await refreshDevices(); },
+    technique: () => (technique ? closeTechnique() : openTechnique()),
     camoff: () => { releaseWake(); ctl.disableCamera(); },
     retrycam: () => { ctl.disableCamera(); return ctl.enableCamera(); },
     start: async () => { ui.goalShown = false; await ctl.startWorkout(); acquireWake(); },
@@ -868,7 +895,7 @@ export async function train({ root, params, query, alive }) {
     liveDetail.clear();
     clearTimeout(paintTimer); scenes.clear();
     multi.stop();
-    model3d?.dispose();
+    model3d?.dispose(); closeTechnique();
     setup.dispose();
     ctl.dispose();
     panorama?.dispose();
@@ -876,4 +903,6 @@ export async function train({ root, params, query, alive }) {
 
   ctl.emit();
   fit();
+  // где нет снимка человека, технику сразу показывает манекен
+  if (!hasPose(EX_ART[variant] ?? EX_ART[def.id]) && !matchMedia('(prefers-reduced-motion: reduce)').matches) openTechnique();
 }

@@ -15,6 +15,20 @@ export function ring({ pct = 0, size = 120, stroke = 8, value = null, sub = '' }
     <div class="lbl"><div><b>${value ?? Math.round(pct)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</div></div></div>`;
 }
 
+/**
+ * Шкала из делений: сколько повторов из норматива уже сделано. Деления зажигаются по одному (setDial в том же файле).
+ * inner — то, что стоит в центре: кнопка счётчика или секундомер.
+ */
+export function dial(share, parts, inner) {
+  const n = Math.max(1, Math.min(60, Math.round(parts))), gap = n > 1 ? .2 : 0, id = `dial-${Math.random().toString(36).slice(2, 8)}`;
+  const track = cls => `<circle class="${cls}" cx="150" cy="150" r="132" pathLength="${n}" stroke-dasharray="${1 - gap} ${gap}" stroke-dashoffset="${-gap / 2}"/>`;
+  return `<div class="as-dial" style="--share:${Math.max(0, Math.min(1, share))}"><svg viewBox="0 0 300 300" aria-hidden="true"><defs><mask id="${id}"><circle class="as-dial-mask" cx="150" cy="150" r="132" pathLength="1"/></mask></defs>${track('as-dial-track')}<g mask="url(#${id})">${track('as-dial-fill')}</g></svg><div class="as-dial-in">${inner}</div></div>`;
+}
+export function setDial(root, share) {
+  const el = root.querySelector('.as-dial'); if (!el) return;
+  el.style.setProperty('--share', Math.max(0, Math.min(1, share))); el.classList.toggle('is-full', share >= 1);
+}
+
 /** Безопасная мини-разметка для ответов ИИ: сначала экранирование, затем **жирный**, `код`, списки, заголовки. */
 export function mdLite(src) {
   const inline = (t) => t.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
@@ -33,20 +47,25 @@ export function mdLite(src) {
   return out.join('');
 }
 
-/** Проценты по попыткам в том порядке, в котором их передал экран. */
+/** Проценты по попыткам в том порядке, в котором их передал экран. Линия рисуется слева направо при появлении. */
+let chartSequence = 0;
 export function trendChart(points) {
-  const width = 560, height = 208, left = 38, right = 22, top = 16, bottom = 36;
-  const innerWidth = width - left - right, innerHeight = height - top - bottom;
+  const width = 380, height = 236, left = 36, right = 20, top = 34, bottom = 34, id = `chart-${++chartSequence}`;
+  const innerWidth = width - left - right, innerHeight = height - top - bottom, values = points.map(point => Math.max(0, Math.min(100, Number(point.pct) || 0)));
+  const low = Math.max(0, Math.floor((Math.min(...values, 100) - 12) / 25) * 25), high = 100; // шкала начинается ближе к результатам, чтобы изменение было видно
   const x = index => left + (points.length === 1 ? innerWidth / 2 : innerWidth * index / Math.max(1, points.length - 1));
-  const y = value => top + innerHeight * (1 - Math.max(0, Math.min(100, Number(value) || 0)) / 100);
-  const series = points.map((point, index) => `${index ? 'L' : 'M'}${x(index).toFixed(1)},${y(point.pct).toFixed(1)}`).join(' ');
-  const grid = [0, 25, 50, 75, 100].map(value => `<line x1="${left}" x2="${width - right}" y1="${y(value)}" y2="${y(value)}" stroke="var(--line2)"/><text x="${left - 8}" y="${y(value) + 4}" text-anchor="end" font-size="11" fill="var(--dim)">${value}</text>`).join('');
+  const y = value => top + innerHeight * (1 - (value - low) / (high - low));
+  const at = values.map((value, index) => [x(index), y(value)]);
+  const line = at.map(([px, py], index) => { if (!index) return `M${px.toFixed(1)},${py.toFixed(1)}`; const [qx, qy] = at[index - 1], k = (px - qx) * .42; return `C${(qx + k).toFixed(1)},${qy.toFixed(1)} ${(px - k).toFixed(1)},${py.toFixed(1)} ${px.toFixed(1)},${py.toFixed(1)}`; }).join(' ');
+  const steps = high - low > 50 ? 25 : high - low > 25 ? 10 : 5, marks = Array.from({ length: Math.floor((high - low) / steps) + 1 }, (_, index) => low + index * steps);
+  const grid = marks.map(value => `<line x1="${left}" x2="${width - right}" y1="${y(value)}" y2="${y(value)}" stroke="var(--line)"/><text x="${left - 10}" y="${y(value) + 4}" text-anchor="end" font-size="13.5" fill="var(--ink-3)">${value}</text>`).join('');
   const date = value => new Date(value).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
   const stride = Math.ceil(points.length / 5);
   const labels = points.map((point, index) => points.length < 6 || index % stride === 0 || index === points.length - 1
-    ? `<text x="${x(index)}" y="${height - 12}" text-anchor="middle" font-size="11" fill="var(--dim)">${esc(date(point.created_at))}</text>` : '').join('');
-  const dots = points.map((point, index) => `<circle cx="${x(index)}" cy="${y(point.pct)}" r="4" fill="var(--blue)" stroke="var(--surface)" stroke-width="1.5"><title>${esc(point.display)} · ${esc(point.pct)}%</title></circle>`).join('');
-  const last = points.at(-1);
+    ? `<text x="${x(index)}" y="${height - 10}" text-anchor="${points.length > 1 && index === points.length - 1 ? 'end' : points.length > 1 && !index ? 'start' : 'middle'}" font-size="13" fill="var(--ink-3)">${esc(date(point.created_at))}</text>` : '').join('');
+  const dots = at.map(([px, py], index) => `<circle class="as-chart-dot" cx="${px}" cy="${py}" r="${index === at.length - 1 ? 7 : 5}" style="--d:${(.25 + index / Math.max(1, at.length - 1) * .75).toFixed(2)}s"><title>${esc(points[index].display)} · ${esc(points[index].pct)}%</title></circle>`).join('');
+  const last = points.at(-1), [lx, ly] = at.at(-1) ?? [0, 0];
   const summary = last ? `Динамика в процентах. Последняя попытка ${date(last.created_at)}, ${last.pct}%` : 'Нет данных';
-  return `<svg class="chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(summary)}">${grid}<path d="${series}" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linejoin="round"/>${dots}${labels}</svg>`;
+  return `<svg class="chart as-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(summary)}"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--sky)" stop-opacity=".24"/><stop offset="1" stop-color="var(--sky)" stop-opacity="0"/></linearGradient></defs>${grid}
+    ${at.length > 1 ? `<path class="as-chart-area" d="${line} L${lx.toFixed(1)},${y(low)} L${at[0][0].toFixed(1)},${y(low)} Z" fill="url(#${id})"/><path class="as-chart-line" d="${line}" pathLength="1"/>` : ''}${dots}${last ? `<text class="as-chart-last" x="${Math.min(lx, width - right - 4)}" y="${ly - 16}" text-anchor="end">${esc(last.display)}</text>` : ''}${labels}</svg>`;
 }

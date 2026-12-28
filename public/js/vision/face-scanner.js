@@ -1,6 +1,6 @@
 import { CameraManager } from '../fitness/camera.js';
 import { loadVision } from '../fitness/detector.js';
-import { icon } from '../ui.js';
+import { scan } from '../ui.js';
 import { onLeave } from './media.js';
 
 const MODEL = '/vendor/mediapipe/models/face_landmarker.task';
@@ -9,11 +9,10 @@ const QUALITY_INTERVAL = 400;
 
 export function mountFaceScanner(root, { alive }) {
   root.innerHTML = `<section class="card vision-panel">
-    <p class="muted">Расположите лицо перед камерой. Сетка обрабатывается в браузере, кадры не сохраняются.</p>
     <div class="vision-video vision-face-preview" data-live="false">
       <video muted playsinline aria-label="Изображение с фронтальной камеры"></video>
       <canvas aria-hidden="true"></canvas>
-      <div class="vision-face-idle">${icon('scan-face', 40)}<span>Камера выключена</span></div>
+      <div class="vision-face-idle">${scan('faceid')}<span>Камера выключена</span></div>
     </div>
     <div class="vision-metrics" hidden>
       <div><strong id="face-angle">—</strong><span>Поворот головы</span></div>
