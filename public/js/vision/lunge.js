@@ -9,7 +9,8 @@ const FULL_DROP = 0.17, TRY_DROP = 0.14; // меньше первого — вы
 const RETURN = 0.7;                  // какую часть высоты вернуть, чтобы выпад закончился
 const STAND_KNEE = 150, STAND_MS = 250;
 const MIN_REP_MS = 450, MAX_REP_MS = 8000, LOST_MS = 600;
-const STEP = 1.15;                   // насколько колени или стопы должны разойтись, в длинах голени: иначе это присед
+const STEP = 1.15;                   // насколько колени или стопы расходятся в выпаде, в длинах голени
+const NARROW = { step: 0.7, drop: 0.22, ms: 3000, lead: 0.15 }; // строго спереди шаг виден хуже: тогда нужны глубина, обычный темп и разные бёдра, иначе это присед
 const MAX_LEAN = 48;                 // корпус наклонён сильнее — человек что-то поднимает с пола
 
 export class LungeCounter {
@@ -53,7 +54,8 @@ export class LungeCounter {
     // сторону и наклон корпуса решают кадры нижней половины движения
     const deep = votes.filter(([height]) => height <= low + 0.5 * (1 - low)), lead = deep.reduce((sum, [, value]) => sum + value, 0), lean = median(deep.map(([, , value]) => value).filter(Number.isFinite));
     this.onRep?.({ t, drop: 1 - low, step, lean, lead: lead / deep.length, ms: t - from });
-    if (1 - low < TRY_DROP || t - from < MIN_REP_MS || step < STEP) return; // шаг на месте или присед
+    const ms = t - from, narrow = step >= NARROW.step && 1 - low >= NARROW.drop && ms <= NARROW.ms && Math.abs(lead / deep.length) >= NARROW.lead;
+    if (1 - low < TRY_DROP || ms < MIN_REP_MS || !(step >= STEP || narrow)) return; // шаг на месте или присед
     if (lean > MAX_LEAN) { this.hint = 'Держите корпус прямо: наклон за выпад не считается.'; return; }
     if (1 - low < FULL_DROP) { this.attempts++; this.hint = 'Опускайтесь ниже: колено задней ноги — к полу.'; return; }
     this.hint = null;
