@@ -46,8 +46,8 @@ check(count($call('GET', '/api/requests')['requests']) === 0, 'Withdraw pending 
 require_once dirname(__DIR__) . '/Training.php';
 $training = new Training($db);
 $drill = $training->quizPractice('law');
-check(count($drill['questions']) === 10 && $drill['questions'][0]['explanation'] !== '' && in_array($drill['questions'][0]['answer'], array_column($drill['questions'][0]['options'], 'i'), true), 'Practice questions');
-check(count($training->quizPractice('all')['questions']) === 40 && !isset($training->quizQuestions('law')['questions'][0]['answer']), 'Mock exam set and hidden answers');
+check(count($drill['questions']) === 15 && $drill['questions'][0]['explanation'] !== '' && in_array($drill['questions'][0]['answer'], array_column($drill['questions'][0]['options'], 'i'), true), 'Practice questions');
+check(count($training->quizPractice('all')['questions']) === 55 && !isset($training->quizQuestions('law')['questions'][0]['answer']), 'Mock exam set and hidden answers');
 try {
     $training->quizPractice('nothing');
     throw new RuntimeException('Unknown practice accepted');
