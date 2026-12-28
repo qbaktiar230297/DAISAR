@@ -56,7 +56,7 @@ final class Profile
             'documents' => 'SELECT d.*, f.name AS file_name, f.mime, f.size FROM documents d LEFT JOIN files f ON f.id = d.file_id WHERE d.user_id = ?',
             'files' => 'SELECT id, kind, name, mime, size, created_at FROM files WHERE user_id = ?',
             'sport_and_shooting_results' => 'SELECT exercise, value, created_at FROM results WHERE user_id = ?',
-            'ai_workouts' => 'SELECT exercise, variant, mode, reps, attempts, goal, duration_sec, started_at, pose_model, origin, vision_stats FROM workouts WHERE user_id = ?',
+            'ai_workouts' => 'SELECT exercise, variant, mode, reps, attempts, goal, duration_sec, started_at, pose_model, origin, vision_stats, set_no, misses FROM workouts WHERE user_id = ?',
             'quiz_attempts' => 'SELECT subject, score, total, created_at FROM quiz_attempts WHERE user_id = ?',
             'equipment' => 'SELECT id, code, title, holder, created_at FROM vision_equipment WHERE user_id = ?',
             'equipment_operations' => 'SELECT o.equipment_id, o.action, o.holder, o.created_at FROM vision_equipment_ops o JOIN vision_equipment e ON e.id = o.equipment_id WHERE e.user_id = ?',

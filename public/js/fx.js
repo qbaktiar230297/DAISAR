@@ -47,25 +47,43 @@ export function mdLite(src) {
   return out.join('');
 }
 
-/** Проценты по попыткам в том порядке, в котором их передал экран. Линия рисуется слева направо при появлении. */
+/** Линия по точкам: рисуется слева направо при появлении. values — числа точек, marks — деления шкалы. */
 let chartSequence = 0;
-export function trendChart(points) {
+function lineChart(points, values, { low, high, marks, summary, title }) {
   const width = 380, height = 236, left = 36, right = 20, top = 34, bottom = 34, id = `chart-${++chartSequence}`;
-  const innerWidth = width - left - right, innerHeight = height - top - bottom, values = points.map(point => Math.max(0, Math.min(100, Number(point.pct) || 0)));
-  const low = Math.max(0, Math.floor((Math.min(...values, 100) - 12) / 25) * 25), high = 100; // шкала начинается ближе к результатам, чтобы изменение было видно
+  const innerWidth = width - left - right, innerHeight = height - top - bottom;
   const x = index => left + (points.length === 1 ? innerWidth / 2 : innerWidth * index / Math.max(1, points.length - 1));
   const y = value => top + innerHeight * (1 - (value - low) / (high - low));
   const at = values.map((value, index) => [x(index), y(value)]);
   const line = at.map(([px, py], index) => { if (!index) return `M${px.toFixed(1)},${py.toFixed(1)}`; const [qx, qy] = at[index - 1], k = (px - qx) * .42; return `C${(qx + k).toFixed(1)},${qy.toFixed(1)} ${(px - k).toFixed(1)},${py.toFixed(1)} ${px.toFixed(1)},${py.toFixed(1)}`; }).join(' ');
-  const steps = high - low > 50 ? 25 : high - low > 25 ? 10 : 5, marks = Array.from({ length: Math.floor((high - low) / steps) + 1 }, (_, index) => low + index * steps);
   const grid = marks.map(value => `<line x1="${left}" x2="${width - right}" y1="${y(value)}" y2="${y(value)}" stroke="var(--line)"/><text x="${left - 10}" y="${y(value) + 4}" text-anchor="end" font-size="13.5" fill="var(--ink-3)">${value}</text>`).join('');
-  const date = value => new Date(value).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
   const stride = Math.ceil(points.length / 5);
-  const labels = points.map((point, index) => points.length < 6 || index % stride === 0 || index === points.length - 1
-    ? `<text x="${x(index)}" y="${height - 10}" text-anchor="${points.length > 1 && index === points.length - 1 ? 'end' : points.length > 1 && !index ? 'start' : 'middle'}" font-size="13" fill="var(--ink-3)">${esc(date(point.created_at))}</text>` : '').join('');
-  const dots = at.map(([px, py], index) => `<circle class="as-chart-dot" cx="${px}" cy="${py}" r="${index === at.length - 1 ? 7 : 5}" style="--d:${(.25 + index / Math.max(1, at.length - 1) * .75).toFixed(2)}s"><title>${esc(points[index].display)} · ${esc(points[index].pct)}%</title></circle>`).join('');
+  const labels = points.map((point, index) => points.length < 6 || (index % stride === 0 && points.length - 1 - index >= stride / 2) || index === points.length - 1
+    ? `<text x="${x(index)}" y="${height - 10}" text-anchor="${points.length > 1 && index === points.length - 1 ? 'end' : points.length > 1 && !index ? 'start' : 'middle'}" font-size="13" fill="var(--ink-3)">${esc(chartDate(point.created_at))}</text>` : '').join('');
+  const dots = at.map(([px, py], index) => `<circle class="as-chart-dot" cx="${px}" cy="${py}" r="${index === at.length - 1 ? 7 : 5}" style="--d:${(.25 + index / Math.max(1, at.length - 1) * .75).toFixed(2)}s"><title>${esc(title(points[index]))}</title></circle>`).join('');
   const last = points.at(-1), [lx, ly] = at.at(-1) ?? [0, 0];
-  const summary = last ? `Динамика в процентах. Последняя попытка ${date(last.created_at)}, ${last.pct}%` : 'Нет данных';
   return `<svg class="chart as-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(summary)}"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--sky)" stop-opacity=".24"/><stop offset="1" stop-color="var(--sky)" stop-opacity="0"/></linearGradient></defs>${grid}
     ${at.length > 1 ? `<path class="as-chart-area" d="${line} L${lx.toFixed(1)},${y(low)} L${at[0][0].toFixed(1)},${y(low)} Z" fill="url(#${id})"/><path class="as-chart-line" d="${line}" pathLength="1"/>` : ''}${dots}${last ? `<text class="as-chart-last" x="${Math.min(lx, width - right - 4)}" y="${ly - 16}" text-anchor="end">${esc(last.display)}</text>` : ''}${labels}</svg>`;
+}
+const chartDate = value => new Date(value).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
+const scaleMarks = (low, high, step) => Array.from({ length: Math.floor((high - low) / step + 1e-9) + 1 }, (_, index) => low + index * step);
+
+/** Проценты по попыткам в том порядке, в котором их передал экран. */
+export function trendChart(points) {
+  const values = points.map(point => Math.max(0, Math.min(100, Number(point.pct) || 0)));
+  const low = Math.max(0, Math.floor((Math.min(...values, 100) - 12) / 25) * 25), high = 100; // шкала начинается ближе к результатам, чтобы изменение было видно
+  const last = points.at(-1);
+  return lineChart(points, values, {
+    low, high, marks: scaleMarks(low, high, high - low > 50 ? 25 : high - low > 25 ? 10 : 5), title: point => `${point.display} · ${point.pct}%`,
+    summary: last ? `Динамика в процентах. Последняя попытка ${chartDate(last.created_at)}, ${last.pct}%` : 'Нет данных',
+  });
+}
+
+/** Результаты в своих единицах: [{ value, display, created_at }]. */
+export function valueChart(points) {
+  if (!points.length) return '';
+  const values = points.map(point => Number(point.value) || 0), top = Math.max(...values), bottom = Math.min(...values);
+  const span = Math.max(4, top - (bottom > top * .5 ? bottom : 0)), step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500].find(size => span / size <= 4) ?? 1000;
+  const low = Math.max(0, Math.floor((bottom > top * .5 ? bottom - span * .4 : 0) / step) * step), high = Math.max(low + step * 2, Math.ceil(top / step) * step), last = points.at(-1);
+  return lineChart(points, values, { low, high, marks: scaleMarks(low, high, step), title: point => `${point.display} · ${chartDate(point.created_at)}`, summary: `Лучший подход по дням. ${chartDate(last.created_at)}: ${last.display}` });
 }

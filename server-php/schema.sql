@@ -369,7 +369,7 @@ CREATE TABLE workouts (
   duration_sec INTEGER NOT NULL DEFAULT 0,
   started_at TEXT,
   created_at TEXT NOT NULL
-, pose_model TEXT, vision_stats TEXT, origin TEXT NOT NULL DEFAULT 'live', client_workout_id TEXT);
+, pose_model TEXT, vision_stats TEXT, origin TEXT NOT NULL DEFAULT 'live', client_workout_id TEXT, set_key TEXT, set_no INTEGER, misses TEXT);
 
 CREATE INDEX idx_audit_action_id ON audit_log(action, id);
 

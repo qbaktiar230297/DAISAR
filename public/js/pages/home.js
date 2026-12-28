@@ -3,6 +3,7 @@ import { state } from '../state.js';
 import { icon, esc, art, award, scan, progress, ROLE_RU, fmtDate, timeAgo, empty, actions, plural } from '../ui.js';
 import { newsStrip } from './news.js';
 import { openEmailVerify } from '../components.js';
+import { planCard, workouts } from './training.js';
 
 export const roleHeader = (title, sub) => `<div class="phead"><div class="titles"><h1>${esc(title)}</h1><div class="sub">${esc(sub)}</div></div></div>`;
 
@@ -60,22 +61,31 @@ function taskTable(tasks) {
     { cls: 'as-span-7', picture: 'tasks', controls: '<a class="as-more" href="#/activity/tasks">Все задачи</a>' });
 }
 
+/** Одинаковые уведомления — одной строкой с числом. */
+function mergeNotices(items) {
+  const seen = new Map();
+  for (const item of items) { const known = seen.get(item.text); if (known) { known.count++; known.read = known.read && item.read; } else seen.set(item.text, { ...item, count: 1 }); }
+  return [...seen.values()];
+}
+
 function notificationsPanel(items, cls = 'as-span-7') {
   return panel('Уведомления', 'home-notifications',
-    items.length ? `<div class="as-rows">${items.slice(0, 4).map(item => `
+    items.length ? `<div class="as-rows">${mergeNotices(items).slice(0, 4).map(item => `
       <a class="as-row" href="${esc(item.link || '#/notifications')}">
         <span class="as-dot ${item.read ? '' : 'is-new'}" aria-hidden="true">${icon(item.read ? 'check' : 'bell', 17)}</span>
-        <span class="as-row-text">${item.read ? '' : '<span class="sr">Непрочитанное. </span>'}${esc(item.text)}<small>${timeAgo(item.created_at)}</small></span>
+        <span class="as-row-text">${item.read ? '' : '<span class="sr">Непрочитанное. </span>'}${esc(item.text)}<small>${timeAgo(item.created_at)}</small></span>${item.count > 1 ? `<span class="as-count">${item.count}<span class="sr"> одинаковых</span></span>` : ''}
         ${icon('chevron-right', 18)}
       </a>`).join('')}</div>` : empty('bell', 'Уведомлений нет'),
     { cls, picture: 'bell', controls: '<a class="as-more" href="#/notifications">Все</a>' });
 }
 
-/** Упражнение дня: на снимке видно, как камера распознаёт позу. */
-function trainingCard(cls = 'as-span-5') {
+/** Следующее упражнение недельного плана, а когда неделя выполнена — упражнение дня. */
+function trainingCard(history, cls = 'as-span-5') {
+  const planned = planCard(history, cls);
+  if (planned) return planned;
   const [picture, name, href] = [['squat', 'Приседания', 'squats'], ['pushup', 'Отжимания', 'pushups'], ['pullup', 'Подтягивания', 'pullups'], ['plank', 'Планка', 'plank']][new Date().getDate() % 4];
   return `<section class="as-card as-photo is-stacked ${cls}" aria-labelledby="home-train">
-    <div><h2 id="home-train">${name}</h2><p>Упражнение дня. Камера сама считает повторы и подсказывает технику.</p>
+    <div><h2 id="home-train">${name}</h2><p>План недели выполнен. Если есть силы, вот упражнение дня.</p>
     <a class="btn primary" href="#/fitness/${href}">${icon('camera', 18)} Начать</a></div>
     ${scan(picture)}
   </section>`;
@@ -118,7 +128,7 @@ function dashboard(ctx, me, top, body) {
 
 const bar = (label, value) => `<div class="as-bar"><dt>${label}</dt><dd>${value == null ? 'нет данных' : `${value}%`}</dd><i aria-hidden="true"><b style="width:${value ?? 0}%"></b></i></div>`;
 
-function employeeView(ctx, me, skills, tasks, notifications, news) {
+function employeeView(ctx, me, skills, tasks, notifications, news, history) {
   const level = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(skills.level);
   const open = tasks.filter(task => task.status !== 'done').length;
   const performance = `<section class="as-card as-fill-sky as-level as-span-5" aria-labelledby="home-professional">
@@ -133,10 +143,10 @@ function employeeView(ctx, me, skills, tasks, notifications, news) {
     links: `<a class="btn primary" href="#/activity/tasks">Мои задачи</a><a class="btn" href="#/calendar">Календарь</a>`,
   }), `${taskTable(tasks)}${performance}
     ${shortcutGrid(['kpi', 'courses', 'docs', 'services', 'messages', 'awards', 'vacancies', 'assistant'])}
-    ${trainingCard()}${notificationsPanel(notifications)}${announcements(news)}`);
+    ${trainingCard(history)}${notificationsPanel(notifications)}${announcements(news)}`);
 }
 
-function candidateView(ctx, me, readiness, notifications, news) {
+function candidateView(ctx, me, readiness, notifications, news, history) {
   const p = readiness.parts;
   const steps = [
     ['Профиль', p.profile, '#/profile/edit', 'idcard'],
@@ -165,7 +175,7 @@ function candidateView(ctx, me, readiness, notifications, news) {
     links: `<a class="btn primary" href="${completed ? '#/vacancies' : next[2]}">${completed ? 'Смотреть вакансии' : 'Продолжить подготовку'}</a><a class="btn" href="#/prep/faq">Как поступить</a>`,
   }), `${details}${summary}
     ${shortcutGrid(['tests', 'courses', 'sport', 'fitcard', 'vacancies', 'replies', 'faq', 'assistant'])}
-    ${trainingCard()}${notificationsPanel(notifications)}${announcements(news)}`);
+    ${trainingCard(history)}${notificationsPanel(notifications)}${announcements(news)}`);
 }
 
 function veteranView(ctx, me, counts, notifications, news) {
@@ -198,11 +208,11 @@ export async function render(ctx) {
 
   const requests = [get('/api/notifications'), newsStrip()];
   if (me.role === 'employee') {
-    const [{ items }, news, { skills }, { mine }] = await Promise.all([...requests, get('/api/skills'), get('/api/tasks')]);
-    if (ctx.alive()) employeeView(ctx, me, skills, mine, items, news);
+    const [{ items }, news, { skills }, { mine }, history] = await Promise.all([...requests, get('/api/skills'), get('/api/tasks'), workouts()]);
+    if (ctx.alive()) employeeView(ctx, me, skills, mine, items, news, history);
   } else if (me.role === 'candidate') {
-    const [{ items }, news, { readiness }] = await Promise.all([...requests, get('/api/readiness')]);
-    if (ctx.alive()) candidateView(ctx, me, readiness, items, news);
+    const [{ items }, news, { readiness }, history] = await Promise.all([...requests, get('/api/readiness'), workouts()]);
+    if (ctx.alive()) candidateView(ctx, me, readiness, items, news, history);
   } else {
     const [{ items }, news, { awards }] = await Promise.all([...requests, get(`/api/users/${me.id}`)]);
     if (ctx.alive()) veteranView(ctx, me, awards.counts, items, news);

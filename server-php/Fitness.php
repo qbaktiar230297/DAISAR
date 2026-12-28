@@ -4,10 +4,23 @@ declare(strict_types=1);
 final class Fitness
 {
     private const EXERCISES = ['pushups', 'squats', 'pullups', 'dips', 'abs', 'plank', 'rope', 'lunges', 'balance'];
-    private const FIELDS = ['exercise', 'variant', 'mode', 'reps', 'attempts', 'goal', 'duration_sec', 'started_at', 'pose_model', 'origin', 'vision_stats'];
+    private const FIELDS = ['exercise', 'variant', 'mode', 'reps', 'attempts', 'goal', 'duration_sec', 'started_at', 'pose_model', 'origin', 'vision_stats', 'set_key', 'set_no', 'misses'];
+    private const ADDED = ['set_key' => 'TEXT', 'set_no' => 'INTEGER', 'misses' => 'TEXT'];
     private const UUID_V4 = '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/';
 
-    public function __construct(private Database $db) {}
+    public function __construct(private Database $db)
+    {
+        // В работающей базе новых колонок ещё нет: они добавляются при первом обращении, прежние записи не меняются.
+        $known = array_column($db->all('PRAGMA table_info(workouts)'), 'name');
+        foreach (self::ADDED as $name => $type) {
+            if (in_array($name, $known, true)) continue;
+            try {
+                $db->run('ALTER TABLE workouts ADD COLUMN ' . $name . ' ' . $type);
+            } catch (PDOException $error) {
+                if (!str_contains($error->getMessage(), 'duplicate column')) throw $error; // одновременный запрос успел раньше
+            }
+        }
+    }
 
     public function checkOwner(array $user, bool $required): void
     {
@@ -25,6 +38,19 @@ final class Fitness
             throw new DomainException($name . ': допустимо от ' . $min . ' до ' . $max, 400);
         }
         return (float)$value == (int)$value ? (int)$value : (float)$value;
+    }
+
+    /** Сколько повторов не засчитано по каждой причине: {"depth": 2}. */
+    private static function missReasons(mixed $value): ?string
+    {
+        if ($value === null || $value === []) return null;
+        if (!is_array($value) || array_is_list($value) || count($value) > 8) throw new DomainException('Недопустимые причины незачёта', 400);
+        $out = [];
+        foreach ($value as $code => $count) {
+            if (!preg_match('/^[a-z-]{2,20}$/', (string)$code)) throw new DomainException('Недопустимые причины незачёта', 400);
+            $out[$code] = (int)round((float)self::intIn($count, 1, 1000, (string)$code));
+        }
+        return json_encode($out, JSON_THROW_ON_ERROR);
     }
 
     private static function normalize(array $body, bool $strict): array
@@ -54,6 +80,8 @@ final class Fitness
         } catch (Throwable) {
             $startedAt = null;
         }
+        $setKey = $body['set_key'] ?? null; // общий ключ подходов одной тренировки
+        if ($setKey !== null && (!is_string($setKey) || !preg_match(self::UUID_V4, $setKey))) throw new DomainException('Недопустимый ключ подходов', 400);
         return [
             'exercise' => $exercise,
             'variant' => $exercise === 'abs' ? (in_array($body['variant'] ?? null, ['crunch', 'situp'], true) ? $body['variant'] : 'crunch') : null,
@@ -66,13 +94,16 @@ final class Fitness
             'pose_model' => in_array($body['pose_model'] ?? null, ['lite', 'full', 'heavy'], true) ? $body['pose_model'] : null,
             'origin' => ($body['origin'] ?? null) === 'video' ? 'video' : 'live',
             'vision_stats' => $stats,
+            'set_key' => $setKey,
+            'set_no' => $setKey === null ? null : self::intIn($body['set_no'] ?? null, 1, 20, 'Номер подхода'),
+            'misses' => self::missReasons($body['misses'] ?? null),
         ];
     }
 
     private static function view(array $workout): array
     {
         $out = ['id' => (int)$workout['id'], 'created_at' => $workout['created_at']];
-        foreach (self::FIELDS as $field) $out[$field] = $field === 'vision_stats' ? ($workout[$field] === null ? null : json_decode($workout[$field], true)) : $workout[$field];
+        foreach (self::FIELDS as $field) $out[$field] = in_array($field, ['vision_stats', 'misses'], true) ? ($workout[$field] === null ? null : json_decode($workout[$field], true)) : $workout[$field];
         if ($workout['client_workout_id'] !== null) $out['client_workout_id'] = $workout['client_workout_id'];
         return $out;
     }
@@ -92,7 +123,7 @@ final class Fitness
                 $existing = $this->db->one('SELECT * FROM workouts WHERE user_id = ? AND exercise = ? AND started_at = ?', [$userId, $summary['exercise'], $summary['started_at']]);
                 if ($existing !== null) return ['workout' => self::view($existing), 'duplicate' => true];
             }
-            $this->db->run('INSERT INTO workouts (user_id, ' . implode(', ', self::FIELDS) . ', created_at) VALUES (' . implode(', ', array_fill(0, 13, '?')) . ')', [$userId, ...$values, (new DateTimeImmutable('now', new DateTimeZone('UTC')))->format('Y-m-d\TH:i:s.v\Z')]);
+            $this->db->run('INSERT INTO workouts (user_id, ' . implode(', ', self::FIELDS) . ', created_at) VALUES (' . implode(', ', array_fill(0, count(self::FIELDS) + 2, '?')) . ')', [$userId, ...$values, (new DateTimeImmutable('now', new DateTimeZone('UTC')))->format('Y-m-d\TH:i:s.v\Z')]);
             return ['workout' => self::view($this->db->one('SELECT * FROM workouts WHERE id = ?', [$this->db->lastId()]))];
         }
         return $this->db->transaction(function () use ($userId, $key, $summary, $values): array {
@@ -103,7 +134,7 @@ final class Fitness
                 foreach (self::FIELDS as $field) if ($existing[$field] !== $summary[$field]) throw new DomainException('Итог с этим ключом уже сохранён.', 409);
                 return ['workout' => self::view($existing), 'duplicate' => true];
             }
-            $this->db->run('INSERT INTO workouts (user_id, ' . implode(', ', self::FIELDS) . ', created_at, client_workout_id) VALUES (' . implode(', ', array_fill(0, 14, '?')) . ')', [$userId, ...$values, (new DateTimeImmutable('now', new DateTimeZone('UTC')))->format('Y-m-d\TH:i:s.v\Z'), $key]);
+            $this->db->run('INSERT INTO workouts (user_id, ' . implode(', ', self::FIELDS) . ', created_at, client_workout_id) VALUES (' . implode(', ', array_fill(0, count(self::FIELDS) + 3, '?')) . ')', [$userId, ...$values, (new DateTimeImmutable('now', new DateTimeZone('UTC')))->format('Y-m-d\TH:i:s.v\Z'), $key]);
             return ['workout' => self::view($this->db->one('SELECT * FROM workouts WHERE id = ?', [$this->db->lastId()]))];
         });
     }

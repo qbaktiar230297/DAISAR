@@ -42,6 +42,33 @@ try {
 } catch (DomainException $error) {
     check($error->getCode() === 410, 'Deleted workout status');
 }
+// Подходы одной тренировки и причины незачёта
+$setKey = 'abcdefab-1234-4123-8123-123456789abc';
+foreach ([[12, '1'], [10, '2']] as [$reps, $no]) {
+    $set = $fitness->save($user, ['exercise' => 'pushups', 'reps' => $reps, 'duration_sec' => 30, 'set_key' => $setKey, 'set_no' => (int)$no, 'misses' => ['depth' => 2, 'bow' => 1], 'client_workout_id' => '2234567' . $no . '-1234-4123-8123-123456789abc'], true)['workout'];
+    check($set['set_key'] === $setKey && $set['set_no'] === (int)$no && $set['misses'] === ['depth' => 2, 'bow' => 1], 'Workout sets');
+}
+$plain = $fitness->save($user, ['exercise' => 'pushups', 'reps' => 5, 'duration_sec' => 30, 'set_no' => 3], false)['workout'];
+check($plain['set_key'] === null && $plain['set_no'] === null && $plain['misses'] === null, 'Single workout has no set fields');
+foreach ([['set_key' => 'x', 'set_no' => 1], ['set_key' => $setKey, 'set_no' => 21], ['misses' => ['Плохо' => 1]], ['misses' => ['depth' => 0]], ['misses' => [1, 2]]] as $wrong) {
+    try {
+        $fitness->save($user, ['exercise' => 'pushups', 'reps' => 5, 'duration_sec' => 30, ...$wrong], false);
+        throw new RuntimeException('Wrong set fields accepted: ' . json_encode($wrong));
+    } catch (DomainException $error) {
+        check($error->getCode() === 400, 'Wrong set fields status');
+    }
+}
+// Работающая база без новых колонок: они появляются при первом обращении, прежние записи на месте
+$old = new Database($directory . '/old.db');
+$old->run("INSERT INTO users (login, email, pass_hash, pass_salt, role, created_at) VALUES ('old', 'old@example.invalid', 'unused', 'unused', 'candidate', ?)", [$created]);
+$old->run("INSERT INTO workouts (user_id, exercise, reps, created_at) VALUES (1, 'squats', 9, ?)", [$created]);
+foreach (['set_key', 'set_no', 'misses'] as $column) $old->run('ALTER TABLE workouts DROP COLUMN ' . $column);
+unset($_SERVER['HTTP_X_ARLAN_WORKOUT_OWNER']);
+$upgraded = new Fitness($old);
+new Fitness($old);
+$oldUser = $old->one('SELECT * FROM users WHERE id = 1');
+check($upgraded->history($oldUser, false, 10)['items'][0]['reps'] === 9 && $upgraded->save($oldUser, ['exercise' => 'squats', 'reps' => 4, 'duration_sec' => 9, 'misses' => ['depth' => 1]], false)['workout']['misses'] === ['depth' => 1], 'Live database upgrade');
+
 $_SERVER['HTTP_X_ARLAN_WORKOUT_OWNER'] = 'other';
 try {
     $fitness->history($user, true, 100);

@@ -334,7 +334,7 @@ final class Auth
             'mail' => Mail::configured(),
             'ai' => getenv('AI_EXTERNAL_ALLOWED') === '1' && (bool)getenv('OPENAI_API_KEY') && (bool)ini_get('allow_url_fopen'),
             'org' => getenv('ORG_NAME') ?: 'МВД Республики Казахстан',
-            'features' => ['fitness', 'vacancies', 'subordination', 'plank', 'fitcard', 'readiness', 'shooting', 'workout-idempotency-v1'],
+            'features' => ['fitness', 'vacancies', 'subordination', 'plank', 'fitcard', 'readiness', 'shooting', 'workout-idempotency-v1', 'workout-sets-v1'],
         ];
     }
 

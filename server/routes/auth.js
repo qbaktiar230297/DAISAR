@@ -38,7 +38,7 @@ export default function register(r) {
   r('GET', '/api/auth/config', async () => ({
     demo: demoMode(), setup_required: get('SELECT COUNT(*) AS n FROM users').n === 0, eds: edsEnabled(), mail: mailConfigured(), ai: aiEnabled(),
     org: process.env.ORG_NAME || 'МВД Республики Казахстан',
-    features: ['fitness', 'vacancies', 'subordination', 'plank', 'fitcard', 'readiness', 'shooting', ...(process.env.ARLAN_NEW_WORKOUT_KEYS === '0' ? [] : ['workout-idempotency-v1'])], // клиент по этому списку понимает, что сервер не перезапущен после обновления
+    features: ['fitness', 'vacancies', 'subordination', 'plank', 'fitcard', 'readiness', 'shooting', ...(process.env.ARLAN_NEW_WORKOUT_KEYS === '0' ? [] : ['workout-idempotency-v1', 'workout-sets-v1'])], // клиент по этому списку понимает, что сервер не перезапущен после обновления
   }), { auth: false });
 
   // Первичная настройка: создаёт первого администратора (кадровую службу). Доступна только при пустой базе и по коду из консоли сервера.

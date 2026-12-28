@@ -364,6 +364,7 @@ const workoutCols = new Set(db.prepare('PRAGMA table_info(workouts)').all().map(
 if (!workoutCols.has('pose_model')) db.exec('ALTER TABLE workouts ADD COLUMN pose_model TEXT');
 if (!workoutCols.has('vision_stats')) db.exec('ALTER TABLE workouts ADD COLUMN vision_stats TEXT');
 if (!workoutCols.has('origin')) db.exec("ALTER TABLE workouts ADD COLUMN origin TEXT NOT NULL DEFAULT 'live'");
+for (const [name, type] of [['set_key', 'TEXT'], ['set_no', 'INTEGER'], ['misses', 'TEXT']]) if (!workoutCols.has(name)) db.exec(`ALTER TABLE workouts ADD COLUMN ${name} ${type}`);
 // Добавочный ключ повторной отправки. Старые итоговые записи сохраняют NULL.
 db.exec('BEGIN IMMEDIATE');
 try {

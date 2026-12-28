@@ -17,7 +17,9 @@ import * as localFace from '../public/js/fitness/face.js';
 import { TrainerController } from '../public/js/fitness/controller.js';
 import { checkReadiness } from '../public/js/fitness/readiness.js';
 import { videoRect, project, unproject } from '../public/js/fitness/draw.js';
-import { computeStats } from '../public/js/fitness/stats.js';
+import { computeStats, groupSets } from '../public/js/fitness/stats.js';
+import { WorkoutSeries, explainMisses, mergeMisses, within } from '../public/js/fitness/series.js';
+import { weekPlan, nextInPlan, weekStart } from '../public/js/fitness/plan.js';
 import { resolveConfig, EXERCISES } from '../public/js/fitness/config.js';
 import { squatFeatures, thighAngle } from '../public/js/fitness/squat-model.js';
 import { DEMOS, demoAngle } from '../public/js/fitness/demo3d.js';
@@ -1111,6 +1113,71 @@ ok(modelOrder('auto', { memory: 16 })[0] === 'full' && modelOrder('auto', { memo
     ok(floor > -.045 && (hangs ? floor > .2 : floor < .07), `показ «${name}»: ${hangs ? 'ноги не касаются пола' : 'стопы стоят на полу'} (${floor.toFixed(2)} м)`);
     ok(name === 'plank' ? range <= 3 : range >= 20, `показ «${name}»: ${name === 'plank' ? 'корпус неподвижен' : `амплитуда ${range}°`}`);
   }
+}
+
+// ---- подходы и отдых ----
+{
+  let clock = 0;
+  const series = new WorkoutSeries({ sets: 3, rest: 60, now: () => clock });
+  ok(series.number === 1 && !series.started && series.add({ reps: 10, misses: { depth: 2 } }) && series.resting && series.restLeft === 60 && series.number === 2, 'после первого подхода начинается отдых');
+  clock = 49_000; const early = series.tick(); clock = 50_500; const warn = series.tick(), again = series.tick(); clock = 60_000;
+  ok(early === null && warn === 'warn' && again === null && series.tick() === 'go' && !series.resting && series.tick() === null, 'за 10 секунд до конца отдыха — одно предупреждение, потом сигнал к подходу');
+  ok(series.add({ reps: 12, misses: { depth: 1, bow: 1 } }) && !series.add({ reps: 7 }) && series.total === 29 && series.best.reps === 12 && !series.resting, 'последний подход отдыха не начинает, лучший подход известен');
+  const longer = new WorkoutSeries({ sets: 2, rest: 30, now: () => clock }); longer.add({ reps: 1 }); longer.extend(15); const left = longer.restLeft; longer.skip();
+  ok(left === 45 && !longer.resting && longer.tick() === null, 'отдых можно продлить и пропустить');
+  const misses = explainMisses('squats', mergeMisses(series.results));
+  ok(misses.length === 2 && misses[0].count === 3 && /параллел/.test(misses[0].title) && explainMisses('pushups', null).length === 0, 'причины незачёта складываются по подходам, частая — первой');
+  ok(within('4', 1, 10, 1) === 4 && within('40', 1, 10, 1) === 1 && within(undefined, 1, 10, 2) === 2 && within('abc', 1, 10, 3) === 3, 'число подходов из ссылки проверяется');
+}
+{
+  const key = 'k', at = h => new Date(2026, 11, 22, h).toISOString();
+  const list = [{ id: 3, exercise: 'pushups', reps: 8, set_key: key, set_no: 2, started_at: at(10) }, { id: 2, exercise: 'pushups', reps: 10, set_key: key, set_no: 1, started_at: at(9) }, { id: 1, exercise: 'pushups', reps: 25, started_at: at(8) }];
+  const groups = groupSets(list), st = computeStats(list, +new Date(2026, 11, 22, 12));
+  ok(groups.length === 2 && groups[0].sets.map(w => w.reps).join() === '10,8' && groups[0].reps === 18 && groups[0].first.id === 2, 'подходы одной тренировки собираются в одну запись по порядку');
+  ok(st.total.workouts === 2 && st.week.workouts === 2 && st.byExercise.pushups.workouts === 2 && st.byExercise.pushups.best === 25 && st.total.reps === 43, 'в статистике подходы — одна тренировка, лучший результат — по подходу');
+}
+
+// ---- недельный план ----
+{
+  const monday = +new Date(2026, 11, 21), now = +new Date(2026, 11, 23, 12), day = (shift, hour = 10) => new Date(monday + shift * 86400000 + hour * 3600000).toISOString();
+  ok(weekStart(now) === monday && weekStart(+new Date(2026, 11, 27, 23, 59)) === monday && weekStart(+new Date(2026, 11, 28)) === monday + 7 * 86400000, 'неделя плана начинается в понедельник');
+  const empty = weekPlan([], now), first = nextInPlan(empty);
+  ok(empty.fresh && empty.days.length === 3 && first.number === 1 && first.item.exercise === 'pullups' && first.item.goal === 3 && /sets=4&goal=3&rest=90/.test(first.item.href), 'без истории план начинается с посильной нагрузки');
+  const past = [{ exercise: 'pullups', reps: 10, started_at: day(-5) }, { exercise: 'pushups', reps: 40, started_at: day(-4) }, { exercise: 'plank', reps: 92, started_at: day(-4) }, { exercise: 'pushups', reps: 90, started_at: day(-200) }];
+  const plan = weekPlan(past, now), goals = plan.days.map(d => d.items.map(item => item.goal));
+  ok(goals[0][0] === 6 && goals[0][1] === 24 && goals[1][1] === 20 && goals[1][2] === 55 && goals[2].join() === '11,41,97', `нагрузка — доля лучшего подхода за два месяца, контроль — выше рекорда (${goals.map(g => g.join('/')).join(' ')})`);
+  const done = [...Array(4)].map(() => ({ exercise: 'pullups', reps: 6, started_at: day(0) })).concat([...Array(5)].map(() => ({ exercise: 'pushups', reps: 24, started_at: day(0, 11) })), [...Array(2)].map(() => ({ exercise: 'abs', variant: 'situp', reps: 9, started_at: day(1) })), { exercise: 'abs', variant: 'crunch', reps: 9, started_at: day(1) });
+  const part = weekPlan([...past, ...done], now), next = nextInPlan(part);
+  ok(part.days[0].done === 2 && part.days[1].items[1].done === 1 && next.item.variant === 'situp' && next.item.done === 2 && /variant=situp&sets=1&/.test(next.item.href), 'сделанные подходы засчитываются по порядку, осталось доделать один');
+  ok(part.days[0].items[1].goal === 24 && weekPlan([...past, { exercise: 'pushups', reps: 60, started_at: day(0) }], now).days[0].items[1].goal === 24, 'новый рекорд не меняет цель посреди недели');
+  const all = plan.days.flatMap(d => d.items.flatMap(item => Array.from({ length: item.sets }, () => ({ exercise: item.exercise, variant: item.variant, reps: item.goal, started_at: day(2, 9) }))));
+  const full = weekPlan([...past, ...all], now);
+  ok(full.current === -1 && nextInPlan(full) === null && full.trainedToday && full.days.every(d => d.done === d.total), 'выполненная неделя закрывает план');
+}
+
+// ---- подход заканчивается сам, камера ждёт следующего ----
+{
+  let clock = 0; const ended = [];
+  const trainer = new TrainerController({ video: {}, camera: { active: true, stop() { this.active = false; } }, now: () => clock, coach: new Coach({ synth: null }) });
+  trainer.onSetEnd = at => ended.push(at);
+  trainer.selectExercise('squats', { goal: 5 });
+  await trainer.startWorkout();
+  const feed = (list, step = 1000 / FPS) => { for (const make of list) { clock += step; const frame = make(clock); frame.candidates ??= frame.lm ? 1 : 0; trainer.onFrame(frame); } };
+  const squat = cycleValues(170, 68).map(angle => t => frameAt(squatPose, angle, t)), gone = seconds => Array.from({ length: Math.round(seconds * FPS) }, () => t => ({ ...emptyFrame(t), candidates: 0 }));
+  feed(gone(12)); ok(!ended.length && trainer.stage === 'running', 'пока нет ни одного повтора, подход сам не заканчивается');
+  feed(squat); feed(squat); const reps = trainer.session.reps, leftAt = clock;
+  feed(gone(5)); const warned = trainer.idleLeft;
+  feed(squat); const back = trainer.idleLeft === null && trainer.stage === 'running' && !ended.length;
+  ok(reps === 2 && warned > 3500 && warned < 5600 && back, `вышел на 5 секунд и вернулся → подход продолжается (осталось ${Math.round(warned)} мс)`);
+  feed(Array.from({ length: 12 * FPS }, () => t => ({ ...emptyFrame(t), candidates: 2 }))); ok(!ended.length, 'посторонний в кадре подход не заканчивает');
+  feed(gone(11)); ok(ended.length === 1, 'ушёл из кадра на 10 секунд → подход закончен');
+  const set = trainer.endSet(ended[0]);
+  ok(set.reps === trainer.session.reps && set.duration_sec < (clock - 11000) / 1000 && trainer.stage === 'rest' && trainer.camera.active && 'depth' in { depth: 0, ...set.misses }, `после подхода — отдых, камера включена, ожидание в длительность не входит (${set.duration_sec} с из ${Math.round(clock / 1000)})`);
+  feed(squat); ok(trainer.session.reps === set.reps && trainer.stage === 'rest', 'во время отдыха повторы не считаются');
+  trainer.nextSet(); ok(trainer.stage === 'preview' && trainer.session.reps === 0 && trainer.session.goal === 5, 'после отдыха ждём исходное положение, счёт с нуля');
+  await trainer.startWorkout(); feed(squat); trainer.endSet(); trainer.interruptCamera('Вкладка скрыта'); const kept = trainer.stage; trainer.nextSet();
+  ok(kept === 'rest' && trainer.stage === 'idle', 'камера выключилась во время отдыха → тренировка не потеряна, для подхода её включают снова');
+  void leftAt;
 }
 
 console.log(fails ? `\n${fails} FAILED из ${n}` : `\nALL PASSED (${n})`);

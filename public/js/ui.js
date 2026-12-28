@@ -179,7 +179,7 @@ export function chk(name, label, checked = false) {
   return `<label class="check"><input type="checkbox" name="${name}" ${checked ? 'checked' : ''}><span class="box">${icon('check', 14)}</span><span>${label}</span></label>`;
 }
 export function toggleRow(name, title, desc, checked) {
-  return `<label class="row between" style="padding:12px 0;border-bottom:1px solid var(--line);cursor:pointer"><span><b style="font-weight:600">${esc(title)}</b><br><span class="muted small">${esc(desc)}</span></span><span class="switch"><input type="checkbox" name="${name}" ${checked ? 'checked' : ''}><i></i></span></label>`;
+  return `<label class="as-toggle"><span><b>${esc(title)}</b><span class="muted small">${esc(desc)}</span></span><span class="switch"><input type="checkbox" name="${name}" ${checked ? 'checked' : ''}><i></i></span></label>`;
 }
 
 export function readForm(root) {

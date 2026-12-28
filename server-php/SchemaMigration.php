@@ -7,7 +7,7 @@ final class SchemaMigration
         'users' => ['verified' => 'INTEGER NOT NULL DEFAULT 1', 'is_admin' => 'INTEGER NOT NULL DEFAULT 0', 'pending_role' => 'TEXT', 'verify_note' => "TEXT NOT NULL DEFAULT ''", 'verified_by' => 'INTEGER', 'verified_at' => 'TEXT', 'blocked' => 'INTEGER NOT NULL DEFAULT 0', 'email_verified' => 'INTEGER NOT NULL DEFAULT 0', 'auth_eds' => "TEXT NOT NULL DEFAULT ''"],
         'results' => ['source' => "TEXT NOT NULL DEFAULT 'manual'", 'status' => "TEXT NOT NULL DEFAULT 'accepted'", 'workout_id' => 'INTEGER', 'reviewed_by' => 'INTEGER', 'reviewed_at' => 'TEXT', 'review_note' => "TEXT NOT NULL DEFAULT ''"],
         'sessions' => ['ua' => "TEXT NOT NULL DEFAULT ''", 'ip' => "TEXT NOT NULL DEFAULT ''", 'last_seen' => 'TEXT', 'device_hash' => 'TEXT'],
-        'workouts' => ['pose_model' => 'TEXT', 'vision_stats' => 'TEXT', 'origin' => "TEXT NOT NULL DEFAULT 'live'", 'client_workout_id' => 'TEXT'],
+        'workouts' => ['pose_model' => 'TEXT', 'vision_stats' => 'TEXT', 'origin' => "TEXT NOT NULL DEFAULT 'live'", 'client_workout_id' => 'TEXT', 'set_key' => 'TEXT', 'set_no' => 'INTEGER', 'misses' => 'TEXT'],
         'departments' => ['parent_id' => 'INTEGER'],
         'events' => ['created_by' => 'INTEGER'],
         'documents' => ['share_with_hr' => 'INTEGER NOT NULL DEFAULT 0'],

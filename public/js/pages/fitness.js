@@ -1,11 +1,12 @@
-// Тренировки по камере: выбор упражнения, тренировочный экран с камерой и скелетом, история и статистика.
+// Тренировочный экран: камера, скелет, подходы с отдыхом и итоги. Выбор упражнения и история — в training.js.
 // Распознавание выполняется в браузере (MediaPipe); видео никуда не передаётся, сохраняются только итоги тренировки.
-import { post } from '../api.js';
-import { toolSection } from '../work-tools.js';
+import { get, post } from '../api.js';
 import { state } from '../state.js';
 import { hasPose } from '../photo-poses.js';
-import { icon, esc, pageHeader, actions, modal, toast, progress, empty, confirmDialog, art, award, scan, EX_ART } from '../ui.js';
+import { icon, esc, pageHeader, actions, modal, toast, confirmDialog, plural, art, award, scan, EX_ART } from '../ui.js';
 import { EXERCISES as CORE_EXERCISES, EXTRA_EXERCISES, MODES, GOAL_PRESETS } from '../fitness/config.js';
+import { VARIANT_RU, isSec, amount, duration } from '../fitness/labels.js';
+import { WorkoutSeries, SET_PRESETS, REST_PRESETS, within, explainMisses, mergeMisses } from '../fitness/series.js';
 import { TrainerController } from '../fitness/controller.js';
 import { CameraManager, IP_PREFIX, isIpSource, isStreamName, openBridgeStream } from '../fitness/camera.js';
 import { createMultiView } from '../fitness/multiview.js';
@@ -16,15 +17,11 @@ import { mountPanoramaSetup } from '../fitness/panorama-setup.js';
 import { SkeletonRenderer, project, unproject, videoRect } from '../fitness/draw.js';
 import { formatTime } from '../fitness/session.js';
 import { mountLiveDetail } from '../fitness/live-detail.js';
-import { computeStats, stamp } from '../fitness/stats.js';
-import { loadHistory, saveWorkout, removeWorkout, pendingCount } from '../fitness/storage.js';
+import { loadHistory, saveWorkout } from '../fitness/storage.js';
+import { beep, numberWord } from '../fitness/voice.js';
 
-const ORDER = ['pushups', 'plank', 'pullups', 'squats', 'dips', 'abs'];
-const EXERCISES = { ...CORE_EXERCISES, ...EXTRA_EXERCISES };
-const isSec = (id) => EXERCISES[id]?.unit === 'sec'; // планка считается в секундах удержания
-const amount = (id, n) => (isSec(id) ? `${n} с` : String(n));
-const VARIANT_RU = { crunch: 'Скручивания', situp: 'Подъёмы корпуса' };
 const MODEL_LABELS = { auto: 'Авто', lite: 'Быстрая', full: 'Точная', heavy: 'Heavy' };
+const GRADE_SHORT = { Удовлетворительно: 'Удовл.' };
 const PHASE_RU = {
   SEARCHING: 'Займите исходное положение',
   TOP: 'Верх', DESCENDING: 'Опускание', BOTTOM: 'Низ', ASCENDING: 'Подъём',
@@ -40,82 +37,7 @@ const PREFS_KEY = 'arlan_fit_prefs';
 const loadPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'); } catch { return {}; } };
 const savePrefs = (p) => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* */ } };
 
-const NORM_MAX = { pushups: 200, pullups: 60 }; // верхние границы норматива на сервере
 const PRIVACY = 'В журнале сохраняются результаты тренировки: упражнение, счёт и длительность.';
-
-const fmtDay = (iso) => { const d = new Date(iso); return Number.isNaN(+d) ? '' : d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); };
-const exName = (w) => `${EXERCISES[w.exercise].title}${w.variant ? ` · ${VARIANT_RU[w.variant]}` : ''}`;
-const dur = (sec) => (sec >= 3600 ? `${Math.floor(sec / 3600)} ч ${Math.round((sec % 3600) / 60)} мин` : sec >= 60 ? `${Math.floor(sec / 60)} мин ${sec % 60} с` : `${sec} с`);
-
-async function history() { try { return await loadHistory(state.me.id); } catch { return null; } }
-
-// =====================================================================================
-// Главная: пять упражнений
-// =====================================================================================
-export async function hub({ root, alive }) {
-  const items = await history();
-  if (!alive()) return;
-  const st = computeStats(items || []);
-  const card = id => {
-    const d = EXERCISES[id], e = st.byExercise[id];
-    const start = id === 'abs'
-      ? `<a class="btn sm primary" href="#/fitness/abs?variant=crunch">Скручивания</a><a class="btn sm" href="#/fitness/abs?variant=situp">Подъёмы корпуса</a>`
-      : `<a class="btn sm primary" href="#/fitness/${id}" aria-label="Начать упражнение «${esc(d.title)}»">${icon('play', 16)} Начать</a>`;
-    return `<article class="as-ex">
-      <a class="as-ex-pic" href="#/fitness/${id}" tabindex="-1" aria-hidden="true">${scan(EX_ART[id])}</a>
-      <div class="as-ex-copy"><div class="as-ex-head"><h3>${esc(d.title)}</h3></div><p>${esc(d.short)}</p>
-        <dl class="as-ex-nums"><div><dt>${isSec(id) ? 'Всего секунд' : 'Всего повторений'}</dt><dd>${items ? e.reps : '—'}</dd></div><div><dt>Лучший результат</dt><dd>${e.workouts ? amount(id, e.best) : '—'}</dd></div></dl>
-        <div class="as-ex-foot">${start}</div></div></article>`;
-  };
-  root.innerHTML = `<div class="page fit-hub training-workspace">
-    ${pageHeader({ picture: 'pushup', title: 'Тренировки по камере', sub: 'Подсчёт повторений и времени удержания', back: '#/prep/sport', right: `<a class="btn sm" href="#/fitness/history">${icon('chart-column', 18)} История</a>` })}
-    <section class="as-week" aria-labelledby="fitness-week-title">
-      <div class="as-week-copy"><h2 id="fitness-week-title">Последние 7 дней</h2><p>${icon('lock', 16)} Кадры остаются на устройстве</p><a class="btn sm" href="#/fitness/camera">Проверить ракурс лица</a></div>
-      <div class="as-stat as-fill-sky"><strong>${items ? st.week.workouts : '—'}</strong><span>Тренировки</span></div>
-      <div class="as-stat as-fill-sun"><strong>${items ? st.week.reps : '—'}</strong><span>Повторения</span></div>
-      <div class="as-stat as-fill-tulip"><strong>${st.last ? amount(st.last.exercise, st.last.reps) : '—'}</strong><span>${st.last ? esc(exName(st.last)) : 'Последний результат'}</span></div>
-    </section>
-    <h2 class="as-h2" id="fitness-ex-title">Упражнения</h2>
-    <div class="as-exs">${ORDER.map(card).join('')}</div>
-    ${toolSection('Дополнительные тренировки', ['rope', 'lunges', 'balance', 'circuit'])}
-    ${toolSection('Работа с видео', ['video', 'demo'])}
-    <p class="muted small mt16">Камера даёт предварительную оценку. Результаты отжиманий, подтягиваний и планки можно записать в физическую карту после тренировки.</p></div>`;
-}
-
-// =====================================================================================
-// История и статистика
-// =====================================================================================
-/** История, когда в ней есть записи: сводка, дни, упражнения и список. */
-const historyBody = (st, maxDay) => `<div class="as-stats"><div class="as-stat as-fill-sky"><strong>${st.total.workouts}</strong><span>Тренировок</span></div>
-      <div class="as-stat as-fill-sun"><strong>${st.total.reps}</strong><span>Повторений за всё время</span></div>
-      <div class="as-stat as-fill-tulip"><strong>${st.week.reps}</strong><span>Повторений за 7 дней, активных дней: ${st.week.activeDays}</span></div>
-      <div class="as-stat as-fill-pale"><strong>${st.month.reps}</strong><span>Повторений за 30 дней, активных дней: ${st.month.activeDays}</span></div></div>
-    <section class="training-frame training-activity-chart"><h2>Повторения за 7 дней</h2><div class="fit-bars">${st.perDay.map(d => `<div class="fb ${d.reps ? '' : 'is-zero'}" style="--h:${Math.round(d.reps / maxDay * 100)}"><i></i><span>${d.day.slice(8)}</span><b>${d.reps || ''}</b></div>`).join('')}</div></section>
-    <div class="sect-title"><span>По упражнениям</span></div>
-    <div class="training-frame training-matrix training-lists">${[...ORDER, ...Object.keys(EXTRA_EXERCISES).filter(id => st.byExercise[id].workouts)].map(id => { const e = st.byExercise[id]; return `<div class="training-exercise-tile"><div class="row">${art(EX_ART[id], 'as-row-pic', 720)}<div class="grow"><b>${esc(EXERCISES[id].title)}</b><div class="muted small">Тренировок: ${e.workouts} · ${isSec(id) ? 'секунд' : 'повторений'}: ${e.reps}</div></div></div>
-      <div class="row between small mt8"><span class="muted">Лучший результат</span><b>${e.workouts ? amount(id, e.best) : '—'}</b></div>${e.last ? `<div class="row between small"><span class="muted">Последняя</span><span>${fmtDay(e.last.started_at || e.last.created_at)} · ${amount(id, e.last.reps)}</span></div>` : ''}</div>`; }).join('')}</div>
-    <div class="sect-title"><span>Все тренировки</span></div>
-    <div class="training-frame training-workout-rows">${st.list.map(w => `<div class="row fit-row">${art(EX_ART[w.variant] ?? EX_ART[w.exercise], 'as-row-pic', 720)}<div class="grow" style="min-width:0"><b class="ellipsis" style="display:block">${esc(exName(w))}</b>
-        <div class="muted small">${fmtDay(w.started_at || w.created_at)} · ${dur(w.duration_sec || 0)} · ${esc(MODES[w.mode] || '')}${w.origin === 'video' ? ' · по записи' : ''}${w.goal ? ` · цель ${w.goal}` : ''}${w.pose_model ? ` · ${esc(MODEL_LABELS[w.pose_model] || '')}` : ''}${w.needs_attention ? ' · требуется внимание' : w.pending ? ' · не отправлено' : ''}</div>
-        ${w.vision_stats ? `<div class="muted tiny">${w.exercise === 'rope' ? `Лучшая серия: ${esc(w.vision_stats.longest)} · темп: ${esc(w.vision_stats.pace || '—')}` : `Левая: ${amount(w.exercise, esc(w.vision_stats.left))} · правая: ${amount(w.exercise, esc(w.vision_stats.right))}`}</div>` : ''}</div>
-        <div class="right"><b class="fit-big sm">${amount(w.exercise, w.reps)}</b><div class="tiny muted">${w.attempts && !isSec(w.exercise) ? `не засчитано: ${w.attempts}` : isSec(w.exercise) ? 'удержание' : 'повторений'}</div></div>
-        ${w.id ? `<button class="iconbtn" data-act="rm" data-id="${w.id}" aria-label="Удалить">${icon('trash-2', 18)}</button>` : ''}</div>`).join('')}</div>`;
-
-export async function historyPage({ root, alive }) {
-  const items = await history();
-  if (!alive()) return;
-  if (items === null) { root.innerHTML = `<div class="page training-workspace training-history">${pageHeader({ title: 'История тренировок', back: '#/fitness' })}<div class="card">${empty('triangle-alert', 'Не удалось загрузить историю. Проверьте соединение и обновите страницу.')}</div></div>`; return; }
-  const st = computeStats(items);
-  const maxDay = Math.max(1, ...st.perDay.map(d => d.reps));
-  const pend = await pendingCount(state.me.id);
-  if (!alive()) return;
-  root.innerHTML = `<div class="page training-workspace training-history">${pageHeader({ title: 'История тренировок', sub: 'Тренировки по камере', back: '#/fitness', right: `<a class="btn primary sm" href="#/fitness">${icon('plus', 16)} Тренировка</a>` })}
-    ${pend ? `<div class="alert info mb12">${icon('info', 18)}<span>На устройстве: ${pend}. Ожидающие записи повторно отправятся при подключении и открытии истории.</span></div>` : ''}
-    ${st.list.length ? historyBody(st, maxDay) : `<section class="as-card as-photo as-first" aria-labelledby="first-workout">${art('tripod')}<div><h2 id="first-workout">Здесь появятся ваши тренировки</h2><p>Поставьте телефон на штатив или стол, выберите упражнение и начните. Итог, лучший результат и активность по дням сохранятся сами.</p><a class="btn" href="#/fitness">Выбрать упражнение ${icon('arrow-right', 18)}</a></div></section>`}</div>`;
-  actions(root, {
-    rm: async (b) => { if (!(await confirmDialog('Запись исчезнет из истории и статистики.', { title: 'Удалить тренировку?', danger: true, okLabel: 'Удалить' }))) return; await removeWorkout(b.dataset.id); historyPage({ root, alive }); },
-  });
-}
 
 // =====================================================================================
 // Тренировочный экран
@@ -130,7 +52,9 @@ export async function train({ root, params, query, alive }) {
   const cameraSetup = choice => `#/fitness/camera?exercise=${def.id}${choice ? `&variant=${encodeURIComponent(choice)}` : ''}`;
   let mode = prefs.mode === 'strict' ? 'strict' : 'standard';
   const PRESETS = def.goalPresets || GOAL_PRESETS;
-  let goal = Number(prefs[`goal_${def.id}`]) || (isSec(def.id) ? 30 : 10);
+  // из плана приходят готовые числа, иначе — то, что человек выбрал в прошлый раз
+  let goal = within(query.goal, 1, 1000, within(prefs[`goal_${def.id}`], 1, 1000, isSec(def.id) ? 30 : 10));
+  const series = new WorkoutSeries({ sets: within(query.sets, 1, 10, within(prefs[`sets_${def.id}`], 1, 10, 1)), rest: within(query.rest, 10, 600, within(prefs.rest, 10, 600, 60)) });
   const portrait = innerHeight > innerWidth;
   const secure = globalThis.isSecureContext !== false;
 
@@ -143,11 +67,13 @@ export async function train({ root, params, query, alive }) {
           </div>
           <div class="fit-hud" id="hud">
             <dl class="training-comparison training-live-results" aria-label="Текущий подход">
-              <div><dt>Факт</dt><dd id="hCount" aria-live="polite">0</dd></div>
+              <div><dt id="hWhat">Факт</dt><dd id="hCount" aria-live="polite">0</dd></div>
               <div><dt>Цель</dt><dd id="hGoal">${goal}${isSec(def.id) ? ' с' : ' повт.'}</dd></div>
               <div><dt>Время</dt><dd id="hTimer">00:00</dd></div>
             </dl>
             <div class="as-goal-line" aria-hidden="true"><i></i></div>
+            <ol class="as-sets" id="hSets" aria-label="Подходы" hidden></ol>
+            <ul class="as-marks" id="hMarks" aria-label="Нормативы" hidden></ul>
             <div class="training-camera-feedback"><span id="hPhase">Подготовка</span><span id="hTrack" hidden></span><span class="hud-msg" id="hMsg" role="status" hidden></span></div>
           </div>
           <div class="training-camera-media"><div class="fit-stage" id="stage" style="--ar:${portrait ? 0.75 : 1.5}">
@@ -208,6 +134,10 @@ export async function train({ root, params, query, alive }) {
           <div class="lbl">Режим подсчёта</div><div class="seg mb12" id="modeSeg">${Object.entries(MODES).map(([k, l]) => `<button class="${k === mode ? 'on' : ''}" data-act="mode" data-v="${k}">${l}</button>`).join('')}</div>
           <div class="tiny muted mb12" id="modeHint"></div>
           <div class="lbl">Цель, ${isSec(def.id) ? 'секунд удержания' : 'повторений'}</div><div class="fit-goals" id="goals">${PRESETS.map(g => `<button class="${g === goal ? 'on' : ''}" data-act="goal" data-v="${g}">${g}</button>`).join('')}<input id="goalIn" type="number" inputmode="numeric" min="1" max="1000" placeholder="своя" aria-label="Своя цель"></div>
+          <div class="as-norm-goals" id="normGoals" hidden></div>
+          <div class="lbl">Подходы</div><div class="fit-goals" id="setsSeg">${SET_PRESETS.map(n => `<button type="button" data-act="sets" data-v="${n}">${n}</button>`).join('')}</div>
+          <div id="restGroup"><div class="lbl">Отдых между подходами, секунд</div><div class="fit-goals" id="restSeg">${REST_PRESETS.map(n => `<button type="button" data-act="rest" data-v="${n}">${n}</button>`).join('')}</div></div>
+          <p class="tiny muted mt8" id="setsHint"></p>
         </div>
         <div class="card" id="ready"><h2>Проверка камеры</h2><div id="readyList" class="muted small">Включите камеру, чтобы проверить, что тело видно целиком.</div>
           <div class="muted tiny mt8">В кадре должны помещаться ${esc(def.needText)}. Отойдите от камеры, если часть тела уходит за край.</div>
@@ -524,6 +454,8 @@ export async function train({ root, params, query, alive }) {
       if (def.id === 'pullups') main += `<button type="button" class="btn ghost" data-act="bar" id="bBar" aria-pressed="false" disabled>${icon('flag', 15)} <span>Отметить перекладину</span></button>
         <button type="button" class="btn ghost" data-act="barclear" id="bBarClear" hidden>Сбросить отметку</button>`;
     }
+    else if (s.stage === 'rest') main = `<button class="btn primary lg" data-act="skiprest">${icon('play', 18)} Начать сейчас</button><button class="btn" data-act="morerest">${icon('plus', 16)} 15 секунд</button><button class="btn ghost" data-act="finish">${icon('flag', 16)} Завершить тренировку</button>`;
+    else if (s.stage === 'running' && moreSets()) main = `<button class="btn lg" data-act="pause">${icon('pause', 18)} Пауза</button><button class="btn primary" data-act="endset">${icon('check', 16)} Закончить подход</button><button class="btn ghost" data-act="finish">${icon('flag', 16)} Завершить тренировку</button>`;
     else if (s.stage === 'running') main = `<button class="btn lg" data-act="pause">${icon('pause', 18)} Пауза</button><button class="btn primary" data-act="finish">${icon('flag', 16)} Завершить</button><button class="btn ghost" data-act="reset">${icon('rotate-ccw', 16)} Сбросить</button>`;
     else if (s.stage === 'paused') main = `<button class="btn primary lg" data-act="resume">${icon('play', 18)} Продолжить</button><button class="btn" data-act="finish">${icon('flag', 16)} Завершить</button><button class="btn ghost" data-act="reset">${icon('rotate-ccw', 16)} Сбросить</button>`;
     else if (s.stage === 'done') main = `${lastSummary ? '<button class="btn primary" data-act="summary">Итоги тренировки</button>' : ''}<button class="btn lg" data-act="again">${icon('rotate-ccw', 18)} Новая тренировка</button>`;
@@ -579,7 +511,8 @@ export async function train({ root, params, query, alive }) {
       shownNotice = notice; errBox.innerHTML = notice;
       errBox.classList.toggle('hidden', !notice); errBox.classList.toggle('err', !s.waiting); errBox.classList.toggle('info', !!s.waiting);
     }
-    const locked = s.stage === 'running' || s.stage === 'paused';
+    const resting = s.stage === 'rest';
+    const locked = s.stage === 'running' || s.stage === 'paused' || resting || series.started;
     const setupLocked = locked || !!barCursor || (s.stage === 'done' && !!lastSummary);
     $('setup').classList.toggle('locked', setupLocked);
     $('setup').inert = setupLocked;
@@ -587,7 +520,10 @@ export async function train({ root, params, query, alive }) {
     if (hintMode.textContent !== mh) hintMode.textContent = mh;
 
     const sess = s.session; const reps = sess?.reps ?? 0;
-    setText('hCount', amount(def.id, reps));
+    setText('hWhat', resting ? 'Отдых' : 'Факт');
+    setText('hCount', resting ? String(series.restLeft) : amount(def.id, reps));
+    $('hud').classList.toggle('is-rest', resting);
+    paintSets(s, reps); paintMarks(resting ? 0 : reps);
     setText('hGoal', `${sess?.goal || goal}${isSec(def.id) ? ' с' : ' повт.'}`);
     if (ui.beatReps !== reps) { // линия до цели растёт, засчитанное повторение отзывается на табло
       const hud = $('hud'), share = Math.min(1, reps / (sess?.goal || goal || 1)), up = ui.beatReps != null && reps > ui.beatReps && !isSec(def.id);
@@ -602,6 +538,7 @@ export async function train({ root, params, query, alive }) {
       const rd = s.readiness; phase = s.calibrating ? 'Пробное движение' : 'Подготовка';
       track = s.calibrating ? 'Выполните одно полное движение' : rd ? rd.message : 'Определяю положение…'; lvl = s.calibrating ? 'gold' : rd ? (rd.ready ? 'ok' : 'warn') : 'info';
     } else if (s.stage === 'done') { phase = 'Тренировка завершена'; track = ''; lvl = 'ok'; }
+    else if (resting) { phase = `Дальше подход ${series.number} из ${series.sets}`; track = cam ? '' : 'Камера выключена. Включите её до начала подхода.'; lvl = cam ? 'ok' : 'warn'; }
     else if (res) {
       phase = s.stage === 'paused' ? 'Пауза' : (PHASE_RU[res.phase] || res.phase); track = res.hint && res.status !== 'active' && res.status !== 'ready' ? res.hint : (STATUS_RU[res.status] || '');
       lvl = res.quality === 'ok' ? 'ok' : res.quality === 'bad' || res.quality === 'lost' ? 'error' : res.quality === 'warn' ? 'warn' : 'info';
@@ -610,10 +547,13 @@ export async function train({ root, params, query, alive }) {
       phase = 'Пауза измерения'; track = s.suspension; lvl = 'warn';
     }
     if (s.cameraIssue && s.stage === 'preview') { track = s.cameraIssue; lvl = 'warn'; }
+    const reached = sess?.goalReached && s.stage === 'running' && !moreSets();
+    if (reached && !s.suspension) { phase = 'Цель достигнута'; track ||= 'Можно продолжать, счёт идёт дальше.'; lvl = 'ok'; }
+    if (s.idleLeft !== null && s.idleLeft <= 6000 && s.stage === 'running') { phase = `Подход закончится через ${Math.ceil(s.idleLeft / 1000)} с`; track = 'Вернитесь в исходное положение, чтобы продолжить.'; lvl = 'warn'; }
     if (ui.phase !== phase) { ui.phase = phase; setText('hPhase', phase); }
     const trKey = track + lvl;
     if (ui.track !== trKey) { ui.track = trKey; const t = $('hTrack'); t.textContent = track; t.dataset.kind = lvl; t.hidden = !track; }
-    const msg = s.suspension ? null : res?.message; const mKey = msg ? msg.text + msg.level : '';
+    const msg = s.suspension || !['preview', 'running', 'paused'].includes(s.stage) ? null : res?.message; const mKey = msg ? msg.text + msg.level : '';
     if (ui.msg !== mKey) { ui.msg = mKey; const m = $('hMsg'); m.textContent = msg?.text || ''; m.className = `hud-msg ${msg ? lvlClass(msg.level) : ''}`; m.hidden = !msg; }
 
     // проверка камеры
@@ -650,53 +590,143 @@ export async function train({ root, params, query, alive }) {
     ].filter(Boolean).join(' · ') : '';
     setText('perf', perf);
 
-    // цель
-    if (sess?.goalReached && !ui.goalShown && s.stage === 'running') { ui.goalShown = true; goalReached(sess.reps); }
+    // цель подхода достигнута: впереди отдых; в последнем подходе счёт идёт дальше, пока человек не остановится
+    if (sess?.goalReached && !ui.goalShown && s.stage === 'running') { ui.goalShown = true; if (moreSets()) setTimeout(() => { if (!disposed && ctl.stage === 'running') endSet(); }, 0); }
   }
 
-  function goalReached(n) {
-    ctl.pause();
-    modal({ title: 'Цель достигнута', html: `<div class="as-summary center">${award('trophy')}<div class="fit-big">${n}</div><div class="muted">${isSec(def.id) ? 'секунд удержания' : 'повторений'} за ${formatTime(ctl.session.elapsedMs)}</div><p class="mt12">Завершить тренировку или продолжить?</p></div>`,
-      buttons: [{ label: 'Продолжить', cls: 'ghost', onClick: () => ctl.resume() }, { label: 'Завершить', cls: 'primary', onClick: () => finish() }], onClose: () => {} });
+  // ---- подходы и отдых ----
+  function moreSets() { return series.number < series.sets; }
+  function paintSets(s, reps) {
+    const list = $('hSets'), sig = `${series.sets}|${series.results.map(set => set.reps)}|${s.stage}|${reps}`;
+    if (ui.sets === sig) return;
+    ui.sets = sig; list.hidden = series.sets < 2;
+    list.innerHTML = Array.from({ length: series.sets }, (_, i) => {
+      const done = series.results[i], now = !done && i === series.results.length && s.stage !== 'done';
+      return `<li class="${done ? 'is-done' : now ? 'is-now' : ''}"><span class="sr">Подход ${i + 1}: </span>${done ? done.reps : now && ['running', 'paused'].includes(s.stage) ? reps : '–'}</li>`;
+    }).join('');
+  }
+  function paintMarks(reps) {
+    for (const item of $('hMarks').children) item.classList.toggle('is-on', reps >= Number(item.dataset.v));
+  }
+  function paintSetup() {
+    root.querySelectorAll('#setsSeg button').forEach(b => { const on = Number(b.dataset.v) === series.sets; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+    root.querySelectorAll('#restSeg button').forEach(b => { const on = Number(b.dataset.v) === series.rest; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+    $('restGroup').hidden = series.sets < 2;
+    setText('setsHint', series.sets < 2 ? 'Счёт идёт и после цели. Когда вы закончите и уйдёте из исходного положения, тренировка завершится сама.' : 'Подход заканчивается сам: по цели или когда вы уйдёте из исходного положения. Потом начнётся отдых, о его конце скажет голос.');
+  }
+  let restTimer = null;
+  function stopRest() { clearInterval(restTimer); restTimer = null; series.skip(); }
+  function startRest() {
+    clearInterval(restTimer);
+    restTimer = setInterval(() => {
+      const event = series.tick();
+      if (event === 'warn') ctl.coach.say('Десять секунд. Приготовьтесь', { priority: 4 });
+      if (event === 'go') { nextSet(); return; }
+      ctl.emit();
+    }, 250);
+  }
+  function nextSet() {
+    stopRest();
+    ui.goalShown = false; ui.stage = null;
+    ctl.nextSet();
+    if (ctl.coach.enabled) beep();
+    ctl.coach.say(`Подход ${numberWord(series.number)}. Займите исходное положение`, { priority: 4 });
+  }
+  /** Подход закончен: по цели, кнопкой или потому, что человек ушёл (at — когда). */
+  function endSet(at) {
+    if (!moreSets()) { finish(at); return; }
+    const set = ctl.endSet(at);
+    if (!set) return;
+    ui.stage = null;
+    series.add({ ...set, origin: 'live' });
+    ctl.coach.say(`Подход закончен: ${numberWord(set.reps)}. Отдых ${series.rest} ${plural(series.rest, 'секунда', 'секунды', 'секунд')}`, { priority: 4 });
+    startRest();
+    ctl.emit();
   }
 
-  async function finish() {
-    const sum = ctl.finish(); if (!sum) return;
-    lastSummary = { ...sum, origin: 'live', pose_model: ctl.usedModels.size === 1 ? [...ctl.usedModels][0] : null };
+  function finish(at) {
+    const resting = ctl.stage === 'rest', set = resting ? null : ctl.finish(at);
+    if (!resting && !set) return;
+    if (set && (set.reps || !series.started)) series.add({ ...set, origin: 'live' });
+    stopRest();
+    if (resting) ctl.stopResting();
+    const results = series.results.filter(item => item.reps || series.results.length === 1), key = results.length > 1 ? crypto.randomUUID() : null;
+    if (key) results.forEach((item, index) => { item.set_key = key; item.set_no = index + 1; });
+    lastSummary = { ...results[0], sets: results, reps: results.reduce((sum, item) => sum + item.reps, 0), best: results.reduce((a, b) => (b.reps > a.reps ? b : a)), before: bestBefore() };
     ui.stage = null;
     ctl.interruptCamera();
     releaseWake(); ui.goalShown = false;
+    if (lastSummary.reps) ctl.coach.say(`Тренировка закончена. Засчитано ${numberWord(lastSummary.reps)}`, { priority: 4 });
     showSummary(lastSummary);
+  }
+  ctl.onSetEnd = at => { if (!disposed) endSet(at); };
+
+  // ---- прошлые результаты и нормативы ----
+  let history = [], marks = [];
+  loadHistory(state.me.id).then(items => { history = items; }).catch(() => {});
+  const bestBefore = () => history.filter(w => w.exercise === def.id && (w.variant ?? null) === (curVariant ?? null)).reduce((best, w) => Math.max(best, w.reps), 0);
+  if (def.normId) get('/api/fitcard').then(({ card }) => {
+    if (disposed) return;
+    marks = card.items.find(item => item.id === def.normId)?.marks ?? [];
+    if (!marks.length) return;
+    $('hMarks').innerHTML = marks.map(mark => `<li data-v="${mark.value}"><b>${mark.value}</b> ${esc(GRADE_SHORT[mark.grade] ?? mark.grade)}</li>`).join('');
+    $('hMarks').hidden = false;
+    $('normGoals').innerHTML = `<span>По нормативу:</span>${marks.map(mark => `<button type="button" data-act="goal" data-v="${mark.value}">${mark.value} <small>${esc(mark.grade.toLowerCase())}</small></button>`).join('')}`;
+    $('normGoals').hidden = false;
+    setGoal(goal, false);
+  }).catch(() => { /* нормативы — подсказка, без них тренировка работает */ });
+
+  function gradeLine(reps) {
+    if (!marks.length || !reps) return '';
+    const got = marks.filter(mark => reps >= mark.value).at(-1), next = marks.find(mark => reps < mark.value);
+    return `<p class="as-grade-line">${got ? `По нормативу это «${esc(got.grade.toLowerCase())}».` : 'До зачёта по нормативу пока не хватает.'}${next ? ` До оценки «${esc(next.grade.toLowerCase())}» осталось ${next.value - reps}${isSec(def.id) ? ' с' : ''}.` : ''}</p>`;
   }
 
   function showSummary(sum) {
-    const canNorm = def.normId && sum.reps > 0;
+    const many = sum.sets.length > 1, canNorm = def.normId && sum.best.reps > 0, top = Math.max(1, ...sum.sets.map(set => set.reps));
+    const misses = explainMisses(def.id, mergeMisses(sum.sets)), missed = sum.sets.reduce((n, set) => n + set.attempts, 0), seconds = sum.sets.reduce((n, set) => n + set.duration_sec, 0);
+    const tempos = sum.sets.map(set => set.tempo_ms).filter(Boolean), tempo = tempos.length ? (tempos.reduce((a, b) => a + b, 0) / tempos.length / 1000).toFixed(1).replace('.', ',') : null;
+    const record = sum.best.reps > sum.before && sum.before > 0, first = !sum.before && sum.best.reps > 0;
     modal({
       title: 'Тренировка завершена',
-      html: `<div class="as-summary">${award(sum.goal && sum.reps >= sum.goal ? 'trophy' : 'medal')}<div class="fit-big">${amount(def.id, sum.reps)}</div><div class="muted">${esc(def.title)}${sum.variant ? ` (${esc(VARIANT_RU[sum.variant].toLowerCase())})` : ''}</div></div>
-        <div class="fit-sum mt12"><div><span class="muted">Время</span><b>${dur(sum.duration_sec)}</b></div><div><span class="muted">Режим</span><b>${esc(MODES[sum.mode])}</b></div>
-        <div><span class="muted">Цель</span><b>${sum.goal || '—'}</b></div><div><span class="muted">Не засчитано</span><b>${sum.attempts}</b></div></div>
+      html: `<div class="as-summary">${award(record || sum.sets.every(set => set.goal && set.reps >= set.goal) ? 'trophy' : 'medal')}<div class="fit-big">${amount(def.id, sum.reps)}</div><div class="muted">${esc(def.title)}${sum.variant ? ` (${esc(VARIANT_RU[sum.variant].toLowerCase())})` : ''}${many ? `, ${sum.sets.length} ${plural(sum.sets.length, 'подход', 'подхода', 'подходов')}` : ''}</div>
+          ${record ? `<p class="as-record">Новый личный рекорд: ${amount(def.id, sum.best.reps)}. Прежний — ${amount(def.id, sum.before)}.</p>` : first ? '<p class="as-record">Первый результат в этом упражнении. План недели подстроится под него.</p>' : ''}${gradeLine(sum.best.reps)}</div>
+        ${many ? `<ol class="as-set-bars" aria-label="Повторы по подходам">${sum.sets.map((set, i) => `<li style="--h:${(set.reps / top).toFixed(3)}"><b>${set.reps}</b><i aria-hidden="true"></i><span>${i + 1}<span class="sr"> подход</span></span></li>`).join('')}</ol>` : ''}
+        <div class="fit-sum mt12"><div><span class="muted">Время работы</span><b>${duration(seconds)}</b></div>${tempo ? `<div><span class="muted">На один повтор</span><b>${tempo} с</b></div>` : `<div><span class="muted">Режим</span><b>${esc(MODES[sum.mode])}</b></div>`}
+        <div><span class="muted">Цель подхода</span><b>${sum.goal ? amount(def.id, sum.goal) : '—'}</b></div><div><span class="muted">Не засчитано</span><b>${isSec(def.id) ? '—' : missed}</b></div></div>
+        ${misses.length ? `<div class="as-misses"><h3>${isSec(def.id) ? 'Почему попытка закончилась' : 'Почему не засчитано'}</h3><ul>${misses.map(miss => `<li>${isSec(def.id) ? '' : `<b>${miss.count}</b>`}<span><strong>${esc(miss.title)}</strong><small>${esc(miss.advice)}</small></span></li>`).join('')}</ul></div>` : ''}
         ${canNorm ? `<div class="lbl mt12">Что сделать с результатом</div><div class="fit-choice" id="rec">
           <label><input type="radio" name="rec" value="history" checked><span><b>Только в историю тренировок</b><small>Физическая карта не изменится</small></span></label>
-          <label><input type="radio" name="rec" value="card"><span><b>Записать в Физическую карту</b><small>${amount(def.id, sum.reps)} по нормативу «${esc(def.title)}», шкала «Спорт» в профиле обновится. Отметка: «по камере»</small></span></label>
+          <label><input type="radio" name="rec" value="card"><span><b>Записать в Физическую карту</b><small>${many ? 'Лучший подход: ' : ''}${amount(def.id, sum.best.reps)} по нормативу «${esc(def.title)}», шкала «Спорт» в профиле обновится. Отметка: «по камере»</small></span></label>
           <label class="${sum.mode === 'strict' ? '' : 'off'}"><input type="radio" name="rec" value="credit" ${sum.mode === 'strict' ? '' : 'disabled'}><span><b>Отправить на зачёт инструктору</b><small>${sum.mode === 'strict' ? 'Руководитель или кадровая служба подтвердит результат — тогда он станет «подтверждённым»' : 'Зачёт возможен только после тренировки в строгом режиме'}</small></span></label></div>` : ''}
         <p class="tiny muted mt12">Сохраняются только итоги. Видео и изображения не записываются.</p>`,
-      buttons: [{ label: 'Позже', cls: 'ghost' }, { label: 'Сохранить', cls: 'primary', onClick: async ({ body }) => {
+      buttons: [{ label: 'Не сохранять', cls: 'ghost', onClick: () => { lastSummary = null; ui.stage = null; ctl.emit(); } }, { label: 'Сохранить', cls: 'primary', onClick: async ({ body }) => {
         try {
-          const r = await saveWorkout(state.me.id, sum);
           const choice = body.querySelector('input[name=rec]:checked')?.value || 'history';
+          const { workout, local } = await store(sum);
           let extra = '';
           if (canNorm && choice !== 'history') {
-            if (r.saved !== 'server') { toast('Тренировка сохранена на устройстве. Вернитесь к итогам, когда появится связь, чтобы отправить результат в карту.', 'info'); return; }
-            const rec = await post('/api/fitcard/record', { workout_id: r.workout.id, credit: choice === 'credit' });
+            if (local) { toast('Тренировка сохранена на устройстве. Вернитесь к итогам, когда появится связь, чтобы отправить результат в карту.', 'info'); return; }
+            const rec = await post('/api/fitcard/record', { workout_id: workout.id, credit: choice === 'credit' });
             extra = rec.status === 'pending' ? ' и отправлена на зачёт' : ` и записана в карту (шкала «Спорт»: ${rec.before}% → ${rec.after}%)`;
           }
-          toast(r.saved === 'server' ? `Тренировка сохранена${extra}` : 'Нет связи: тренировка сохранена на устройстве и отправится позже', 'ok');
+          toast(local ? 'Нет связи: тренировка сохранена на устройстве и отправится позже' : `Тренировка сохранена${extra}`, 'ok');
           lastSummary = null; ui.stage = null; ctl.emit();
           if (extra) setTimeout(() => { location.hash = '#/fitcard'; }, 600);
         } catch (e) { toast(e.message || 'Не удалось сохранить', 'err'); return false; }
       } }],
     });
+  }
+  /** Каждый подход — отдельная запись с общим ключом. Повторный вызов ничего не задвоит: у каждого подхода свой номер отправки. */
+  async function store(sum) {
+    let best = null, local = false;
+    for (const set of sum.sets) {
+      const { saved, workout } = await saveWorkout(state.me.id, set);
+      if (saved !== 'server') local = true;
+      if (set === sum.best) best = workout;
+      history.unshift({ ...set, id: workout.id });
+    }
+    return { workout: best, local };
   }
 
   // ---- действия ----
@@ -710,19 +740,26 @@ export async function train({ root, params, query, alive }) {
   }
 
   actions(root, {
-    cam: async () => { ui.stage = null; await ctl.enableCamera(); onVis(); await refreshDevices(); },
+    cam: async () => { ui.stage = null; await ctl.enableCamera(); onVis(); if (ctl.camera.active) acquireWake(); await refreshDevices(); },
     technique: () => (technique ? closeTechnique() : openTechnique()),
     camoff: () => { releaseWake(); ctl.disableCamera(); },
     retrycam: () => { ctl.disableCamera(); return ctl.enableCamera(); },
-    start: async () => { ui.goalShown = false; await ctl.startWorkout(); acquireWake(); },
     pause: () => ctl.pause(),
     resume: () => ctl.resume(),
-    finish: () => finish(),
+    finish: async () => {
+      if (ctl.stage === 'running' && !series.started && !ctl.session.reps && !(await confirmDialog('Засчитанных повторов пока нет.', { title: 'Завершить тренировку?', okLabel: 'Завершить' }))) return;
+      finish();
+    },
+    endset: () => { if (ctl.session.reps) endSet(); else toast('В этом подходе ещё нет засчитанных повторов.', 'info'); },
+    skiprest: () => nextSet(),
+    morerest: () => { series.extend(15); ctl.emit(); },
+    sets: b => { series.sets = Number(b.dataset.v); savePref({ [`sets_${def.id}`]: series.sets }); paintSetup(); ctl.emit(); },
+    rest: b => { series.rest = Number(b.dataset.v); savePref({ rest: series.rest }); paintSetup(); },
     reset: async () => { if (ctl.session.reps > 0 && !(await confirmDialog('Счётчик и таймер обнулятся, результат не сохранится.', { title: 'Сбросить тренировку?', okLabel: 'Сбросить', danger: true }))) return; ctl.reset(); ui.goalShown = false; },
     summary: () => { if (lastSummary) showSummary(lastSummary); },
     again: async () => {
       if (lastSummary && !(await confirmDialog('Начать новую тренировку без сохранения предыдущей?', { okLabel: 'Начать' }))) return;
-      lastSummary = null; reselect(); ctl.reset();
+      lastSummary = null; series.reset(); stopRest(); reselect(); ctl.reset();
     },
     switch: async () => { await ctl.switchCamera(); await refreshDevices(); },
     sound: () => { ctl.setSound(!ctl.coach.enabled); savePref({ sound: ctl.coach.enabled }); },
@@ -771,10 +808,10 @@ export async function train({ root, params, query, alive }) {
     barclear: () => { clearBar(); ctl.emit(); $('bBar').focus(); },
   });
 
-  function setGoal(g) {
+  function setGoal(g, keep = true) {
     if (!Number.isFinite(g) || g < 1) return;
-    goal = Math.min(Math.round(g), 1000); savePref({ [`goal_${def.id}`]: goal }); ctl.setGoal(goal);
-    root.querySelectorAll('#goals button').forEach(x => x.classList.toggle('on', Number(x.dataset.v) === goal));
+    goal = Math.min(Math.round(g), 1000); if (keep) savePref({ [`goal_${def.id}`]: goal }); ctl.setGoal(goal);
+    root.querySelectorAll('#goals button, #normGoals button').forEach(x => x.classList.toggle('on', Number(x.dataset.v) === goal));
     const gi = $('goalIn'); if (gi && Number(gi.value) !== goal && !PRESETS.includes(goal)) gi.value = goal; else if (gi && PRESETS.includes(goal)) gi.value = '';
     ui.goalShown = false;
   }
@@ -882,7 +919,7 @@ export async function train({ root, params, query, alive }) {
 
   // вкладка скрыта → пауза; выход со страницы → освободить камеру
   const onVis = () => {
-    if (!document.hidden) return;
+    if (!document.hidden) { if (ctl.camera.active && !wake) acquireWake(); return; }
     releaseWake();
     if (ctl.waiting) return; // камера ещё не включена: дождёмся возвращения на вкладку
     ctl.interruptCamera('Вкладка была скрыта. Включите камеру и заново займите исходную позу.');
@@ -894,7 +931,9 @@ export async function train({ root, params, query, alive }) {
   window.addEventListener('hashchange', onHide, { once: true });
   function cleanup() {
     if (disposed) return; disposed = true;
-    ro.disconnect(); releaseWake();
+    ro.disconnect(); releaseWake(); stopRest();
+    // ушли со страницы, не ответив на вопрос об итогах: тренировка остаётся в истории, а не пропадает
+    if (lastSummary?.reps && state.me) store(lastSummary).then(() => toast('Тренировка сохранена в историю', 'ok')).catch(() => {});
     navigator.mediaDevices?.removeEventListener?.('devicechange', refreshDevices);
     document.removeEventListener('visibilitychange', onVis); document.removeEventListener('fullscreenchange', onFsChange);
     window.removeEventListener('arlan:session-end', onHide);
@@ -910,6 +949,7 @@ export async function train({ root, params, query, alive }) {
     panorama?.dispose();
   }
 
+  paintSetup();
   ctl.emit();
   fit();
   // где нет снимка человека, технику сразу показывает манекен

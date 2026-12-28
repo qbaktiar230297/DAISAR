@@ -310,6 +310,15 @@ r = await b.req('POST', '/api/me/avatar', { file_id: null }); ok(r.status === 20
   ok(mismatched.status === 403 && !mismatched.data.items, 'workouts: история чужого контекста не раскрывается');
   ok((await postKeyed({ ...workout, client_workout_id: 'invalid' })).status === 400, 'workouts: невалидный UUID отклоняется');
   ok((await postKeyed({ ...workout, frame: 'synthetic' })).status === 400, 'workouts: лишние поля отклоняются');
+  {
+    const setKey = crypto.randomUUID(), base = { exercise: 'pushups', duration_sec: 30, set_key: setKey, misses: { depth: 2, 'head-missing': 1 } };
+    const sets = []; for (const [i, reps] of [12, 10].entries()) sets.push((await postKeyed({ ...base, reps, set_no: i + 1, client_workout_id: crypto.randomUUID() })).data.workout);
+    ok(config.features.includes('workout-sets-v1') && sets.every((w, i) => w.set_key === setKey && w.set_no === i + 1 && w.misses.depth === 2 && w.misses['head-missing'] === 1), 'workouts: подходы сохраняются с общим ключом и причинами незачёта');
+    const wrong = [{ set_key: 'x', set_no: 1 }, { set_key: setKey, set_no: 21 }, { set_key: setKey }, { misses: { 'Плохо': 1 } }, { misses: { depth: 0 } }, { misses: [1] }];
+    const codes = []; for (const patch of wrong) codes.push((await postKeyed({ exercise: 'pushups', reps: 5, duration_sec: 30, ...patch, client_workout_id: crypto.randomUUID() })).status);
+    ok(codes.every(code => code === 400), 'workouts: неверные поля подхода отклоняются');
+    for (const w of sets) await b.req('DELETE', '/api/workouts/' + w.id);
+  }
   const concurrent = await Promise.all([postKeyed(workout), postKeyed(workout)]);
   const saved = concurrent[0].data.workout;
   ok(concurrent.every(r => r.status === 200 && r.data.workout?.id === saved?.id)
@@ -394,6 +403,7 @@ r = await b.req('POST', '/api/me/avatar', { file_id: null }); ok(r.status === 20
   const mkW = async (cl, body) => (await cl.req('POST', '/api/workouts', { started_at: new Date(Date.now() - Math.random() * 1e6).toISOString(), ...body })).data.workout;
   r = await b.req('GET', '/api/fitcard'); const before = r.data.card.items.find(i => i.id === 'pushups');
   ok(r.status === 200 && r.data.me && r.data.card.items.length === 6 && typeof before.validity.state === 'string', 'fitcard: карта строится по нормативам, есть срок годности');
+  ok(before.marks.map(mark => mark.grade).join() === 'Удовлетворительно,Хорошо,Отлично' && before.marks[0].value < before.marks[1].value && before.marks[1].value < before.marks[2].value && /раз/.test(before.marks[0].display), 'fitcard: пороги всех оценок для табло тренировки');
   { const cc = (await cand.req('GET', '/api/fitcard')).data.card.items.find(i => i.id === 'plank'); ok(cc.need && cc.need.grade === 'Удовлетворительно' && cc.need.value > 0, 'fitcard: без результата показано, сколько нужно для первой оценки'); }
   const w1 = await mkW(b, { exercise: 'pushups', mode: 'standard', reps: 30, duration_sec: 90 });
   r = await b.req('POST', '/api/fitcard/record', { workout_id: w1.id, credit: true }); ok(r.status === 400, 'fitcard: на зачёт нельзя отправить тренировку не в строгом режиме');

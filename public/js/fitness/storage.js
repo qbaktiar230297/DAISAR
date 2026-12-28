@@ -75,6 +75,10 @@ function setProblem(item, message) {
 
 function summaryFields(summary) {
   const safe = Object.fromEntries(FIELDS.filter(field => summary[field] !== undefined).map(field => [field, summary[field]]));
+  if (state.config.features?.includes('workout-sets-v1')) { // прежний сервер лишних полей не принимает
+    if (summary.set_key) Object.assign(safe, { set_key: summary.set_key, set_no: summary.set_no });
+    if (summary.misses && Object.keys(summary.misses).length) safe.misses = summary.misses;
+  }
   const fields = summary.exercise === 'rope' ? ['longest', 'pace']
     : ['lunges', 'balance'].includes(summary.exercise) ? ['left', 'right'] : [];
   if (summary.vision_stats && fields.length) {

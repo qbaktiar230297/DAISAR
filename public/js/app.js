@@ -24,7 +24,7 @@ add('/team/:tab', 'team', 'render', { nav: 'team', roles: ['leader'] });
 add('/activity', 'activity', 'render', { nav: 'activity' }); add('/activity/:tab', 'activity', 'render', { nav: 'activity' }); // кандидату и пенсионеру доступны только документы (см. activity.js)
 const PREP = { nav: 'prep', roles: TRAINING_ROLES };
 add('/prep', 'prep', 'hub', PREP);
-add('/fitness', 'fitness', 'hub', PREP); add('/fitness/history', 'fitness', 'historyPage', PREP);
+add('/fitness', 'training', 'hub', PREP); add('/fitness/history', 'training', 'historyPage', PREP);
 add('/fitness/face', 'face', 'render', PREP); add('/fitness/:ex', 'fitness', 'train', PREP);
 add('/vision', 'work-tools', 'legacy'); add('/vision/:group', 'work-tools', 'legacy');
 add('/prep/sport', 'prep', 'sport', PREP); add('/prep/sport/:ex', 'prep', 'sportRun', PREP);
