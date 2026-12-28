@@ -53,6 +53,27 @@ final class Training
         return ['id' => $subject, 'title' => $quiz['title'], 'questions' => $questions];
     }
 
+    /** Тренировка без оценки: верный ответ и пояснение приходят сразу. all — вопросы всех тем. */
+    public function quizPractice(string $subject): array
+    {
+        $chosen = $subject === 'all' ? $this->content['QUIZ'] : array_intersect_key($this->content['QUIZ'], [$subject => true]);
+        if (!$chosen) {
+            throw new DomainException('Тест не найден', 404);
+        }
+        $questions = [];
+        foreach ($chosen as $topic => $quiz) {
+            foreach ($quiz['questions'] as $id => $question) {
+                $options = [];
+                foreach ($question['o'] as $index => $text) {
+                    $options[] = ['i' => $index, 't' => $text];
+                }
+                shuffle($options);
+                $questions[] = ['id' => $topic . ':' . $id, 'topic' => $quiz['title'], 'q' => $question['q'], 'options' => $options, 'answer' => $question['a'], 'explanation' => $question['e']];
+            }
+        }
+        return ['id' => $subject, 'title' => $subject === 'all' ? 'Все темы' : $chosen[$subject]['title'], 'questions' => $questions];
+    }
+
     public function submitQuiz(int $userId, string $subject, array $body): array
     {
         $quiz = $this->content['QUIZ'][$subject] ?? null;
@@ -88,6 +109,12 @@ final class Training
         return ['score' => $score, 'total' => $total, 'pct' => $percent, 'grade' => $grade, 'review' => $review, 'before' => $before, 'after' => $this->testPercent($userId)];
     }
 
+    /** Время чтения курса: около 160 слов в минуту. */
+    private static function readingMinutes(array $course): int
+    {
+        return array_sum(array_map(static fn(array $lesson): int => max(1, (int)round(count(preg_split('/\s+/u', $lesson[2]['body'])) / 160)), $course['lessons']));
+    }
+
     public function courses(int $userId): array
     {
         $progress = $this->courseProgress($userId);
@@ -96,7 +123,7 @@ final class Training
             $items[] = [
                 'id' => $course['id'], 'title' => $course['title'], 'hours' => $course['hours'],
                 'level' => $course['level'], 'icon' => $course['icon'], 'summary' => $course['summary'],
-                'lessons' => count($course['lessons']), ...$progress[$course['id']],
+                'lessons' => count($course['lessons']), 'minutes' => self::readingMinutes($course), ...$progress[$course['id']],
             ];
         }
         return ['courses' => $items];
@@ -105,7 +132,7 @@ final class Training
     public function course(int $userId, string $courseId): array
     {
         $course = $this->findCourse($courseId);
-        $lessons = array_map(static fn(array $lesson): array => ['title' => $lesson[0], 'text' => $lesson[1]], $course['lessons']);
+        $lessons = array_map(static fn(array $lesson): array => ['title' => $lesson[0], 'text' => $lesson[1], 'body' => $lesson[2]['body'], 'check' => array_diff_key($lesson[2], ['body' => true])], $course['lessons']);
         return [
             'course' => [
                 'id' => $course['id'], 'title' => $course['title'], 'hours' => $course['hours'],

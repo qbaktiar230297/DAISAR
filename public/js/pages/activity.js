@@ -3,7 +3,7 @@ import { get, post, patch, del } from '../api.js';
 import { state, loadMeta } from '../state.js';
 import {
   icon, esc, pageHeader, progress, empty, actions, modal, field, readForm, clearErrors, showFieldError, bindClearOnInput, toast, confirmDialog,
-  fmtDate, timeAgo, skeleton, art, picTabs, picTile, dateTile, pause,
+  fmtDate, timeAgo, skeleton, art, picTabs, picTile, dateTile, pause, plural,
 } from '../ui.js';
 import { openDocForm, docRowHTML, changeDocumentSharing } from '../components.js';
 
@@ -12,6 +12,26 @@ const REQUEST_ART = { certificate: 'certificate', leave: 'calendar', sick: 'medk
 const PRIO = { low: 'Низкий', normal: 'Обычный', high: 'Высокий' };
 const decimal = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const STATUS = { new: 'Новая', progress: 'В работе', done: 'Выполнена' };
+
+/** Что спросить в заявке каждого вида. Ответы складываются в её текст, руководитель читает его целиком. */
+const list = options => options.map(value => ({ value, label: value }));
+const REQUEST_FIELDS = {
+  certificate: [{ name: 'kind', label: 'Какая справка нужна', options: list(['С места службы', 'О доходах', 'О стаже службы']), value: 'С места службы' }, { name: 'place', label: 'Куда предоставить', placeholder: 'Например, в банк', maxlength: 120, required: true }, { name: 'copies', label: 'Экземпляров', type: 'number', min: 1, max: 10, value: 1, inputmode: 'numeric' }],
+  leave: [{ name: 'kind', label: 'Вид отпуска', options: list(['Ежегодный оплачиваемый', 'Без сохранения заработной платы', 'Учебный', 'По семейным обстоятельствам']), value: 'Ежегодный оплачиваемый' }, { name: 'from', label: 'С', type: 'date', required: true }, { name: 'to', label: 'По', type: 'date', required: true }],
+  sick: [{ name: 'from', label: 'С', type: 'date', required: true }, { name: 'to', label: 'По, если известно', type: 'date' }, { name: 'place', label: 'Медицинская организация', maxlength: 120 }],
+  report: [{ name: 'subject', label: 'Тема рапорта', maxlength: 120, required: true, placeholder: 'Например, о смене графика' }],
+  reference: [{ name: 'place', label: 'Куда нужна характеристика', maxlength: 120, required: true }],
+};
+const NEEDS_TEXT = ['report']; // без текста рапорт не имеет смысла, в остальных заявках комментарий по желанию
+const day = iso => fmtDate(iso);
+const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
+
+function requestText(type, v) {
+  const lines = (REQUEST_FIELDS[type] ?? []).filter(f => !['from', 'to'].includes(f.name) && v[f.name]).map(f => `${f.label}: ${v[f.name]}`);
+  if (v.from) lines.push(v.to ? `Период: ${day(v.from)} – ${day(v.to)}, ${daysBetween(v.from, v.to)} ${plural(daysBetween(v.from, v.to), 'день', 'дня', 'дней')}` : `Начало: ${day(v.from)}`);
+  if (v.text.trim()) lines.push(v.text.trim());
+  return lines.join('\n');
+}
 
 export async function render(ctx) {
   const { root, params, alive } = ctx;
@@ -118,14 +138,17 @@ async function servicesTab(el, alive) {
   };
   actions(el, {
     new: (b) => {
-      const type = meta.request_types.find(t => t.id === b.dataset.t);
+      const type = meta.request_types.find(t => t.id === b.dataset.t), own = REQUEST_FIELDS[type.id] ?? [], dates = own.filter(f => f.type === 'date'), needText = NEEDS_TEXT.includes(type.id) || !own.length;
       modal({
         title: type.title,
-        html: `<form class="form" novalidate>${field({ name: 'text', label: 'Текст заявки', area: true, rows: 5, placeholder: 'Опишите, что вам нужно: период, основание, детали', maxlength: 1000 })}<p class="muted small">Заявка будет отправлена руководителю подразделения. Вы получите уведомление о решении.</p></form>`,
+        html: `<form class="form" novalidate>${dates.length ? own.filter(f => !dates.includes(f)).map(field).join('') + `<div class="grid2">${dates.map(field).join('')}</div>` : own.map(field).join('')}${field({ name: 'text', label: needText ? 'Текст рапорта' : 'Комментарий, если нужен', area: true, rows: needText ? 5 : 3, maxlength: 700 })}<p class="muted small">Заявка уйдёт руководителю подразделения. О решении придёт уведомление.</p></form>`,
         buttons: [{ label: 'Отмена', cls: 'ghost' }, { label: 'Отправить', cls: 'primary', onClick: async ({ body }) => {
           clearErrors(body); const v = readForm(body);
-          if (v.text.trim().length < 5) { showFieldError(body, 'text', 'Опишите заявку подробнее (минимум 5 символов)'); return false; }
-          await post('/api/requests', { type: type.id, text: v.text }); toast('Заявка отправлена', 'ok'); load();
+          const missing = own.find(f => f.required && !String(v[f.name] ?? '').trim());
+          if (missing) { showFieldError(body, missing.name, 'Заполните это поле'); return false; }
+          if (v.from && v.to && v.to < v.from) { showFieldError(body, 'to', 'Дата окончания раньше начала'); return false; }
+          if (needText && v.text.trim().length < 5) { showFieldError(body, 'text', 'Напишите подробнее: не меньше 5 символов'); return false; }
+          await post('/api/requests', { type: type.id, text: requestText(type.id, v) }); toast('Заявка отправлена', 'ok'); load();
         } }],
         onMount: ({ body }) => bindClearOnInput(body),
       });

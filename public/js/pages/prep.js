@@ -1,9 +1,10 @@
 import { toolSection } from '../work-tools.js';
+import { mistakes, noteAnswer } from '../quiz-mistakes.js';
 import { get, post, del } from '../api.js';
 import { dial, mdLite, setDial, trendChart } from '../fx.js';
 import { state } from '../state.js';
 import {
-  icon, esc, pageHeader, progress, empty, actions, modal, toast, debounce, gradeClass, fmtDate, pctColor, withLoading, skeleton, timeAgo, art, award, scan, picTile, EX_ART, pause,
+  icon, esc, pageHeader, progress, empty, actions, modal, toast, debounce, gradeClass, fmtDate, pctColor, withLoading, skeleton, timeAgo, art, award, scan, picTile, plural, EX_ART,
 } from '../ui.js';
 
 const AI_EX = { pullups: 'pullups', pushups: 'pushups', plank: 'plank' }; // нормативы, которые можно считать камерой (тренировки по камере)
@@ -210,12 +211,19 @@ const TEST_ART = { constitution: 'law', law: 'cap', service: 'cap', ethics: 'cer
 export async function tests({ root, alive }) {
   const { subjects } = await get('/api/quiz');
   if (!alive()) return;
+  const missed = mistakes().length;
   root.innerHTML = `<div class="page training-workspace training-tests">${pageHeader({ title: 'Тесты', sub: 'Проверьте знания — результат попадёт в профиль', back: '#/prep' })}
-    <div class="as-studies" data-count="${subjects.length}">${subjects.map((s, n) => `<a class="as-study" href="#/prep/tests/${s.id}">
-      ${art(TEST_ART[s.id] ?? ['test', 'law', 'badge', 'certificate'][n % 4])}
+    <div class="as-pics" data-count="3">
+      ${picTile({ href: '#/prep/tests/exam', picture: 'timer', title: 'Пробный экзамен', text: '20 вопросов из всех тем за 20 минут' })}
+      ${picTile({ href: '#/prep/tests/practice/all', picture: 'course', title: 'Тренировка', text: 'Разбор сразу после каждого ответа' })}
+      ${picTile({ href: '#/prep/tests/practice/mistakes', picture: 'loupe', title: 'Работа над ошибками', text: missed ? `В списке: ${missed}` : 'Список пока пуст' })}
+    </div>
+    <h2 class="as-h2">Тесты на оценку</h2>
+    <div class="as-studies" data-count="${subjects.length}">${subjects.map((s, n) => `<article class="as-study">
+      <a class="as-study-pic" href="#/prep/tests/${s.id}" tabindex="-1" aria-hidden="true">${art(TEST_ART[s.id] ?? ['test', 'law', 'badge', 'certificate'][n % 4])}</a>
       <span class="as-study-copy"><strong>${esc(s.title)}</strong><small>${esc(s.desc)}</small>
         <span class="as-study-meta"><span>${s.total} вопросов</span><span>попыток: ${s.attempts}</span>${s.last ? `<b>${s.last.score} из ${s.last.total}</b>` : ''}</span></span>
-      <span class="btn ${s.last ? '' : 'primary'}">${s.last ? 'Пройти снова' : 'Начать тест'}</span></a>`).join('')}</div>
+      <span class="as-study-foot"><a class="btn ${s.last ? '' : 'primary'}" href="#/prep/tests/${s.id}">${s.last ? 'Пройти снова' : 'Начать тест'}</a><a class="btn ghost" href="#/prep/tests/practice/${s.id}" aria-label="Тренировка: ${esc(s.title)}">Тренировка</a></span></article>`).join('')}</div>
     ${toolSection('Проверка бумажных бланков', ['exam'])}</div>`;
 }
 
@@ -271,10 +279,11 @@ export async function quiz({ root, params, alive }) {
     again: () => quiz({ root, params, alive }),
   });
   function result(r) {
+    for (const x of r.review) noteAnswer(`${params.subject}:${x.id}`, x.ok);
     root.innerHTML = `<div class="page training-workspace training-quiz">${pageHeader({ title: 'Результат', sub: q.title, back: '#/prep/tests', picture: r.pct >= 70 ? 'trophy' : 'course' })}
       <div class="training-split training-quiz-results"><section class="card center"><div class="muted">Правильных ответов</div>${dial(0, r.total, `<span class="as-dial-score">${r.score}</span><small>из ${r.total}</small>`)}<div class="result-pop"><span class="chip ${r.pct >= 70 ? 'green' : 'gold'}" style="font-size:14px">${r.grade} · ${r.pct}%</span></div>
         <div class="delta-bar mt16"><span class="small muted nowrap">Шкала «Тесты»</span><div class="grow">${progress(r.after, '', true)}</div><b>${r.before}% → ${r.after}%</b></div>
-        <div class="row mt16" style="justify-content:center"><button class="btn" data-act="again">${icon('rotate-ccw', 16)} Пройти снова</button><a class="btn primary" href="#/skills">${icon('chart-column', 16)} К навыкам</a></div></section>
+        <div class="row mt16" style="justify-content:center"><button class="btn" data-act="again">${icon('rotate-ccw', 16)} Пройти снова</button>${r.score < r.total ? '<a class="btn primary" href="#/prep/tests/practice/mistakes">Работа над ошибками</a>' : `<a class="btn primary" href="#/skills">${icon('chart-column', 16)} К навыкам</a>`}</div></section>
       <section><h2 class="training-list-title">Разбор ответов</h2>
       <div class="col">${r.review.map((x, n) => `<div class="card tight"><div class="row" style="align-items:flex-start"><span class="chip ${x.ok ? 'green' : 'red'}">${x.ok ? icon('check', 14) : icon('x', 14)} ${n + 1}</span><div class="grow"><div style="font-weight:600">${esc(x.q)}</div>
         ${x.ok ? '' : `<div class="small mt8 grade-bad">Ваш ответ: ${esc(x.chosen || '—')}</div>`}<div class="small mt8 c-green">Верно: ${esc(x.correct)}</div><div class="small muted mt8">${esc(x.explanation)}</div>
@@ -304,7 +313,7 @@ export async function mountCourses(el) {
   const list = lead ? [lead, ...courses.filter(c => c !== lead)] : courses;
   el.innerHTML = `<div class="as-studies">${list.map((c, n) => `<a class="as-study ${c === lead ? 'is-lead' : ''}" href="#/prep/courses/${c.id}">
     ${art(COURSE_ART[c.icon] ?? 'course')}
-    <span class="as-study-copy"><strong>${esc(c.title)}</strong><span class="as-study-meta"><span>${c.hours} ч</span><span>${c.lessons} уроков</span><span>${esc(c.level)}</span></span></span>
+    <span class="as-study-copy"><strong>${esc(c.title)}</strong><span class="as-study-meta"><span>${c.lessons} ${plural(c.lessons, 'урок', 'урока', 'уроков')}</span><span>${c.minutes} мин</span><span>${esc(c.level)}</span></span></span>
     <span class="as-pic-pct"><b>${c.pct}%</b><span class="as-pic-bar" aria-hidden="true"><i style="width:${c.pct}%"></i></span></span></a>`).join('')}</div>`;
 }
 export async function courses({ root }) {
@@ -312,22 +321,45 @@ export async function courses({ root }) {
   await mountCourses(root.querySelector('#cl'));
 }
 
-export async function course({ root, params, alive }) {
+/** Тест по той же теме, что и курс. */
+const COURSE_TEST = { basics: 'law', ethics: 'ethics', anticorruption: 'anticorruption' };
+const readingTime = lesson => Math.max(1, Math.round(lesson.body.split(/\s+/).length / 160));
+
+export async function course({ root, params, query = {}, alive }) {
   const r = await get(`/api/courses/${params.id}`);
   if (!alive()) return;
-  let prog = r.progress; const c = r.course;
+  let prog = r.progress; const c = r.course, unread = c.lessons.findIndex((_, i) => !prog.done.includes(i));
+  let at = c.lessons[Number(query.l) - 1] ? Number(query.l) - 1 : Math.max(0, unread), tried = new Set();
+  const save = async (index, done) => { prog = (await post(`/api/courses/${params.id}/lesson`, { index, done })).progress; };
   const draw = () => {
-    root.innerHTML = `<div class="page training-workspace training-course">${pageHeader({ title: c.title, back: '#/prep/courses', picture: COURSE_ART[c.icon], right: `<button class="iconbtn" data-act="bm" aria-label="В избранное">${icon('star', 20)}</button>` })}
-      <div class="training-split training-course-layout"><article class="card"><h2>О курсе</h2><p class="muted">${esc(c.summary)}</p><div class="row wrap mt12"><span class="chip purple">${icon('clock', 14)} ${c.hours} ч</span><span class="chip">${esc(c.level)}</span><span class="chip blue">${c.lessons.length} уроков</span></div>
-        <div class="row mt16"><div class="grow">${progress(prog.pct, '', true)}</div><b>${prog.pct}%</b></div></article>
-      <section><h2 class="training-list-title">Уроки</h2>
-      <div class="card tight">${c.lessons.map((l, i) => { const d = prog.done.includes(i); return `<div class="lesson"><button type="button" class="as-check ${d ? 'is-done' : ''}" data-act="lesson" data-i="${i}" data-d="${d ? 0 : 1}" aria-pressed="${d}" aria-label="Урок ${i + 1} пройден">${icon('check', 18)}</button>
-        <div class="grow"><strong>${i + 1}. ${esc(l.title)}</strong><p>${esc(l.text)}</p></div></div>`; }).join('')}</div>
-      ${prog.pct === 100 ? `<div class="alert ok mt16">${icon('circle-check', 20)}<span>Курс пройден. Прогресс учтён в разделе «Доп. навыки».</span></div>` : ''}</section></div></div>`;
+    const l = c.lessons[at], done = prog.done.includes(at), solved = tried.has(l.check.a), wrong = [...tried].filter(i => i !== l.check.a);
+    root.innerHTML = `<div class="page training-workspace training-course">${pageHeader({ title: c.title, sub: c.summary, back: '#/prep/courses', picture: COURSE_ART[c.icon], right: `<button class="iconbtn" data-act="bm" aria-label="В избранное">${icon('star', 20)}</button>` })}
+      <div class="as-course">
+        <nav class="training-frame as-lessons" aria-label="Уроки курса"><div class="row"><div class="grow">${progress(prog.pct, '', true, 'Пройдено')}</div><b>${prog.pct}%</b></div>
+          <ol>${c.lessons.map((item, i) => { const ok = prog.done.includes(i); return `<li><button type="button" class="${i === at ? 'is-now' : ''} ${ok ? 'is-done' : ''}" data-act="open" data-i="${i}" ${i === at ? 'aria-current="step"' : ''}><span class="as-lesson-no">${ok ? icon('check', 17) : i + 1}</span><span><strong>${esc(item.title)}</strong><small>${readingTime(item)} мин${ok ? ', пройден' : ''}</small></span></button></li>`; }).join('')}</ol></nav>
+        <article class="training-frame as-lesson" aria-labelledby="lesson-title">
+          <p class="as-topic">Урок ${at + 1} из ${c.lessons.length}</p><h2 id="lesson-title" tabindex="-1">${esc(l.title)}</h2>
+          <div class="as-prose">${mdLite(l.body).replaceAll('h4>', 'h3>')}</div>
+          <section class="as-self-check" aria-labelledby="lesson-check"><h3 id="lesson-check">Проверьте себя</h3><p>${esc(l.check.q)}</p>
+            <div class="col">${l.check.o.map((text, i) => `<button type="button" class="q-opt ${solved && i === l.check.a ? 'is-right' : wrong.includes(i) ? 'is-wrong' : ''}" data-act="answer" data-i="${i}" ${solved || wrong.includes(i) ? 'disabled' : ''}><span class="mark">${solved && i === l.check.a ? icon('check', 20) : wrong.includes(i) ? icon('x', 20) : 'АБВГ'[i]}</span><span>${esc(text)}</span></button>`).join('')}</div>
+            <div class="as-answer ${solved ? 'is-right' : 'is-wrong'}" role="status" ${tried.size ? '' : 'hidden'}><strong>${solved ? 'Верно' : 'Не совсем так'}</strong><p>${solved ? esc(l.check.e) : 'Перечитайте урок и выберите другой ответ.'}</p></div></section>
+          <footer class="as-lesson-foot">${at ? `<button type="button" class="btn ghost" data-act="open" data-i="${at - 1}">${icon('arrow-left', 16)} Назад</button>` : ''}<button type="button" class="btn ${done ? '' : 'primary'}" data-act="lesson" aria-pressed="${done}">${icon('check', 16)} ${done ? 'Урок пройден' : 'Отметить пройденным'}</button>${at < c.lessons.length - 1 ? `<button type="button" class="btn ${done ? 'primary' : 'ghost'}" data-act="open" data-i="${at + 1}">Следующий урок ${icon('arrow-right', 16)}</button>` : ''}</footer>
+          ${prog.pct === 100 ? `<div class="alert ok">${icon('circle-check', 20)}<span>Курс пройден, прогресс учтён в дополнительных навыках.${COURSE_TEST[c.id] ? ` <a href="#/prep/tests/${COURSE_TEST[c.id]}">Проверить знания тестом</a>` : ' <a href="#/prep/courses">Выбрать другой курс</a>'}</span></div>` : ''}
+        </article></div></div>`;
   };
   draw();
   actions(root, {
-    lesson: async (b) => { const closing = b.dataset.d === '1'; if (closing) { b.classList.add('is-done'); b.closest('.lesson').classList.add('just-done'); } const [r2] = await Promise.all([post(`/api/courses/${params.id}/lesson`, { index: Number(b.dataset.i), done: closing }), closing ? pause(560) : null]); prog = r2.progress; draw(); },
+    open: b => {
+      at = Number(b.dataset.i); tried = new Set(); draw();
+      root.querySelector('#lesson-title').focus({ preventScroll: true });
+      root.querySelector('.as-lesson').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    },
+    answer: async b => {
+      const i = Number(b.dataset.i), right = i === c.lessons[at].check.a, index = at;
+      tried.add(i); draw();
+      if (right && !prog.done.includes(index)) { await save(index, true); if (alive()) draw(); } // верный ответ отмечает урок сам
+    },
+    lesson: async () => { await save(at, !prog.done.includes(at)); if (alive()) draw(); },
     bm: async () => { const b = await post('/api/bookmarks', { kind: 'course', ref: params.id }); toast(b.bookmarked ? 'Курс добавлен в избранное' : 'Убрано из избранного', 'ok'); },
   });
 }

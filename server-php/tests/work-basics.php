@@ -43,4 +43,15 @@ check($request['title'] === 'Справка с места службы', 'Create
 check(count($call('GET', '/api/requests')['requests']) === 1, 'List requests');
 $call('DELETE', '/api/requests/' . $request['id']);
 check(count($call('GET', '/api/requests')['requests']) === 0, 'Withdraw pending request');
+require_once dirname(__DIR__) . '/Training.php';
+$training = new Training($db);
+$drill = $training->quizPractice('law');
+check(count($drill['questions']) === 10 && $drill['questions'][0]['explanation'] !== '' && in_array($drill['questions'][0]['answer'], array_column($drill['questions'][0]['options'], 'i'), true), 'Practice questions');
+check(count($training->quizPractice('all')['questions']) === 40 && !isset($training->quizQuestions('law')['questions'][0]['answer']), 'Mock exam set and hidden answers');
+try {
+    $training->quizPractice('nothing');
+    throw new RuntimeException('Unknown practice accepted');
+} catch (DomainException $error) {
+    check($error->getCode() === 404, 'Unknown practice status');
+}
 echo "work basics parity smoke: OK\n";

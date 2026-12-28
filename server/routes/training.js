@@ -11,6 +11,9 @@ function shuffle(arr) {
   return a;
 }
 
+/** Время чтения курса: около 160 слов в минуту. */
+const readingMinutes = course => course.lessons.reduce((sum, [, , more]) => sum + Math.max(1, Math.round(more.body.split(/\s+/).length / 160)), 0);
+
 export default function register(r) {
   r('GET', '/api/meta', async () => ({
     ranks: RANKS, blood: BLOOD, education: EDUCATION, sport_ranks: SPORT_RANKS, award_types: AWARD_TYPES, doc_categories: DOC_CATEGORIES, request_types: REQUEST_TYPES,
@@ -71,7 +74,14 @@ export default function register(r) {
     }),
   }));
 
+  // Тренировка без оценки: верный ответ и пояснение приходят сразу. subject = all — вопросы всех тем.
+  const practice = subject => {
+    const chosen = subject === 'all' ? Object.entries(QUIZ) : Object.hasOwn(QUIZ, subject) ? [[subject, QUIZ[subject]]] : null;
+    if (!chosen) throw new HttpError(404, 'Тест не найден');
+    return { id: subject, title: subject === 'all' ? 'Все темы' : QUIZ[subject].title, questions: chosen.flatMap(([id, quiz]) => quiz.questions.map((x, idx) => ({ id: `${id}:${idx}`, topic: quiz.title, q: x.q, options: shuffle(x.o.map((t, i) => ({ i, t }))), answer: x.a, explanation: x.e }))) };
+  };
   r('GET', '/api/quiz/:subject', async (ctx) => {
+    if (ctx.query.practice) return practice(ctx.params.subject);
     const q = QUIZ[ctx.params.subject];
     if (!q) throw new HttpError(404, 'Тест не найден');
     const questions = shuffle(q.questions.map((x, idx) => ({ id: idx, q: x.q, options: shuffle(x.o.map((t, i) => ({ i, t }))) })));
@@ -101,13 +111,13 @@ export default function register(r) {
   // ---- Курсы -------------------------------------------------------------------------
   r('GET', '/api/courses', async (ctx) => {
     const prog = new Map(courseProgress(ctx.user.id).map(p => [p.id, p]));
-    return { courses: COURSES.map(c => ({ id: c.id, title: c.title, hours: c.hours, level: c.level, icon: c.icon, summary: c.summary, lessons: c.lessons.length, ...prog.get(c.id) })) };
+    return { courses: COURSES.map(c => ({ id: c.id, title: c.title, hours: c.hours, level: c.level, icon: c.icon, summary: c.summary, lessons: c.lessons.length, minutes: readingMinutes(c), ...prog.get(c.id) })) };
   });
   r('GET', '/api/courses/:id', async (ctx) => {
     const c = COURSES.find(x => x.id === ctx.params.id);
     if (!c) throw new HttpError(404, 'Курс не найден');
     const p = courseProgress(ctx.user.id).find(x => x.id === c.id);
-    return { course: { id: c.id, title: c.title, hours: c.hours, level: c.level, icon: c.icon, summary: c.summary, lessons: c.lessons.map(([title, text]) => ({ title, text })) }, progress: p };
+    return { course: { id: c.id, title: c.title, hours: c.hours, level: c.level, icon: c.icon, summary: c.summary, lessons: c.lessons.map(([title, text, { body, ...check }]) => ({ title, text, body, check })) }, progress: p };
   });
   r('POST', '/api/courses/:id/lesson', async (ctx) => {
     const c = COURSES.find(x => x.id === ctx.params.id);

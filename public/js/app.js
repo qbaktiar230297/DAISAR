@@ -29,7 +29,7 @@ add('/fitness/face', 'face', 'render', PREP); add('/fitness/:ex', 'fitness', 'tr
 add('/vision', 'work-tools', 'legacy'); add('/vision/:group', 'work-tools', 'legacy');
 add('/prep/sport', 'prep', 'sport', PREP); add('/prep/sport/:ex', 'prep', 'sportRun', PREP);
 add('/prep/shooting', 'prep', 'shooting', PREP); add('/shooting/scan', 'shoot', 'scan', PREP);
-add('/prep/tests', 'prep', 'tests', PREP); add('/prep/tests/:subject', 'prep', 'quiz', PREP);
+add('/prep/tests', 'prep', 'tests', PREP); add('/prep/tests/exam', 'practice', 'exam', PREP); add('/prep/tests/practice/:subject', 'practice', 'practice', PREP); add('/prep/tests/:subject', 'prep', 'quiz', PREP);
 add('/prep/courses', 'prep', 'courses', PREP); add('/prep/courses/:id', 'prep', 'course', PREP);
 add('/prep/npa', 'prep', 'npa', PREP); add('/prep/faq', 'prep', 'faq', PREP);
 add('/assistant', 'assistant', 'render', { nav: 'assistant' });

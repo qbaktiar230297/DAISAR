@@ -290,7 +290,7 @@ if (in_array($path, ['/api/faq', '/api/npa', '/api/quiz', '/api/courses', '/api/
             if (!is_array($body)) {
                 throw new InvalidArgumentException('Некорректный запрос');
             }
-            $result = $method === 'POST' ? $training->submitQuiz((int)$user['id'], $subject, $body) : $training->quizQuestions($subject);
+            $result = $method === 'POST' ? $training->submitQuiz((int)$user['id'], $subject, $body) : (empty($_GET['practice']) ? $training->quizQuestions($subject) : $training->quizPractice($subject));
         } elseif (preg_match('#^/api/courses/([^/]+)(?:/(lesson|start))?/?$#', $path, $match)) {
             $id = rawurldecode($match[1]);
             $action = $match[2] ?? '';
