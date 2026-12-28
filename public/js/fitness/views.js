@@ -4,42 +4,36 @@ import { createAnalyzer } from './analyzers/index.js';
 import { DetectionLoop } from './loop.js';
 import { Pose } from './pose.js';
 
-const PULLUP_OCCLUSION_MS = 180;
 const HOLD_OVERLAP_MS = 1000; // планка: другая камера «держит» попытку, если видела удержание не раньше этого
 const COUNTED_BADGE_MS = 1500;
 
 /**
  * Можно ли измерять этот кадр. view — основная камера (контроллер) или дополнительная: у обеих одинаковые поля
  * analyzer, exercise, suspension, lastFrame, occludedSince, relockSince, lastMeasuredAt и методы suspend(), measuring().
+ * Сбойный кадр или рука, на миг закрывшая кисть, тренировку не останавливают: анализатор терпит потерю столько же.
  */
 export function measureView(view, frame) {
-  const gap = view.lastFrame !== null && frame.t - view.lastFrame > view.analyzer.tcfg.maxFrameGapMs;
+  const { maxFrameGapMs, cycleInvalidateMs, relockMs, minVisibility } = view.analyzer.tcfg, first = view.lastFrame === null;
+  const gap = !first && frame.t - view.lastFrame > maxFrameGapMs;
   view.lastFrame = frame.t;
-  let reason;
+  let reason = null;
   if (frame.candidates > 1) reason = 'В зоне несколько человек. Останьтесь в кадре один.';
   else if (!frame.lm) reason = 'Покажите тело целиком.';
   else {
-    const visibility = view.analyzer.visibility(new Pose(frame, view.analyzer.tcfg.minVisibility));
+    const visibility = view.analyzer.visibility(new Pose(frame, minVisibility));
     if (!visibility.ok) reason = visibility.hint || 'Покажите нужные суставы.';
   }
-  if (view.exercise === 'pullups' && frame.candidates === 1 && frame.lm && !gap && !view.suspension) {
-    if (reason) view.occludedSince ??= frame.t;
-    if (view.occludedSince !== null) {
-      if (frame.t - view.occludedSince >= PULLUP_OCCLUSION_MS) {
-        view.suspend(reason || 'Часть тела пропала из кадра. Займите исходное положение.', view.lastMeasuredAt);
-        return null;
-      }
-      if (reason) return { occludedHint: reason };
-    }
-  }
-  if (reason || gap) {
-    view.suspend(reason || 'Кадры прервались. Займите исходное положение.', view.lastMeasuredAt);
+  if (reason) view.occludedSince ??= frame.t;
+  const lost = view.occludedSince !== null && frame.t - view.occludedSince >= cycleInvalidateMs;
+  if (gap || lost || (reason && (first || view.suspension))) {
+    view.suspend(reason || (gap ? 'Кадры прервались. Займите исходное положение.' : 'Часть тела пропала из кадра. Займите исходное положение.'), view.lastMeasuredAt);
     return null;
   }
+  if (reason) return { occludedHint: reason };
   view.occludedSince = null;
   if (view.suspension) {
     view.relockSince ??= frame.t;
-    if (frame.t - view.relockSince < view.analyzer.tcfg.relockMs) return null;
+    if (frame.t - view.relockSince < relockMs) return null;
     view.suspension = null;
     view.measuring();
   }
@@ -165,7 +159,7 @@ export class ExtraView {
     if (!first) return;
     this.analyzer.resetCycle();
     this.analyzer.smoother.reset();
-    this.analyzer.gate.forceRelock();
+    this.analyzer.gate.reset(); // возвращения в кадр дожидается measureView
     this.ctl.pauseIfBlind(at);
   }
   measuring() { this.ctl.session.resume(); }

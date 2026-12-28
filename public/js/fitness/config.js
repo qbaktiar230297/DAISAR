@@ -5,7 +5,7 @@
 export const TRACKING = {
   minVisibility: 0.5,        // ниже — сустав считается «не виден»
   cycleInvalidateMs: 500,    // потеря ключевых суставов дольше этого — текущее повторение аннулируется
-  relockMs: 700,             // после возврата в кадр нужно устойчиво показать стартовую позу
+  relockMs: 300,             // после возвращения в кадр нужные суставы должны быть видны устойчиво
   startHoldMs: 450,          // удержание стартовой позы для «взведения» счётчика
   smoothing: { minCutoff: 1.2, beta: 8, maxJump: 0.28 },
   maxFrameGapMs: 1500,       // больший перерыв между кадрами = потеря слежения
@@ -21,29 +21,32 @@ export const EXERCISES = {
     need: ['body'], needText: 'плечи, таз и лодыжки',
     base: {
       plankMinInclination: 55,                    // наклон всего тела от вертикали: упор лёжа — почти горизонталь
-      bodyLineMin: 160, maxDeviation: 0.08,       // линия плечо–таз–лодыжка: угол в тазу и отклонение таза (в долях длины тела)
+      sagMax: 0.02, pikeMax: 0.15,                // таз ниже и выше линии плечо–лодыжка, в долях длины тела. У ровной планки MediaPipe ставит таз на 0.04–0.09 выше линии
       graceMs: 1500,                              // допуск на нарушение положения до завершения попытки
     },
-    modes: { standard: {}, strict: { bodyLineMin: 166, maxDeviation: 0.055, graceMs: 700 } },
+    modes: { standard: {}, strict: { sagMax: 0.005, pikeMax: 0.125, graceMs: 700 } },
     calibLimits: {},
   },
   pushups: {
     id: 'pushups', title: 'Отжимания', en: 'Push-ups', icon: 'dumbbell', normId: 'pushups',
     short: 'Упор лёжа: корпус прямой, грудь к полу.',
-    camera: `${SIDE_VIEW}, камера на уровне пола, тело целиком в кадре.`,
+    camera: 'Сбоку, по диагонали или лицом к камере; камера у пола, руки и плечи целиком в кадре.',
     need: ['arms', 'legs'], needText: 'плечи, локти, кисти, таз и лодыжки',
+    needFacing: ['arms', 'torso'],                // лицом к камере ноги скрыты за телом
     base: {
-      requiredHold: 'plank',
-      topElbow: 158, topElbowExit: 148,           // разгибание: вход в TOP / выход из него (гистерезис)
-      bottomElbow: 98, bottomElbowExit: 112,      // сгибание: вход в BOTTOM / выход из него
-      minRangeDeg: 55,                            // минимальная амплитуда локтя за повторение
-      minBottomMs: 60, minRepMs: 700, maxRepMs: 15000,
-      plankMinInclination: 55,                    // наклон торса от вертикали: упор лёжа — почти горизонталь
+      topElbow: 130, topElbowExit: 120, startMs: 150,    // упор перед первым повтором; прямую руку MediaPipe часто видит согнутой до 130°
+      startDrop: 0.10, minDrop: 0.15,             // начало повтора и наименьшее движение: доля высоты плеч над кистями
+      returnPart: 0.85, bouncePart: 0.6,          // какую часть высоты вернуть, чтобы повтор закончился
+      extremeMs: 120, lostMs: 200,                // нижняя точка держится хотя бы столько, иначе это сбойный кадр; у пола человек часто теряется из вида — он внизу
+      handShift: 0.60, awayMs: 400,               // кисть дальше от своего места — ошибка распознавания или руки переставили
+      depth: null,                                // личная глубина после калибровки; общая — в pushup-model.js
+      minRepMs: 450, maxRepMs: 15000,
+      maxFeetDrop: 0.5, maxHipDrop: 0.6,          // стопы и таз ниже кистей и плеч больше чем на такую долю руки — человек стоит или сидит
+      plankMinInclination: 55,                    // линия плечо–лодыжка от вертикали: положение корпуса видно только сбоку
       bodyLineMin: 158, sagDeviation: 0.07, pikeDeviation: 0.09, bodyWarnMs: 350,
-      scaleTooCloseTorso: 0.62,                   // торс занимает слишком большую часть кадра → «отойди»
     },
-    modes: { standard: {}, strict: { topElbow: 164, topElbowExit: 154, bottomElbow: 90, bottomElbowExit: 104, minRangeDeg: 70, minBottomMs: 120, bodyLineMin: 164, sagDeviation: 0.05, pikeDeviation: 0.07 } },
-    calibLimits: { bottom: [80, 115], top: [150, 172] },
+    modes: { standard: {}, strict: { returnPart: 0.92, bouncePart: 0.85, bodyLineMin: 164, sagDeviation: 0.05, pikeDeviation: 0.07 } },
+    calibLimits: {},
   },
   squats: {
     id: 'squats', title: 'Приседания', en: 'Squats', icon: 'footprints', normId: null,
@@ -51,13 +54,15 @@ export const EXERCISES = {
     camera: `${SIDE_VIEW} (сбоку или три четверти), ноги целиком в кадре.`,
     need: ['legs', 'torso'], needText: 'плечи, таз, колени и лодыжки',
     base: {
-      standKnee: 160, standKneeExit: 150, standHip: 150,
-      bottomKnee: 108, bottomKneeExit: 124, parallelDepth: 0.0,   // parallelDepth: (y таза − y колена)/длина бедра ≥ 0 → бедро ниже параллели
-      looseBottomKnee: 120, minDropLeg: 0.18,                       // опускание таза ≥ доли длины ноги относительно стойки
-      minBottomMs: 60, minRepMs: 800, maxRepMs: 15000, trunkMaxLean: 62, minRangeDeg: 50,
+      standKnee: 148, standKneeExit: 138, standHip: 140, standHoldMs: 150, // стойка перед первым повтором; в быстрой серии она длится доли секунды
+      startDrop: 0.07, startBend: 22,                                // начало приседа: таз опустился на долю высоты ноги или колено согнулось
+      minDrop: 0.10, minBend: 30, minThigh: 0.8,                     // меньше — это не приседание, а покачивание
+      returnPart: 0.85, bouncePart: 0.7,                             // какую часть высоты вернуть, чтобы повтор закончился
+      depth: null,                                                   // личная глубина после калибровки; общая — в squat-model.js
+      minRepMs: 500, maxRepMs: 15000, trunkMaxLean: 62, minRangeDeg: 50,
     },
-    modes: { standard: {}, strict: { bottomKnee: 95, bottomKneeExit: 112, looseBottomKnee: 105, minDropLeg: 0.26, minBottomMs: 120, trunkMaxLean: 55 } },
-    calibLimits: { bottom: [85, 125], top: [155, 175] },
+    modes: { standard: {}, strict: { returnPart: 0.92, bouncePart: 0.85, trunkMaxLean: 55 } },
+    calibLimits: { top: [140, 175] },
   },
   pullups: {
     id: 'pullups', title: 'Подтягивания', en: 'Pull-ups', icon: 'activity', normId: 'pullups',
@@ -65,17 +70,19 @@ export const EXERCISES = {
     camera: 'Спереди под небольшим углом; руки, плечи, голова и бёдра в кадре. Для точности можно отметить перекладину.',
     need: ['arms', 'torso', 'head'], needText: 'кисти, локти, плечи, голову и таз',
     base: {
-      hangElbow: 152, hangElbowExit: 140,                  // вис: руки почти прямые
-      topElbow: 92, topElbowExit: 104,                      // верх: локти согнуты
+      hangElbow: 140, hangElbowExit: 125, startMs: 250,     // вис перед первым повтором; прямую руку MediaPipe часто видит согнутой до 140°
       hangGapMin: 0.62,                                     // (y плеч − y кистей)/торс: в висе плечи заметно ниже кистей
-      topGapMax: 0.50,                                      // наверху плечи близко к уровню кистей
-      chinTol: 0.12,                                        // подбородок не ниже линии хвата больше чем на долю торса
-      swayMax: 0.30, swayWindowMs: 1500,                    // размах раскачивания таза по горизонтали (в долях торса)
-      swayBlocksCount: false,
-      minRangeDeg: 55, minTopMs: 60, minRepMs: 900, maxRepMs: 20000, wristsMustBeAbove: true,
+      startDrop: 0.12, minDrop: 0.20,                       // начало повтора и наименьшее движение: доля высоты виса
+      returnPart: 0.75, bouncePart: 0.70,                   // какую часть высоты вернуть, чтобы повтор закончился
+      chin: -0.06,                                          // верх: рот выше линии кистей на такую долю виса — подбородок у перекладины
+      ownChin: null,                                        // личная верхняя точка после калибровки
+      extremeMs: 120,                                       // верх держится хотя бы столько, иначе это сбойный кадр
+      handShift: 0.60, awayMs: 400, handsLostMs: 1500,      // кисть дальше от своего места — хват отпущен или ошибка распознавания
+      swayMax: 0.32, swayWindowMs: 1500, swayBlocksCount: false, // размах наклона корпуса, в длинах торса: спокойно — до 0.27, рывками — от 0.34
+      minRepMs: 450, maxRepMs: 20000,
     },
-    modes: { standard: {}, strict: { hangElbow: 160, hangElbowExit: 148, topElbow: 80, topElbowExit: 92, topGapMax: 0.40, chinTol: 0.0, swayMax: 0.20, swayBlocksCount: true, minRangeDeg: 70, minTopMs: 120 } },
-    calibLimits: { bottom: [60, 100], top: [150, 170] },
+    modes: { standard: {}, strict: { hangElbow: 150, returnPart: 0.85, bouncePart: 0.88, chin: -0.12, swayBlocksCount: true } },
+    calibLimits: {},
   },
   dips: {
     id: 'dips', title: 'Брусья', en: 'Parallel bar dips', icon: 'users', normId: null,
@@ -83,14 +90,17 @@ export const EXERCISES = {
     camera: `${SIDE_VIEW}; тело от кистей до таза в кадре.`,
     need: ['arms', 'torso', 'knees'], needText: 'плечи, локти, кисти, таз и колени',
     base: {
-      topElbow: 158, topElbowExit: 146, bottomElbow: 104, bottomElbowExit: 118,
+      topElbow: 142, topElbowLoose: 130, startMs: 250,      // упор: руки прямые. На фотографиях MediaPipe видит прямую руку согнутой до 146–152°
       supportGapMin: 0.62,                                  // в упоре плечи заметно выше кистей: (y кистей − y плеч)/торс
-      bottomGapMax: 0.52, minDropTorso: 0.22,               // опускание плеч относительно верхней точки (доли торса)
       torsoMaxInclination: 50,                              // корпус близок к вертикали (иначе это не брусья, а отжимания)
-      swayMax: 0.30, minRangeDeg: 50, minBottomMs: 60, minRepMs: 800, maxRepMs: 15000,
+      startDrop: 0.10, minDrop: 0.15,                       // начало повтора и наименьшее движение: доля высоты упора
+      returnPart: 0.80, bouncePart: 0.70,                   // какую часть высоты вернуть, чтобы повтор закончился
+      depth: 20, ownDepth: null,                            // внизу плечевая кость не выше этого угла к полу, почти как в отжиманиях; ownDepth — после калибровки
+      extremeMs: 100, handShift: 0.50, awayMs: 400,         // кисть дальше от своего места — рука снята с бруса или ошибка распознавания
+      swayMax: 0.30, minRepMs: 500, maxRepMs: 15000,
     },
-    modes: { standard: {}, strict: { topElbow: 164, topElbowExit: 152, bottomElbow: 94, bottomElbowExit: 106, minRangeDeg: 65, minDropTorso: 0.30, swayMax: 0.20, minBottomMs: 120 } },
-    calibLimits: { bottom: [75, 112], top: [150, 172] },
+    modes: { standard: {}, strict: { topElbow: 148, returnPart: 0.90, bouncePart: 0.85, depth: 12, swayMax: 0.20 } },
+    calibLimits: {},
   },
   abs: {
     id: 'abs', title: 'Пресс', en: 'Abs', icon: 'flame', normId: null,
@@ -99,16 +109,17 @@ export const EXERCISES = {
     need: ['torso', 'knees'], needText: 'плечи, таз, колени и лодыжки',
     variants: { crunch: 'Скручивания', situp: 'Подъёмы корпуса' },
     base: {
-      lyingMaxElevation: 28,                                // в исходном положении торс близок к горизонтали
-      minRepMs: 700, maxRepMs: 15000, restHoldMs: 60, topHoldMs: 40,
-      crunch: { liftEnter: 11, liftTop: 20, liftExit: 15, liftRest: 6 },       // подъём плеч над исходным положением, градусы
-      situp: { liftEnter: 25, liftTop: 52, liftExit: 40, liftRest: 10, hipFlexMax: 100 },
-      headOnlyShoulderMax: 5,                                // подъём только головы: плечи сдвинулись меньше, чем на столько градусов
+      lyingMax: 28, lyingLoose: 36, startMs: 250,           // лёжа линия «таз — плечи» близка к горизонтали, градусы
+      faceUp: -0.05,                                        // (уши − нос)/торс по высоте: на спине около 0.09, лицом вниз около −0.12
+      hipShift: 0.6, awayMs: 400,                           // таз дальше от своего места (в длинах торса) — человек встал или повернулся
+      extremeMs: 100, maxRepMs: 15000,
+      // scale — подъём, который считается полным ходом; lift — сколько градусов нужно для зачёта
+      // ownPart — доля собственного обычного хода, меньше которой повтор неполный
+      crunch: { scale: 30, startDrop: 0.12, minDrop: 0.15, returnPart: 0.60, bouncePart: 0.50, lift: 5.5, ownPart: 0.55, minRepMs: 400 },
+      situp: { scale: 90, startDrop: 0.12, minDrop: 0.25, returnPart: 0.70, bouncePart: 0.60, lift: 42, minRepMs: 600, sitMs: 1500, pauseMs: 800 }, // остался сидеть после последнего подъёма серии: столько ждать и насколько пауза перед ним может быть дольше обычной
+      headOnlyMax: 4,                                       // подъём только головы: корпус повернулся меньше, чем на столько градусов
     },
-    modes: {
-      standard: {},
-      strict: { crunch: { liftEnter: 14, liftTop: 25, liftExit: 19, liftRest: 5 }, situp: { liftEnter: 30, liftTop: 62, liftExit: 48, liftRest: 8, hipFlexMax: 88 }, restHoldMs: 100, topHoldMs: 70 },
-    },
+    modes: { standard: {}, strict: { crunch: { returnPart: 0.80, bouncePart: 0.70, lift: 9, ownPart: 0.70 }, situp: { returnPart: 0.85, bouncePart: 0.80, lift: 55, sitMs: 0 } } },
     calibLimits: {},
   },
 };

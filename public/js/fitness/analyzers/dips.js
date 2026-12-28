@@ -1,93 +1,105 @@
-// Брусья. Фазы: TOP_SUPPORT → DESCENDING → BOTTOM → ASCENDING → TOP_SUPPORT. Отличие от отжиманий — геометрия опоры:
-// корпус близок к вертикали, плечи выше кистей (отжимания: корпус горизонтален). Упражнение выбирает пользователь,
-// автоматически «угадывать» его по одному кадру анализатор не пытается.
-import { BaseAnalyzer, LEVEL } from './base.js';
-import { pickSide, overSides, sideGroup, SIDE_IDS, LM } from '../pose.js';
-import { TimeWindow, inclinationFromVertical, isNum, mean } from '../math.js';
+// Брусья. Фазы: TOP_SUPPORT → DESCENDING → BOTTOM → ASCENDING → TOP_SUPPORT.
+// Сигнал — высота плеч над кистями в долях упора самого человека: 1 — упор на прямых руках. Кисти держат брусья и стоят на месте.
+// Глубина — наклон плечевой кости к полу: в упоре она почти отвесна, в нижней точке должна стать параллельной полу. Угол считается
+// по высоте плеча над локтем: высоты не зависят от того, сбоку стоит камера или спереди.
+// От отжиманий брусья отличает вертикальный корпус. ВАЖНО: открытых видео с размеченными подходами на брусьях нет, поэтому границы
+// заданы геометрией и на реальных подходах не измерены (см. docs/AI_FITNESS.md).
+import { LEVEL } from './base.js';
+import { RangeAnalyzer } from './range.js';
+import { sideGroup, SIDE_IDS, LM } from '../pose.js';
+import { TimeWindow, clamp, distance, inclinationFromVertical, isNum, mean } from '../math.js';
 
+const SIDES = ['left', 'right'];
 const ARM = sideGroup('shoulder', 'elbow', 'wrist');
+const OWN_DEPTH_MAX = 35; // более мелкую нижнюю точку калибровка не разрешает
+const SPREAD = 4;         // насколько плавно меняется уверенность возле границы, градусы
 
-export class DipAnalyzer extends BaseAnalyzer {
-  constructor(opts) {
-    super('dips', opts);
-    this.startPhase = 'TOP_SUPPORT';
-    this.calibKeys = { low: 'bottomElbow', lowExit: 'bottomElbowExit', high: 'topElbow', highExit: 'topElbowExit', lowGap: 14, highGap: 12 };
-    this.defCalibLimits = { bottom: [75, 112], top: [150, 172] };
-  }
-  onResetCycle() { this.sway = new TimeWindow(1500); this.warning = false; this.baseShY = null; }
+export class DipAnalyzer extends RangeAnalyzer {
+  constructor(opts) { super('dips', opts); }
+  get phases() { return ['TOP_SUPPORT', 'DESCENDING', 'BOTTOM', 'ASCENDING']; }
+  get texts() { return { ready: 'Готово. Опускайтесь', start: 'Прими упор на брусьях, руки прямые', unfinished: 'Выпрями руки полностью', depth: 'Опустись ниже', sway: 'Избегай сильного раскачивания' }; }
+  onResetCycle() { super.onResetCycle(); this.sway = new TimeWindow(1500); }
 
   visibility(pose) {
-    const arms = pickSide(pose, ARM);
-    if (!arms) return { ok: false, hint: 'Покажите руки полностью: плечи, локти и кисти' };
-    const hip = pose.vis(LM.L_HIP) >= pose.minVis || pose.vis(LM.R_HIP) >= pose.minVis;
-    if (!hip) return { ok: false, hint: 'Покажите корпус до таза' };
-    return { ok: true, arms };
+    // в нижней точке кисть бывает закрыта корпусом — тогда хватает её места, запомненного в упоре
+    const seen = SIDES.some(s => (this.base ? ARM[s].slice(0, 2) : ARM[s]).every(id => pose.inFrame(id)));
+    if (!seen) return { ok: false, hint: 'Покажите руки полностью: плечи, локти и кисти' };
+    if (![LM.L_HIP, LM.R_HIP].some(id => pose.vis(id) >= pose.minVis)) return { ok: false, hint: 'Покажите корпус до таза' };
+    return { ok: true };
   }
 
   measure(pose, t) {
-    const v = this.visibility(pose);
-    const sides = v.arms === 'both' ? ['left', 'right'] : [v.arms];
-    const elbow = overSides(v.arms, s => pose.angle(SIDE_IDS.shoulder[s], SIDE_IDS.elbow[s], SIDE_IDS.wrist[s]));
-    const shY = mean(sides.map(s => pose.pt(SIDE_IDS.shoulder[s])?.y));
-    const wrY = mean(sides.map(s => pose.pt(SIDE_IDS.wrist[s])?.y));
-    const sh = pose.mid(LM.L_SHOULDER, LM.R_SHOULDER, 0.3) || pose.pt(LM.L_SHOULDER, 0.3) || pose.pt(LM.R_SHOULDER, 0.3);
-    const hp = pose.mid(LM.L_HIP, LM.R_HIP, 0.3) || pose.pt(LM.L_HIP, 0.3) || pose.pt(LM.R_HIP, 0.3);
-    const torso = pose.torsoLength(0.3);
-    if (!isNum(elbow) || !isNum(shY) || !isNum(wrY) || !sh || !hp || !torso) return { valid: false, hint: 'Не удаётся уверенно определить положение тела' };
-    const incl = inclinationFromVertical(hp, sh);
-    const gap = (wrY - shY) / torso; // >0 — плечи выше кистей
-    const knee = pose.mid(LM.L_KNEE, LM.R_KNEE, 0.35) || pose.pt(LM.L_KNEE, 0.35) || pose.pt(LM.R_KNEE, 0.35);
-    if (knee) this.sway.push(t, (knee.x - hp.x) / torso);
-    const swayRange = this.sway.span > 400 ? this.sway.range() : 0;
-    const metrics = { elbow, gap, incl, shY, torso, swayRange };
+    const [left, right] = SIDES.map(s => this.measureArm(pose, s)), arms = [left, right].filter(a => a?.wrist);
+    const middle = (a, b, minVis) => pose.mid(a, b, minVis) || pose.pt(a, minVis) || pose.pt(b, minVis);
+    const shoulder = middle(LM.L_SHOULDER, LM.R_SHOULDER, 0.3), hip = middle(LM.L_HIP, LM.R_HIP, 0.3), knee = middle(LM.L_KNEE, LM.R_KNEE, 0.35), torso = pose.torsoLength(0.3);
+    if (!shoulder || !hip || !torso) return { valid: false, hint: 'Не удаётся уверенно определить положение тела' };
+    const elbow = mean(arms.map(a => a.elbow)), height = mean(arms.map(a => a.wrist.y - a.shoulderY)), incl = inclinationFromVertical(hip, shoulder), gap = isNum(height) ? height / torso : null; // >0 — плечи выше кистей
+    if (knee) this.sway.push(t, (knee.x - hip.x) / torso);
+    const swayRange = this.sway.span > 400 ? this.sway.range(0.1) : 0;
+    const metrics = { elbow, gap, incl, torso, swayRange };
     this.highlight = [LM.L_ELBOW, LM.R_ELBOW, LM.L_SHOULDER, LM.R_SHOULDER];
-    if (incl === null || incl > this.cfg.torsoMaxInclination) return { valid: false, hint: 'Прими упор на брусьях: корпус вертикально', metrics };
-    return { valid: true, primary: elbow, elbow, gap, shY, torso, swayRange, metrics };
+    if (!isNum(incl) || incl > this.cfg.torsoMaxInclination || (this.phase === 'SEARCHING' && !(height > 0))) return { valid: false, hint: 'Прими упор на брусьях: корпус вертикально', metrics };
+    const m = { valid: true, left, right, elbow, height, gap, swayRange, metrics, primary: elbow };
+    metrics.depth = this.base ? this.compare(m)?.angle ?? null : null;
+    return m;
+  }
+  measureArm(pose, s) {
+    const [shoulder, elbow, wrist] = ARM[s].map(id => pose.inFrame(id) ? pose.pt(id) : null);
+    if (!shoulder || !elbow) return null;
+    return { shoulderY: shoulder.y, elbowY: elbow.y, wrist: wrist && { x: wrist.x, y: wrist.y }, elbow: wrist ? Math.max(pose.angle2d(...ARM[s]) ?? 0, pose.angle(...ARM[s]) ?? 0) : null };
   }
 
-  step(m, t) {
-    const { cfg } = this; const e = m.elbow; const P = this.phase;
-    const swaying = m.swayRange > cfg.swayMax;
-    this.warning = swaying && P !== 'SEARCHING';
-    if (this.warning) this.say('sway', 'Избегай сильного раскачивания', LEVEL.warn, { cooldownMs: 3500, priority: 2 });
-    const support = e >= cfg.topElbow && m.gap >= cfg.supportGapMin;
-    const drop = this.baseShY == null ? 0 : (m.shY - this.baseShY) / m.torso; // >0 — плечи опустились
-    const atBottom = e <= cfg.bottomElbow && drop >= cfg.minDropTorso;
-    if (P === 'SEARCHING') {
-      if (this.held('start', support, t, this.tcfg.startHoldMs)) { this.phase = 'TOP_SUPPORT'; this.baseShY = m.shY; this.say('ready', 'Готово. Опускайтесь', LEVEL.info, { speak: false }); }
-      else this.say('start', 'Прими упор на брусьях, руки прямые', LEVEL.info, { cooldownMs: 3000, speak: false });
-      return;
+  isStart(m, loose = false) { return m.elbow >= (loose ? this.cfg.topElbowLoose : this.cfg.topElbow) && m.gap >= this.cfg.supportGapMin; }
+
+  hand(m, s) { const arm = m[s]; return { height: arm.wrist.y - arm.shoulderY, upper: arm.elbowY - arm.shoulderY, wrist: { ...arm.wrist } }; }
+  stance(m) { return { ...Object.fromEntries(SIDES.filter(s => m[s]?.wrist).map(s => [s, this.hand(m, s)])), height: m.height, elbow: m.elbow }; }
+  /** Поза в долях упора. angle — наклон плечевой кости к полу: 90° в упоре, 0° параллельно, меньше нуля — ниже. null — руки сняты с брусьев. */
+  compare(m) {
+    const { base, cfg } = this, known = SIDES.filter(s => m[s] && base[s]?.height > 0 && base[s].upper > 0), seen = known.filter(s => m[s].wrist);
+    const held = seen.filter(s => distance(m[s].wrist, base[s].wrist) <= cfg.handShift * base.height), sides = held.length ? held : seen.length ? [] : known;
+    if (!sides.length) return null;
+    const share = s => {
+      const { height, upper, wrist } = base[s], grip = held.length ? m[s].wrist.y : wrist.y, lifted = grip - m[s].shoulderY;
+      return mean([(m[s].elbowY - m[s].shoulderY) / upper, (lifted - (height - upper)) / upper]); // по локтю и по кисти: предплечье почти отвесно
+    };
+    return {
+      height: mean(sides.map(s => ((held.length ? m[s].wrist.y : base[s].wrist.y) - m[s].shoulderY) / base[s].height)),
+      angle: mean(sides.map(s => Math.asin(clamp(share(s), -1, 1)) * 180 / Math.PI)), elbow: mean(sides.map(s => m[s].elbow).filter(isNum)), sway: m.swayRange,
+    };
+  }
+  follow(m, tau, dt = 33) {
+    const k = 1 - Math.exp(-dt / tau), { base } = this, blend = (from, to) => from + k * (to - from);
+    for (const s of SIDES) {
+      if (!m[s]?.wrist) continue;
+      const hand = this.hand(m, s);
+      if (!base[s]) { base[s] = hand; continue; }
+      for (const key of ['height', 'upper']) base[s][key] = blend(base[s][key], hand[key]);
+      for (const key of ['x', 'y']) base[s].wrist[key] = blend(base[s].wrist[key], hand.wrist[key]);
     }
-    if (P === 'TOP_SUPPORT') {
-      this.rep = null;
-      if (support) this.baseShY = this.baseShY == null ? m.shY : 0.85 * this.baseShY + 0.15 * m.shY;
-      if (e < cfg.topElbowExit) { this.phase = 'DESCENDING'; this.rep = { startT: t, min: e, max: Math.max(e, this.topRef ?? e), minGap: m.gap }; }
-      else this.topRef = this.topRef == null ? e : 0.8 * this.topRef + 0.2 * e;
-      return;
-    }
-    const r = this.rep || (this.rep = { startT: t, min: e, max: e });
-    r.min = Math.min(r.min, e); r.max = Math.max(r.max, e);
-    if (P === 'DESCENDING') {
-      if (atBottom) { this.phase = 'BOTTOM'; r.bottomT = t; }
-      else if (e >= cfg.topElbow) {
-        if (r.min <= cfg.topElbowExit - 15) this.fail(t, 'depth', 'Опустись ниже');
-        this.phase = 'TOP_SUPPORT'; this.rep = null;
-      }
-      return;
-    }
-    if (P === 'BOTTOM') {
-      if (atBottom) r.bottomT = r.bottomT ?? t;
-      if (e >= cfg.bottomElbowExit) { if (t - (r.bottomT ?? t) >= cfg.minBottomMs) this.phase = 'ASCENDING'; else this.phase = 'DESCENDING'; }
-      return;
-    }
-    if (P === 'ASCENDING') {
-      if (atBottom) { this.phase = 'BOTTOM'; return; }
-      if (e >= cfg.topElbow) {
-        const range = r.max - r.min, dur = t - r.startT;
-        if (range >= cfg.minRangeDeg && dur >= cfg.minRepMs && dur <= cfg.maxRepMs) this.count(t, { min: Math.round(r.min), range: Math.round(range) });
-        else if (dur > cfg.maxRepMs) this.fail(t, 'slow', 'Поднимись до верхнего положения');
-        this.phase = 'TOP_SUPPORT'; this.rep = null;
-      }
-    }
+    for (const key of ['height', 'elbow']) if (isNum(m[key])) base[key] = blend(base[key], m[key]);
+  }
+
+  judge(r) {
+    const { angle } = this.extreme(r), limit = this.cfg.ownDepth ?? this.cfg.depth, ok = isNum(angle) && angle <= limit;
+    return { ok, reason: ok ? null : 'depth', angle, p: isNum(angle) ? 1 / (1 + Math.exp((angle - limit) / SPREAD)) : 0 };
+  }
+  summary(r) { return { ...super.summary(r), angle: Math.round(this.extreme(r).angle ?? 90) }; }
+
+  watch(m) {
+    this.warning = this.phase !== 'SEARCHING' && m.swayRange > this.cfg.swayMax;
+    if (this.warning) this.say('sway', this.texts.sway, LEVEL.warn, { cooldownMs: 3500, priority: 2 });
+  }
+
+  /** Пробное движение задаёт личную глубину: кому мешает подвижность плеч, тренируется в своём диапазоне. */
+  adapt(rom, poses) {
+    const heights = poses.map(m => m.height).filter(isNum), top = Math.max(...heights), low = Math.min(...heights);
+    if (low > (1 - this.cfg.minDrop) * top) return { applied: false, reason: 'Слишком малая амплитуда — оставлены стандартные пороги' };
+    this.base = null;
+    for (const m of poses.filter(m => m.height >= low + 0.95 * (top - low))) if (this.base) this.follow(m, 150); else this.base = this.stance(m);
+    const samples = poses.filter(m => m.height <= low + 0.08 * (top - low)).map(m => this.compare(m)).filter(Boolean), angle = samples.length ? this.typical(samples).angle : null;
+    if (!isNum(angle)) return { applied: false, reason: 'В нижней точке не видно рук — оставлены стандартные пороги' };
+    this.overrides = { ...this.overrides, ownDepth: clamp(angle + 4, this.cfg.depth, OWN_DEPTH_MAX) };
+    this.cfg = this.buildConfig();
+    return { applied: true, low: Math.round(rom.min), high: Math.round(rom.max) };
   }
 }

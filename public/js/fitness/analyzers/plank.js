@@ -33,8 +33,8 @@ export class PlankAnalyzer extends BaseAnalyzer {
     const metrics = { bodyAngle: align.angle, deviation: align.deviation, incl };
     this.highlight = [LM.L_HIP, LM.R_HIP, LM.L_SHOULDER, LM.R_SHOULDER];
     if (incl < cfg.plankMinInclination) return { valid: false, hint: 'Прими упор лёжа и повернись к камере боком', metrics };
-    const good = align.angle >= cfg.bodyLineMin && Math.abs(align.deviation) <= cfg.maxDeviation;
-    return { valid: true, primary: align.angle, good, sag: align.deviation > 0, align, metrics };
+    const sag = align.deviation > cfg.sagMax, good = !sag && align.deviation >= -cfg.pikeMax;
+    return { valid: true, primary: align.angle, good, sag, align, metrics };
   }
 
   step(m, t) {

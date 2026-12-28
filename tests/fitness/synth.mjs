@@ -24,14 +24,27 @@ const armDist = (e, u, f) => Math.sqrt(u * u + f * f - 2 * u * f * Math.cos(e * 
 
 export function pushupPose(e, { sag = 0, wob = 0 } = {}) {
   const f = blank(); const U = 0.13, F = 0.13;
-  const W = [0.72, 0.78]; const d = armDist(e, U, F);
-  const S = [W[0] - d * Math.sin(8 * DEG), W[1] - d * Math.cos(8 * DEG)];
-  const E = elbowPoint(S, W, U, F, -1);
+  // Предплечье стоит над кистью с наклоном 5°, плечо идёт от локтя: при угле локтя 85° оно параллельно полу
+  const W = [0.72, 0.78], tilt = 5 * DEG, arm = (e - 90) * DEG + tilt;
+  const E = [W[0] - F * Math.sin(tilt), W[1] - F * Math.cos(tilt)];
+  const S = [E[0] + U * Math.cos(arm), E[1] - U * Math.sin(arm)];
   const A = [0.18, 0.80];
   const H = [A[0] + 0.55 * (S[0] - A[0]), A[1] + 0.55 * (S[1] - A[1]) + sag];
   both(f, LM.L_SHOULDER, LM.R_SHOULDER, S); both(f, LM.L_ELBOW, LM.R_ELBOW, E); both(f, LM.L_WRIST, LM.R_WRIST, W);
   both(f, LM.L_HIP, LM.R_HIP, H); both(f, LM.L_ANKLE, LM.R_ANKLE, A); both(f, LM.L_KNEE, LM.R_KNEE, [(H[0] + A[0]) / 2, (H[1] + A[1]) / 2]);
   put(f, LM.NOSE, S[0] + 0.07, S[1] - 0.03);
+  return f;
+}
+
+/** Отжимание лицом к камере, камера у пола: видны обе руки, плечи и таз за ними, ног не видно. */
+export function pushupFrontPose(e, { dx = 0 } = {}) {
+  const f = blank(); const U = 0.18, F = 0.18, arm = (e - 90) * DEG;
+  for (const [sign, sh, el, wr, hip, ankle] of [[1, LM.L_SHOULDER, LM.L_ELBOW, LM.L_WRIST, LM.L_HIP, LM.L_ANKLE], [-1, LM.R_SHOULDER, LM.R_ELBOW, LM.R_WRIST, LM.R_HIP, LM.R_ANKLE]]) {
+    const shoulder = [0.5 + dx + sign * 0.11, 0.8 - F - U * Math.sin(arm)], elbow = [shoulder[0] + sign * U * Math.cos(arm) * 0.7, 0.8 - F];
+    put(f, sh, ...shoulder); put(f, el, ...elbow); put(f, wr, 0.5 + dx + sign * 0.19, 0.8);
+    put(f, hip, 0.5 + dx + sign * 0.06, shoulder[1] + 0.02); put(f, ankle, 0.5 + dx + sign * 0.03, 0.72, 0.1);
+  }
+  put(f, LM.NOSE, 0.5 + dx, f.lm[LM.L_SHOULDER].y + 0.03);
   return f;
 }
 
@@ -50,21 +63,21 @@ export function squatPose(k, { standing = false } = {}) {
 
 export function pullupPose(e, { sway = 0, bar = 0.2 } = {}) {
   const f = blank(); const U = 0.13, F = 0.13; const d = armDist(e, U, F);
-  const WL = [0.41, bar], WR = [0.59, bar];
-  const dx = 0.01, dy = Math.sqrt(Math.max(d * d - dx * dx, 0));
-  const SL = [0.40, bar + dy], SR = [0.60, bar + dy];
+  const WY = bar + 0.03, WL = [0.38, WY], WR = [0.62, WY]; // запястье ниже перекладины, хват чуть шире плеч
+  const dx = 0.03, dy = Math.sqrt(Math.max(d * d - dx * dx, 0));
+  const SL = [0.41, WY + dy], SR = [0.59, WY + dy];
   const EL = elbowPoint(SL, WL, U, F, -1), ER = elbowPoint(SR, WR, U, F, 1);
   const hipY = SL[1] + 0.26;
   put(f, LM.L_WRIST, ...WL); put(f, LM.R_WRIST, ...WR); put(f, LM.L_SHOULDER, ...SL); put(f, LM.R_SHOULDER, ...SR); put(f, LM.L_ELBOW, ...EL); put(f, LM.R_ELBOW, ...ER);
   put(f, LM.L_HIP, 0.45 + sway, hipY); put(f, LM.R_HIP, 0.55 + sway, hipY);
-  put(f, LM.NOSE, 0.5, SL[1] - 0.10); put(f, LM.MOUTH_L, 0.49, SL[1] - 0.065); put(f, LM.MOUTH_R, 0.51, SL[1] - 0.065);
+  put(f, LM.NOSE, 0.5, SL[1] - 0.12); put(f, LM.MOUTH_L, 0.49, SL[1] - 0.10); put(f, LM.MOUTH_R, 0.51, SL[1] - 0.10);
   return f;
 }
 
+/** Брусья: предплечье отвесно, плечевая кость поворачивается назад. Угол локтя e = 90° + наклон плечевой кости к полу. */
 export function dipPose(e, { sway = 0 } = {}) {
-  const f = blank(); const U = 0.13, F = 0.13; const d = armDist(e, U, F);
-  const W = [0.5, 0.62]; const S = [0.47, W[1] - Math.sqrt(Math.max(d * d - 0.03 * 0.03, 0))];
-  const E = elbowPoint(S, W, U, F, -1);
+  const f = blank(); const U = 0.13, F = 0.13, tilt = (e - 90) * DEG;
+  const W = [0.5, 0.62], E = [0.5, W[1] - F], S = [E[0] + U * Math.cos(tilt), E[1] - U * Math.sin(tilt)];
   const H = [S[0] - 0.04, S[1] + 0.26]; const K = [H[0] - 0.08 + sway, H[1] + 0.2]; const A = [K[0] - 0.1 + sway, K[1] + 0.12];
   both(f, LM.L_WRIST, LM.R_WRIST, W); both(f, LM.L_SHOULDER, LM.R_SHOULDER, S); both(f, LM.L_ELBOW, LM.R_ELBOW, E);
   both(f, LM.L_HIP, LM.R_HIP, H); both(f, LM.L_KNEE, LM.R_KNEE, K); both(f, LM.L_ANKLE, LM.R_ANKLE, A);

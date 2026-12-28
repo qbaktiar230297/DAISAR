@@ -7,8 +7,9 @@ import { toFrame } from './pose.js';
 
 const BASE = '/vendor/mediapipe';
 export const MODELS = Object.fromEntries(['lite', 'full', 'heavy'].map(id => [id, `${BASE}/models/pose_landmarker_${id}.task`]));
-export function modelOrder(model, { mobile = false, memory = 0, cores = 0 } = {}) {
-  const preferred = model === 'auto' ? (!mobile && (!memory || memory >= 8) && cores >= 8 ? 'heavy' : memory > 0 && memory <= 2 ? 'lite' : 'full') : model;
+/** «Авто» — модель full: границы счётчиков подобраны и проверены на ней. Heavy медленнее в 2–3 раза и чаще считает закрытые суставы невидимыми. */
+export function modelOrder(model, { memory = 0 } = {}) {
+  const preferred = model === 'auto' ? (memory > 0 && memory <= 2 ? 'lite' : 'full') : model;
   return preferred === 'heavy' ? ['heavy', 'full', 'lite'] : preferred === 'full' ? ['full', 'lite'] : ['lite'];
 }
 
@@ -36,10 +37,9 @@ export class PoseDetector {
       // Варианты запуска по порядку. На iPhone/iPad GPU-режим MediaPipe нестабилен, поэтому начинаем с процессора;
       // модель можно передать готовым буфером: так не зависим от потоковой загрузки внутри MediaPipe.
       const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-      const mobile = ios || /Android|Mobile/.test(navigator.userAgent);
       const delegates = ios || delegate === 'CPU' ? ['CPU'] : [delegate, 'CPU'];
       const errors = [];
-      for (const candidate of modelOrder(model, { mobile, memory: navigator.deviceMemory, cores: navigator.hardwareConcurrency })) {
+      for (const candidate of modelOrder(model, { memory: navigator.deviceMemory })) {
         if (generation !== this.generation) return this;
         let buffer;
         try {

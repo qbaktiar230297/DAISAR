@@ -10,6 +10,7 @@ import { PoseFusion, virtualFrame, singleCameraPose } from './fusion3d.js';
 import { Coach, remainingPhrase, beep } from './voice.js';
 
 const SPACE_STALE_MS = 1000;   // 3D-поза без новых данных двух камер дольше этого не действует
+const READY_GAP_MS = 500;      // столько человек может пропадать во время отсчёта автостарта
 const FAILOVER_MS = 4000;      // основная камера молчит дольше этого — её заменяет другая
 
 export class TrainerController {
@@ -135,7 +136,7 @@ export class TrainerController {
     if (!first) return;
     this.analyzer.resetCycle();
     this.analyzer.smoother.reset();
-    this.analyzer.gate.forceRelock();
+    this.analyzer.gate.reset(); // возвращения в кадр дожидается measureView
     this.pauseIfBlind(at);
   }
   measuring() { this.session.resume(); }
@@ -254,11 +255,13 @@ export class TrainerController {
   tickReadiness(t) {
     const extra = this.mainReady?.ready ? null : [...this.views.values()].find(view => view.ready?.ready && t - view.readyAt < 500);
     this.lastReady = extra ? extra.ready : this.mainReady;
-    if (this.autoStart && this.lastReady?.ready && !this.loadingModel && !this.barEditing) {
-      this.readySince = this.readySince ?? t;
-      this.autoProgress = Math.min(1, (t - this.readySince) / this.autoStartMs);
-      if (this.autoProgress >= 1) { this.readySince = null; this.autoProgress = 0; this.startWorkout(); }
-    } else { this.readySince = null; this.autoProgress = 0; }
+    const ready = !!this.lastReady?.ready;
+    if (ready) this.readySeen = t;
+    // сустав, мигнувший на пару кадров, отсчёт не сбрасывает: человек уже лёг или взялся за перекладину и ждёт
+    if (!this.autoStart || this.loadingModel || this.barEditing || !(t - this.readySeen <= READY_GAP_MS)) { this.readySince = null; this.autoProgress = 0; return; }
+    this.readySince ??= t;
+    this.autoProgress = Math.min(1, (t - this.readySince) / this.autoStartMs);
+    if (this.autoProgress >= 1 && ready) { this.readySince = null; this.autoProgress = 0; this.startWorkout(); }
   }
   /** Результат кадра любой камеры → общий счёт, сессия и голос. */
   takeResult(view, result) {

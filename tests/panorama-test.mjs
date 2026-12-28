@@ -245,7 +245,7 @@ function stand({ broken = [], ...options } = {}) {
   await settle(); await settle(); it.shoot(0, 1, 2); await enabled;
   const feed = async (values, cameras) => { for (const angle of values) { clock += 1000 / FPS; it.now += 1000 / FPS; pose = squatPose(angle); it.shoot(...cameras); next?.({ mediaTime: clock / 1000 }); await settle(); } };
   await feed(Array(20).fill(175), [0, 1, 2]); await ctl.startWorkout();
-  const twice = [...cycleValues(175, 80), ...cycleValues(175, 80)];
+  const twice = [...cycleValues(175, 62), ...cycleValues(175, 62)]; // бедро ниже параллели
   await feed(twice, [0, 1, 2]);
   const together = ctl.session.reps;
   it.opened[0].onLost(); await feed(twice, [1, 2]);
