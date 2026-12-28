@@ -18,6 +18,9 @@ const fmtDay = iso => { const d = new Date(iso); return Number.isNaN(+d) ? '' : 
 export const workouts = async () => { try { return await loadHistory(state.me.id); } catch { return null; } };
 
 // ---- план на неделю ----
+const PREFS_KEY = 'arlan_fit_prefs'; // общие с тренировочным экраном настройки этого браузера
+const prefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') ?? {}; } catch { return {}; } };
+const planFor = items => weekPlan(items ?? [], Date.now(), { bar: prefs().noBar !== true });
 const planPicture = item => EX_ART[item.variant] ?? EX_ART[item.exercise];
 const planName = item => (item.variant ? VARIANT_RU[item.variant] : EXERCISES[item.exercise].title);
 const planLoad = item => (item.test ? `Один подход на максимум, цель ${amount(item.exercise, item.goal)}` : setsText(item.exercise, item.sets, item.goal));
@@ -35,19 +38,19 @@ function planDay(day, index, plan) {
 }
 
 function planSection(items) {
-  const plan = weekPlan(items ?? []), next = nextInPlan(plan), begun = next?.day.items.some(item => item.done), left = next ? next.day.items.filter(item => item.done < item.sets).length : 0;
+  const plan = planFor(items), noBar = prefs().noBar === true, next = nextInPlan(plan), begun = next?.day.items.some(item => item.done), left = next ? next.day.items.filter(item => item.done < item.sets).length : 0;
   const note = plan.fresh ? 'Начните с любого упражнения: после первого подхода план подстроится под ваш результат.'
     : !next ? 'План недели выполнен. Новый откроется в понедельник.'
       : begun ? `Тренировка ${next.number} начата, осталось ${left} ${plural(left, 'упражнение', 'упражнения', 'упражнений')}. Нагрузка рассчитана по вашим лучшим подходам.`
         : plan.trainedToday ? 'Сегодня вы уже занимались. Между тренировками плана нужен день отдыха.'
         : 'Нагрузка рассчитана по вашим лучшим подходам за два месяца. Заниматься можно в любые дни, с днём отдыха между тренировками.';
-  return `<section class="as-plan" aria-labelledby="plan-title"><div class="as-plan-head"><h2 id="plan-title">План на неделю</h2><p>${note}</p></div>
+  return `<section class="as-plan" aria-labelledby="plan-title"><div class="as-plan-head"><h2 id="plan-title">План на неделю</h2><p>${note}</p><button type="button" class="btn sm" data-act="bar" aria-pressed="${noBar}">${noBar ? 'Вернуть подтягивания' : 'Нет перекладины'}</button></div>
     <div class="as-plan-days">${plan.days.map((day, index) => planDay(day, index, plan)).join('')}</div></section>`;
 }
 
 /** Карточка для главной: следующее упражнение плана. */
 export function planCard(items, cls = '') {
-  const plan = weekPlan(items ?? []), next = nextInPlan(plan);
+  const plan = planFor(items), next = nextInPlan(plan);
   if (!next) return '';
   const { item, number, day } = next;
   return `<section class="as-card as-photo is-stacked ${cls}" aria-labelledby="home-train">
@@ -84,6 +87,14 @@ export async function hub({ root, alive }) {
     ${toolSection('Дополнительные тренировки', ['balance', 'circuit'])}
     ${toolSection('Работа с видео', ['video', 'demo'])}
     <p class="muted small mt16">Кадры обрабатываются на вашем устройстве. Счёт по камере — предварительная оценка; отжимания, подтягивания и планку после тренировки можно записать в физическую карту.</p></div>`;
+  actions(root, {
+    bar: () => {
+      const saved = prefs();
+      try { localStorage.setItem(PREFS_KEY, JSON.stringify({ ...saved, noBar: saved.noBar !== true })); } catch { /* останется план с перекладиной */ }
+      root.querySelector('.as-plan').outerHTML = planSection(items);
+      root.querySelector('[data-act=bar]').focus({ preventScroll: true });
+    },
+  });
 }
 
 // =====================================================================================

@@ -6,14 +6,17 @@ import { stamp } from './stats.js';
 const DAY = 86400000;
 const FRESH_DAYS = 60; // более старый результат уже не показывает нынешнюю форму
 /** С чего начать, когда результатов ещё нет. */
-const START = { pullups: 3, pushups: 10, squats: 15, abs: 10, plank: 30 };
-const CAP = { pullups: 30, pushups: 100, squats: 100, abs: 100, plank: 300 };
+const START = { pullups: 3, pushups: 10, squats: 15, abs: 10, plank: 30, lunges: 10 };
+const CAP = { pullups: 30, pushups: 100, squats: 100, abs: 100, plank: 300, lunges: 100 };
 
 const WEEK = [
   { title: 'Сила', rest: 90, items: [{ exercise: 'pullups', sets: 4, part: 0.6 }, { exercise: 'pushups', sets: 4, part: 0.6 }, { exercise: 'abs', variant: 'situp', sets: 3, part: 0.6 }] },
   { title: 'Выносливость', rest: 60, items: [{ exercise: 'squats', sets: 4, part: 0.6 }, { exercise: 'pushups', sets: 3, part: 0.5 }, { exercise: 'plank', sets: 3, part: 0.6 }] },
   { title: 'Контроль', rest: 120, items: [{ exercise: 'pullups', sets: 1, test: true }, { exercise: 'pushups', sets: 1, test: true }, { exercise: 'plank', sets: 1, test: true }] },
 ];
+
+/** Без перекладины: вместо подтягиваний — выпады, в контрольный день — приседания. */
+const withoutBar = item => (item.exercise !== 'pullups' ? item : { ...item, exercise: item.test ? 'squats' : 'lunges' });
 
 /** Полночь понедельника той недели, в которую попадает момент now. */
 export function weekStart(now) {
@@ -42,14 +45,14 @@ function target(item, best) {
  * План на неделю: { days: [{ title, rest, items, done, total }], current, trainedToday, fresh }.
  * Подходы недели засчитываются по порядку, поэтому заниматься можно в любые дни.
  */
-export function weekPlan(history = [], now = Date.now()) {
+export function weekPlan(history = [], now = Date.now(), { bar = true } = {}) {
   const from = weekStart(now), known = history.filter(w => EXERCISES[w.exercise]);
   const week = known.filter(w => stamp(w) >= from && stamp(w) <= now + DAY && w.reps > 0);
   const pool = {};
   for (const w of week) pool[kind(w)] = (pool[kind(w)] ?? 0) + 1;
   const earlier = known.filter(w => stamp(w) < from); // цель недели не меняется посреди недели
   const days = WEEK.map(day => {
-    const items = day.items.map(item => {
+    const items = day.items.map(item => (bar ? item : withoutBar(item))).map(item => {
       const best = recentBest(earlier, item, now) || recentBest(known, item, now), goal = target(item, best);
       const done = Math.min(item.sets, pool[kind(item)] ?? 0);
       pool[kind(item)] = (pool[kind(item)] ?? 0) - done;

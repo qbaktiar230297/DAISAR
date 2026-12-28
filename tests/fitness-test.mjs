@@ -1152,6 +1152,8 @@ ok(modelOrder('auto', { memory: 16 })[0] === 'full' && modelOrder('auto', { memo
   ok(part.days[0].items[1].goal === 24 && weekPlan([...past, { exercise: 'pushups', reps: 60, started_at: day(0) }], now).days[0].items[1].goal === 24, 'новый рекорд не меняет цель посреди недели');
   const all = plan.days.flatMap(d => d.items.flatMap(item => Array.from({ length: item.sets }, () => ({ exercise: item.exercise, variant: item.variant, reps: item.goal, started_at: day(2, 9) }))));
   const full = weekPlan([...past, ...all], now);
+  const home = weekPlan(past, now, { bar: false }).days.map(d => d.items.map(item => item.exercise));
+  ok(!home.flat().includes('pullups') && home[0][0] === 'lunges' && home[2][0] === 'squats' && new Set(home[2]).size === 3, 'без перекладины подтягивания заменяются выпадами и приседаниями');
   ok(full.current === -1 && nextInPlan(full) === null && full.trainedToday && full.days.every(d => d.done === d.total), 'выполненная неделя закрывает план');
 }
 
