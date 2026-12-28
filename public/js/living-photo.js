@@ -14,7 +14,8 @@ void main() {
   if (water) {
     float k = m.g; vec2 w = vec2(noise(vec2(uv.x * 26., uv.y * 150. - time * 1.5)) - .5, noise(vec2(uv.x * 34. + 9., uv.y * 190. + time * 1.1)) - .5);
     c = texture2D(photo, uv + w * vec2(.0075, .011) * k).rgb;
-    float light = smoothstep(.55, .95, max(c.r, c.g)) * step(c.b, c.r); c *= 1. + light * .2 * (noise(floor(uv * vec2(150., 84.)) + floor(time * 1.4)) - .5) * (1. - m.b);
+    float light = smoothstep(.70, .98, max(c.r, c.g)) * step(c.b, c.r), beat = time * .8; vec2 spot = uv * vec2(96., 54.); /* огни дышат плавно, без сетки */
+    float glow = mix(noise(spot + floor(beat) * 7.3), noise(spot + (floor(beat) + 1.) * 7.3), smoothstep(0., 1., fract(beat))); c *= 1. + light * .16 * (glow - .5) * (1. - m.b);
     c += c * k * .32 * smoothstep(.62, .95, noise(vec2(uv.x * 60., uv.y * 240. - time * 2.2)));
     c = pow(c, vec3(.90)); gl_FragColor = vec4(c, 1.); return;
   }
