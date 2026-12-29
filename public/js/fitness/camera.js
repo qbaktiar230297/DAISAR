@@ -74,7 +74,7 @@ export async function openBridgeStream(name, { PeerConnection = globalThis.RTCPe
     if (response.status === 404) throw fail(`Камеры «${name}» нет в настройках моста.`);
     if (!response.ok) {
       const reason = (await response.text?.().catch(() => '')) ?? '', known = BRIDGE_REASONS.find(([pattern]) => pattern.test(reason));
-      throw known ? fail(known[1]) : fail('Камера не отвечает мосту. Проверьте, что она включена и кабель на месте. Если кабель переставляли, откройте start-cameras.cmd ещё раз.', CAMERA_RETRY_MS);
+      throw known ? fail(known[1]) : fail('Камера не отвечает мосту. Проверьте питание и кабель. Если кабель переставляли, откройте start-cameras.cmd ещё раз.', CAMERA_RETRY_MS);
     }
     await peer.setRemoteDescription(await response.json());
     await connected;
@@ -90,6 +90,21 @@ export async function openBridgeStream(name, { PeerConnection = globalThis.RTCPe
     clearTimeout(timer);
     signal?.removeEventListener('abort', abortDeadline);
   }
+}
+
+/** Проверка камеры моста: отвечает ли, через сколько пришла картинка, её размер и частота кадров. Соединение закрывается сразу после замера. */
+export async function probeBridgeStream(name, { open = openBridgeStream, video = globalThis.document?.createElement('video'), timeoutMs = 9000, measureMs = 1500 } = {}) {
+  const began = performance.now(); let link;
+  try {
+    link = await open(name, { timeoutMs }); video.muted = true; video.playsInline = true; video.srcObject = link.stream;
+    const frame = () => new Promise(resolve => video.requestVideoFrameCallback((now, info) => resolve(info)));
+    const first = await Promise.race([Promise.all([frame(), video.play()]).then(([info]) => info), new Promise((_, reject) => setTimeout(() => reject(new CameraError('bridge', 'Связь с камерой есть, но картинка не пришла. Выберите в настройках камеры кодек H.264.')), timeoutMs))]);
+    const ms = performance.now() - began, from = performance.now(), start = first.presentedFrames ?? 0; let last = first, frames = 0;
+    while (performance.now() - from < measureMs) { const next = await Promise.race([frame(), new Promise(resolve => setTimeout(resolve, measureMs, null))]); if (!next) break; last = next; frames++; }
+    const seconds = (performance.now() - from) / 1000, shown = last.presentedFrames ? last.presentedFrames - start : frames;
+    return { ok: true, ms, width: video.videoWidth, height: video.videoHeight, fps: Math.round(shown / seconds) };
+  } catch (error) { return { ok: false, message: error instanceof CameraError ? error.message : 'Не удалось проверить камеру.' }; }
+  finally { if (video) video.srcObject = null; link?.stream.getTracks().forEach(track => track.stop?.()); link?.peer.close(); }
 }
 
 function mediaStream(tracks) {

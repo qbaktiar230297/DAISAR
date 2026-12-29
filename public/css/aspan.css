@@ -738,6 +738,10 @@ html:has(.as-shell) { scroll-padding-top: 88px; }
 /* подпись в шапке читается и на «солнечном» фоне */
 .phead .titles .sub { color: #fff; opacity: 1; }
 
+/* ---------- проверка камер ---------- */
+#hGoal, #hTimer { white-space: nowrap; } @media (min-width: 1040px) and (max-width: 1360px) { #hGoal, #hTimer { font-size: 17px; } }
+.as-cam-check { display: flex; flex-wrap: wrap; grid-column: 1 / -1; align-items: center; gap: 10px 14px; } .as-cam-note { flex: 1 1 260px; color: var(--ink-2); font-size: 14.5px; line-height: 1.4; } .as-cam-open[data-state=ok] > .ic { background: #0b7a53; color: #fff; } .as-cam-open[data-state=slow] > .ic { background: var(--sun); color: var(--ink); } .as-cam-open[data-state=bad] > .ic { background: var(--alert); color: #fff; } .as-cam-open[data-state=wait] > .ic { background: var(--sky-200); } .as-cam-open[data-state=bad] small { color: var(--alert-ink); } .as-cam-open[data-state] small { white-space: normal; overflow-wrap: anywhere; }
+
 /* ---------- двухфакторный вход ---------- */
 .second-setup { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 22px; align-items: start; } .second-setup .qr-svg { display: block; width: 190px; border-radius: 12px; border: 1px solid var(--line); } .second-setup ol { display: grid; gap: 10px; margin: 0; padding-inline-start: 20px; line-height: 1.5; } .second-setup code, .second-codes { font-family: ui-monospace, Consolas, monospace; font-size: 15px; } .second-codes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 16px 0 0; padding: 16px; border-radius: 12px; background: var(--sky-50); list-style: none; text-align: center; } @media (max-width: 560px) { .second-setup { grid-template-columns: 1fr; justify-items: center; } }
 

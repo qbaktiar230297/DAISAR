@@ -8,7 +8,7 @@ import { EXERCISES as CORE_EXERCISES, EXTRA_EXERCISES, MODES, GOAL_PRESETS } fro
 import { VARIANT_RU, isSec, amount, duration } from '../fitness/labels.js';
 import { WorkoutSeries, SET_PRESETS, REST_PRESETS, within, explainMisses, mergeMisses } from '../fitness/series.js';
 import { TrainerController } from '../fitness/controller.js';
-import { CameraManager, IP_PREFIX, isIpSource, isStreamName, openBridgeStream } from '../fitness/camera.js';
+import { CameraManager, IP_PREFIX, isIpSource, isStreamName, openBridgeStream, probeBridgeStream } from '../fitness/camera.js';
 import { createMultiView } from '../fitness/multiview.js';
 import { parseCalibration } from '../fitness/fusion3d.js';
 import { WorkerPoseDetector } from '../fitness/detector.js';
@@ -334,13 +334,27 @@ export async function train({ root, params, query, alive }) {
     const stored = JSON.parse(localStorage.getItem(cameraStorageKey) || '[]');
     if (Array.isArray(stored)) savedCameras = stored.filter(item => typeof item.name === 'string' && typeof item.deviceId === 'string');
   } catch { /* Ignore invalid local preferences. */ }
+  /** Опрашивает все IP-камеры сразу и пишет под каждой, что с ней: картинка и качество или причина молчания. */
+  async function checkCameras(button) {
+    const list = $('savedCameras'), ips = savedCameras.filter(item => isIpSource(item.deviceId)), note = list.querySelector('.as-cam-note'); button.disabled = true; note.textContent = 'Проверяем, это займёт до десяти секунд';
+    const results = await Promise.all(ips.map(async item => {
+      const card = list.querySelector(`[data-cam="${CSS.escape(item.deviceId)}"]`), line = card?.querySelector('small'); if (line) { card.dataset.state = 'wait'; line.textContent = 'Проверяем…'; }
+      const result = await probeBridgeStream(item.deviceId.slice(IP_PREFIX.length));
+      if (line?.isConnected) { card.dataset.state = result.ok ? (result.fps < 12 ? 'slow' : 'ok') : 'bad'; line.textContent = result.ok ? `${result.width}×${result.height}, ${result.fps} к/с, картинка через ${(result.ms / 1000).toFixed(1).replace('.', ',')} с` : result.message; }
+      return result;
+    }));
+    if (!button.isConnected) return; button.disabled = false; const silent = results.filter(result => !result.ok), slow = results.filter(result => result.ok && result.fps < 12).length, bridge = silent.some(result => /^Мост/.test(result.message));
+    note.textContent = bridge ? 'Сначала запустите мост камер на этом компьютере, потом повторите проверку.'
+      : !silent.length ? (slow ? 'Все камеры отвечают, но часть передаёт мало кадров: счёт быстрых движений может ошибаться.' : 'Все камеры работают.')
+        : silent.length === results.length && results.length > 1 ? 'Молчат все камеры. Чаще всего дело в коммутаторе: проверьте его питание и кабель к компьютеру.' : `Молчат ${silent.length} из ${results.length}. Проверьте у них питание и кабель, остальные можно использовать.`;
+  }
   function renderSavedCameras() {
     syncViews();
     const list = $('savedCameras');
     list.replaceChildren();
     savedCameras.forEach((item, index) => {
       const select = document.createElement('button');
-      select.type = 'button'; select.className = 'as-cam-open'; select.innerHTML = `${icon('camera', 20)}<span><strong>${esc(item.name)}</strong><small>${isIpSource(item.deviceId) ? 'IP-камера' : 'Камера устройства'}</small></span>`;
+      select.type = 'button'; select.className = 'as-cam-open'; select.dataset.cam = item.deviceId; select.innerHTML = `${icon('camera', 20)}<span><strong>${esc(item.name)}</strong><small>${isIpSource(item.deviceId) ? 'IP-камера' : 'Камера устройства'}</small></span>`;
       select.addEventListener('click', async () => {
         if (!Array.from($('cameraDevice').options).some(option => option.value === item.deviceId)) {
           toast('Источник не найден. Проверьте подключение камеры и обновите список.', 'info');
@@ -359,6 +373,10 @@ export async function train({ root, params, query, alive }) {
       });
       const row = document.createElement('div'); row.className = 'as-cam'; row.append(select, remove); list.append(row);
     });
+    if (savedCameras.some(item => isIpSource(item.deviceId))) {
+      const row = document.createElement('div'), check = document.createElement('button'), note = document.createElement('span'); row.className = 'as-cam-check'; note.className = 'as-cam-note'; note.setAttribute('role', 'status');
+      check.type = 'button'; check.className = 'btn sm'; check.innerHTML = `${icon('activity', 16)} Проверить IP-камеры`; check.addEventListener('click', () => checkCameras(check)); row.append(check, note); list.append(row);
+    }
   }
   /** Список камер изменился: открытая панорама сразу подключает новую камеру или отпускает убранную. */
   function camerasChanged() {
