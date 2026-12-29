@@ -1,7 +1,9 @@
 import { get, post, sessionChangeKey, setUnauthorizedHandler } from './api.js';
 import { state, accountKey, go, paintCounters, refreshCounters } from './state.js';
-import { icon, esc, avatar, ROLE_RU, toast, skeleton } from './ui.js';
+import { enliven, pageTransition } from './motion.js';
+import { icon, esc, avatar, ROLE_RU, toast, skeleton, empty } from './ui.js';
 import { bindSearchShortcuts } from './search.js';
+import { board } from './insignia.js';
 import { mountPhoneButton } from './phone.js';
 import { TOOLS, TOOL_ROLES, TRAINING_ROLES } from './work-tools.js';
 
@@ -23,18 +25,21 @@ add('/team/:tab', 'team', 'render', { nav: 'team', roles: ['leader'] });
 add('/activity', 'activity', 'render', { nav: 'activity' }); add('/activity/:tab', 'activity', 'render', { nav: 'activity' }); // кандидату и пенсионеру доступны только документы (см. activity.js)
 const PREP = { nav: 'prep', roles: TRAINING_ROLES };
 add('/prep', 'prep', 'hub', PREP);
-add('/fitness', 'fitness', 'hub', PREP); add('/fitness/history', 'fitness', 'historyPage', PREP);
+add('/fitness', 'training', 'hub', PREP); add('/fitness/history', 'training', 'historyPage', PREP);
 add('/fitness/face', 'face', 'render', PREP); add('/fitness/:ex', 'fitness', 'train', PREP);
+add('/fitness/practice/:ex', 'fitness', 'train', PREP); // прежние адреса скакалки и выпадов
 add('/vision', 'work-tools', 'legacy'); add('/vision/:group', 'work-tools', 'legacy');
 add('/prep/sport', 'prep', 'sport', PREP); add('/prep/sport/:ex', 'prep', 'sportRun', PREP);
 add('/prep/shooting', 'prep', 'shooting', PREP); add('/shooting/scan', 'shoot', 'scan', PREP);
-add('/prep/tests', 'prep', 'tests', PREP); add('/prep/tests/:subject', 'prep', 'quiz', PREP);
+add('/prep/tests', 'prep', 'tests', PREP); add('/prep/tests/exam', 'practice', 'exam', PREP); add('/prep/tests/practice/:subject', 'practice', 'practice', PREP); add('/prep/tests/:subject', 'prep', 'quiz', PREP);
 add('/prep/courses', 'prep', 'courses', PREP); add('/prep/courses/:id', 'prep', 'course', PREP);
 add('/prep/npa', 'prep', 'npa', PREP); add('/prep/faq', 'prep', 'faq', PREP);
 add('/assistant', 'assistant', 'render', { nav: 'assistant' });
 add('/profile', 'profile', 'renderMe', { nav: 'profile' }); add('/profile/edit', 'profile', 'edit', { nav: 'profile' }); add('/profile/:panel', 'profile', 'renderMe', { nav: 'profile' });
 add('/u/:id', 'profile', 'renderOther', { nav: 'people' });
 add('/awards', 'awards', 'render', { nav: 'profile' });
+add('/sources', 'insignia', 'sources', { nav: 'insignia' });
+add('/insignia', 'insignia', 'render', { nav: 'insignia' }); add('/insignia/quiz', 'insignia', 'quiz', { nav: 'insignia' }); add('/insignia/:view', 'insignia', 'render', { nav: 'insignia' });
 add('/skills', 'skills', 'render', { nav: 'profile' });
 add('/people', 'people', 'render', { nav: 'people', roles: ['employee', 'leader', 'veteran'] });
 add('/messages', 'messages', 'render', { nav: 'messages' }); add('/messages/:id', 'messages', 'chat', { nav: 'messages' });
@@ -54,14 +59,14 @@ add('/vacancies/:id', 'vacancies', 'detail', PUB); add('/vacancies/:id/edit', 'v
 import { NAV } from './nav.js';
 
 const NAV_GROUPS = [
-  { label: 'Кабинет', keys: ['home', 'activity', 'docs', 'calendar', 'profile'] },
-  { label: 'Подготовка и служба', keys: ['prep', 'fitcard', 'team', 'credits', 'equipment', 'vacancies', 'admin'] },
+  { label: 'Кабинет', keys: ['home', 'team', 'activity', 'docs', 'calendar', 'prep', 'fitcard'] },
+  { label: 'Служба', keys: ['insignia', 'vacancies', 'equipment', 'credits', 'admin'] },
   { label: 'Общение', keys: ['messages', 'notifications', 'community', 'people', 'assistant'] },
-  { label: 'Аккаунт', keys: ['settings'] },
+  { label: 'Личное', keys: ['profile', 'settings'] },
 ];
 
 function profileLabel(user) {
-  return `${avatar(user)}<span class="account-copy"><strong>${esc(user.full_name)}</strong><small>${ROLE_RU[user.role]}</small></span>`;
+  return `${avatar(user)}<span class="account-copy"><strong>${esc(user.full_name)}</strong><small>${esc(user.rank || ROLE_RU[user.role])}</small></span>${board(user.rank, { small: true, eager: true })}`;
 }
 
 function buildShell() {
@@ -69,45 +74,41 @@ function buildShell() {
   document.body.dataset.role = me.role;
   const sections = NAV.filter(n => (n.roles.includes(me.role) || (n.reviewer && me.is_admin)) && (!n.admin || me.is_admin));
   const mainSections = sections.filter(n => n.bottom?.includes(me.role));
-  const link = n => `<a href="${n.href}" data-nav="${n.key}" title="${esc(n.label)}">${icon(n.icon, 18)}<span class="nav-label">${n.label}</span>${n.badge ? `<span class="badge-dot hidden" data-badge="${n.badge}">0</span>` : ''}</a>`;
+  const link = n => `<a class="as-nav" href="${n.href}" data-nav="${n.key}">${icon(n.icon, 21)}<span class="nav-label">${n.label}</span>${n.badge ? `<span class="badge-dot hidden" data-badge="${n.badge}">0</span>` : ''}</a>`;
   const byKey = new Map(sections.map(item => [item.key, item]));
-  const groupedLinks = (include) => NAV_GROUPS.map(({ label, keys }) => {
-    const items = keys.map(key => byKey.get(key)).filter(item => item && include(item));
-    return items.length ? `<div class="nav-group"><div class="nav-group-title">${label}</div>${items.map(link).join('')}</div>` : '';
+  const groups = hidden => NAV_GROUPS.map(({ label, keys }) => {
+    const items = keys.map(key => byKey.get(key)).filter(item => item && !hidden.includes(item.key));
+    return items.length ? `<div class="as-group"><div class="as-group-title">${label}</div>${items.map(link).join('')}</div>` : '';
   }).join('');
-  const sign = `<span class="brand-mark">${icon('shield-check', 19)}</span><span>DAISAR</span>`;
-  const profile = `<a class="account-link" href="#/profile" data-me aria-label="Мой профиль">${profileLabel(me)}</a>`;
-  const leave = `<button type="button" class="rail-logout" data-logout aria-label="Выйти" title="Выйти">${icon('log-out', 17)}<span>Выйти</span></button>`;
-  appEl.innerHTML = `<div class="shell arlan-shell">
+  const brand = '<span>DAISAR</span>';
+  const profile = `<a class="as-me" href="#/profile" data-me aria-label="Мой профиль">${profileLabel(me)}</a>`;
+  const foot = `<div class="as-rail-foot"><div data-phone-slot></div><button type="button" class="rail-logout" data-logout>${icon('log-out', 18)}<span>Выйти</span></button></div>`;
+  appEl.innerHTML = `<div class="shell as-shell">
     <a class="skip-view" href="#main-content">К содержимому</a>
-    <header class="app-toolbar">
-      <div class="masthead-context">
-        <button type="button" class="iconbtn mobile-menu" data-menu aria-label="Открыть меню" aria-controls="app-menu" aria-expanded="false">${icon('menu', 20)}</button>
-        <a class="masthead-brand" href="#/" aria-label="DAISAR, главная">${sign}</a>
-        <span class="toolbar-section" data-current-section></span>
-      </div>
-      <button type="button" class="toolbar-search" data-search aria-label="Поиск">${icon('search', 17)}<span>Поиск по кабинету</span><kbd>Ctrl K</kbd></button>
-      <div class="topbar-actions">
-        <a class="iconbtn masthead-bell" href="#/notifications" aria-label="Уведомления">${icon('bell', 19)}<span class="badge-dot hidden" data-badge="notifications">0</span></a>
+    <aside class="as-rail"><div class="as-rail-in">
+      <a class="as-brand" href="#/" aria-label="DAISAR, главная">${brand}</a>
+      <nav aria-label="Разделы кабинета"><i class="as-pill" aria-hidden="true"></i>${groups(['notifications', 'profile'])}</nav>
+      ${foot}
+    </div></aside>
+    <header class="as-top">
+      <button type="button" class="as-round mobile-menu" data-menu aria-label="Открыть меню" aria-controls="app-menu" aria-expanded="false">${icon('menu', 22)}</button>
+      <a class="as-brand" href="#/" aria-label="DAISAR, главная">${brand}</a>
+      <button type="button" class="as-search" data-search aria-label="Поиск">${icon('search', 20)}<span>Найти раздел, человека или документ</span><kbd>Ctrl K</kbd></button>
+      <div class="as-top-actions">
+        <a class="as-round" href="#/notifications" aria-label="Уведомления">${icon('bell', 21)}<span class="badge-dot hidden" data-badge="notifications">0</span></a>
         ${profile}
       </div>
-      <nav class="section-nav" aria-label="Главные разделы">${mainSections.map(link).join('')}</nav>
     </header>
-    <aside class="sidebar">
-      ${state.config.org ? `<p class="rail-organization">${esc(state.config.org)}</p>` : ''}
-      <nav aria-label="Другие разделы кабинета">${groupedLinks(item => !mainSections.includes(item))}</nav>
-      <div class="rail-tools"><div data-phone-slot></div>${leave}</div>
-    </aside>
     <main class="main" id="main-content" tabindex="-1">
       <div id="view"></div>
     </main>
     <dialog class="app-menu" id="app-menu" aria-labelledby="app-menu-title">
-      <div class="app-menu-heading"><strong class="masthead-brand" id="app-menu-title">${sign}</strong><button type="button" class="iconbtn" data-menu-close aria-label="Закрыть меню" autofocus>${icon('x', 20)}</button></div>
+      <div class="app-menu-heading"><strong class="as-brand" id="app-menu-title">${brand}</strong><button type="button" class="iconbtn" data-menu-close aria-label="Закрыть меню" autofocus>${icon('x', 20)}</button></div>
       ${profile}
-      <nav aria-label="Разделы кабинета">${groupedLinks(() => true)}</nav>
-      <div class="rail-tools"><div data-phone-slot></div>${leave}</div>
+      <nav aria-label="Разделы кабинета в меню">${groups([])}</nav>
+      ${foot}
     </dialog>
-    <nav class="bnav" aria-label="Нижняя навигация">${mainSections.map(n => `<a href="${n.href}" data-nav="${n.key}" aria-label="${esc(n.bottomLabel ? `${n.bottomLabel} — ${n.label}` : n.label)}">${icon(n.icon, 18)}<span>${n.bottomLabel || n.label}</span></a>`).join('')}</nav>
+    <nav class="bnav" aria-label="Нижняя навигация">${mainSections.map(n => `<a href="${n.href}" data-nav="${n.key}" aria-label="${esc(n.bottomLabel ? `${n.bottomLabel} — ${n.label}` : n.label)}">${icon(n.icon, 22)}<span>${n.bottomLabel || n.label}</span></a>`).join('')}</nav>
   </div>`;
   const menu = appEl.querySelector('#app-menu');
   const menuButton = appEl.querySelector('[data-menu]');
@@ -149,14 +150,15 @@ export async function logout() {
 }
 
 function setActiveNav(key) {
-  const toolbarSection = appEl.querySelector('[data-current-section]');
-  if (toolbarSection) toolbarSection.textContent = NAV.find(item => item.key === key)?.label || 'Кабинет';
   document.querySelectorAll('[data-nav]').forEach(a => {
     const active = a.dataset.nav === key;
     a.classList.toggle('on', active);
     if (active) a.setAttribute('aria-current', a.getAttribute('href') === location.hash ? 'page' : 'location');
     else a.removeAttribute('aria-current');
   });
+  // подсветка выбранного раздела плавно переезжает на новое место
+  const pill = appEl.querySelector('.as-pill'), current = pill?.parentElement.querySelector('.as-nav.on');
+  if (pill) { pill.classList.toggle('is-shown', Boolean(current)); if (current) { pill.style.transform = `translateY(${current.offsetTop}px)`; pill.style.height = `${current.offsetHeight}px`; } }
 }
 
 export function refreshShellUser() {
@@ -197,32 +199,39 @@ async function route() {
   const root = document.createElement('div');
   root.dataset.section = target.pattern.split('/')[1] || 'home';
   root.dataset.view = target.mod;
+  root.dataset.page = target.pattern.replace(/\/:[a-z]+/g, '') || '/'; // по нему стили выбирают цвет и картинку раздела
   if (target.opts.auth || (target.opts.public && !state.me)) {
-    root.className = 'public-view';
+    root.className = 'public-view is-entering';
     appEl.replaceChildren(root);
     await mod[target.fn]({ root, params, query, alive: () => my === token, anon: !state.me });
-    loading(false);
+    settle(root); loading(false);
     return;
   }
 
   if (!document.getElementById('view')) buildShell();
   const docNav = ['candidate', 'veteran'].includes(state.me.role) ? 'docs' : 'activity';
-  setActiveNav(path.startsWith('/activity/docs') ? (query.from === 'profile' || query.from === 'awards' ? 'profile' : docNav) : target.opts.nav);
-  const old = document.getElementById('view');
-  root.id = 'view';
-  old.replaceWith(root); // новый контейнер на каждую страницу — старые обработчики не накапливаются
-  root.innerHTML = `<div class="page">${skeleton(4, 80)}</div>`;
-  try {
-    await mod[target.fn]({ root, params, query, alive: () => my === token, path });
-  } catch (e) {
-    if (my !== token) return;
-    console.error(e);
-    root.innerHTML = `<div class="page"><div class="card empty">${icon('triangle-alert', 40)}<div>${esc(e.message || 'Не удалось загрузить страницу')}</div><button class="btn primary" data-retry>Повторить</button></div></div>`;
-    root.querySelector('[data-retry]').addEventListener('click', route);
-  }
-  refreshCounters();
+  const show = async () => {
+    setActiveNav(path.startsWith('/activity/docs') ? (query.from === 'profile' || query.from === 'awards' ? 'profile' : docNav) : target.opts.nav);
+    root.id = 'view'; root.className = 'is-entering';
+    document.getElementById('view').replaceWith(root); // новый контейнер на каждую страницу — старые обработчики не накапливаются
+    root.innerHTML = `<div class="page">${skeleton(4, 80)}</div>`;
+    try {
+      await mod[target.fn]({ root, params, query, alive: () => my === token, path });
+    } catch (e) {
+      if (my !== token) return;
+      console.error(e);
+      root.innerHTML = `<div class="page"><div class="card">${empty('triangle-alert', esc(e.message || 'Не удалось загрузить страницу'), '<button class="btn primary mt12" data-retry>Повторить</button>')}</div></div>`;
+      root.querySelector('[data-retry]').addEventListener('click', route);
+    }
+  };
+  if (document.getElementById('view').childElementCount) await pageTransition(show); else await show();
+  if (my !== token) return;
+  settle(root); refreshCounters();
   if (my === token) loading(false);
 }
+
+/** Появление играет один раз при переходе: внутри страницы перерисовки идут без него. */
+function settle(root) { enliven(root); setTimeout(() => root.classList.remove('is-entering'), 900); }
 
 async function boot() {
   setUnauthorizedHandler(() => {
@@ -235,7 +244,7 @@ async function boot() {
   const need = ['fitness', 'vacancies', 'subordination', 'plank', 'fitcard', 'readiness', 'shooting'];
   if (state.config.org !== undefined && need.some(f => !(state.config.features || []).includes(f))) {
     const b = document.createElement('div'); b.id = 'stale'; b.setAttribute('role', 'alert');
-    b.innerHTML = `${icon('triangle-alert', 16)} <span>Сервер работает на старой версии: часть разделов не заработает. Закройте окно сервера и снова запустите <b>start.bat</b>.</span><button aria-label="Закрыть">${icon('x', 14)}</button>`;
+    b.innerHTML = `${icon('triangle-alert', 16)} <span>Сервер не подтвердил поддержку всех разделов. Если раздел не открывается, обратитесь к администратору сайта.</span><button aria-label="Закрыть">${icon('x', 14)}</button>`;
     b.querySelector('button').addEventListener('click', () => b.remove()); document.body.appendChild(b);
   }
   try { state.me = (await get('/api/auth/me')).user; } catch { state.me = null; }

@@ -1,13 +1,15 @@
 // Обёртка над MediaPipe Pose Landmarker (@mediapipe/tasks-vision, режим VIDEO). Работает только в браузере.
 // Файлы wasm и модели отдаёт наш же сервер (/vendor/mediapipe) — внешние CDN не нужны, видео никуда не передаётся.
-// Web Worker не используется: detectForVideo принимает <video>, а ES-сборка MediaPipe не поддерживает importScripts в
-// module-worker; нагрузка снижается адаптивной частотой inference (см. loop.js) и лёгкой моделью.
+// Основная камера распознаётся в потоке страницы (GPU), нагрузка снижается адаптивной частотой inference (см. loop.js).
+// Дополнительные камеры — WorkerPoseDetector: лёгкая модель на процессоре в фоновом потоке, страница не тормозит.
+// Панорама распознаётся тем же потоком, но на видеокарте и выбранной моделью (см. SourceDetector в panorama.js).
 import { toFrame } from './pose.js';
 
 const BASE = '/vendor/mediapipe';
 export const MODELS = Object.fromEntries(['lite', 'full', 'heavy'].map(id => [id, `${BASE}/models/pose_landmarker_${id}.task`]));
-export function modelOrder(model, { mobile = false, memory = 0, cores = 0 } = {}) {
-  const preferred = model === 'auto' ? (!mobile && (!memory || memory >= 8) && cores >= 8 ? 'heavy' : memory > 0 && memory <= 2 ? 'lite' : 'full') : model;
+/** «Авто» — модель full: границы счётчиков подобраны и проверены на ней. Heavy медленнее в 2–3 раза и чаще считает закрытые суставы невидимыми. */
+export function modelOrder(model, { memory = 0 } = {}) {
+  const preferred = model === 'auto' ? (memory > 0 && memory <= 2 ? 'lite' : 'full') : model;
   return preferred === 'heavy' ? ['heavy', 'full', 'lite'] : preferred === 'full' ? ['full', 'lite'] : ['lite'];
 }
 
@@ -35,10 +37,9 @@ export class PoseDetector {
       // Варианты запуска по порядку. На iPhone/iPad GPU-режим MediaPipe нестабилен, поэтому начинаем с процессора;
       // модель можно передать готовым буфером: так не зависим от потоковой загрузки внутри MediaPipe.
       const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-      const mobile = ios || /Android|Mobile/.test(navigator.userAgent);
       const delegates = ios || delegate === 'CPU' ? ['CPU'] : [delegate, 'CPU'];
       const errors = [];
-      for (const candidate of modelOrder(model, { mobile, memory: navigator.deviceMemory, cores: navigator.hardwareConcurrency })) {
+      for (const candidate of modelOrder(model, { memory: navigator.deviceMemory })) {
         if (generation !== this.generation) return this;
         let buffer;
         try {
@@ -74,4 +75,66 @@ export class PoseDetector {
   }
 
   dispose() { this.generation++; try { this.landmarker?.close(); } catch { /* */ } this.landmarker = null; this.model = null; }
+}
+
+const WORKER_WIDTH = 640; // модель всё равно уменьшает кадр; маленькая копия дешевле для передачи в поток
+
+/** Тот же контракт, что у PoseDetector, но detect возвращает Promise. Один поток на камеру. */
+export class WorkerPoseDetector {
+  /** attempts(model) — какие пары [модель, исполнитель] пробовать по порядку. */
+  constructor({ createWorker = () => new Worker('/js/fitness/pose-worker.js'), grab = (video, options) => createImageBitmap(video, options), attempts = model => [[model, 'CPU']] } = {}) {
+    Object.assign(this, { createWorker, grab, attempts });
+    this.worker = null; this.model = null; this.requested = null; this.waiting = new Map(); this.lastId = 0; this.generation = 0;
+  }
+  get ready() { return !!this.model; }
+
+  async init({ model = 'lite' } = {}) {
+    if (this.ready && this.requested === model) return this;
+    this.dispose();
+    const { generation } = this;
+    let failure;
+    for (const [candidate, delegate] of this.attempts(model)) {
+      try {
+        this.start();
+        await this.call({ type: 'init', base: BASE, model: MODELS[candidate], delegate });
+        this.model = candidate; this.requested = model;
+        return this;
+      } catch (error) { failure = error; }
+      if (generation !== this.generation) break; // камеру выключили, пока модель загружалась
+      this.stop();
+    }
+    throw new DetectorError('Распознавание недоступно', failure);
+  }
+  start() {
+    this.worker = this.createWorker();
+    this.worker.onmessage = ({ data }) => {
+      const call = this.waiting.get(data.id);
+      this.waiting.delete(data.id);
+      if (data.error) call?.reject(new DetectorError(data.error)); else call?.resolve(data.result);
+    };
+    this.worker.onerror = event => this.fail(new DetectorError(event.message || 'Фоновое распознавание остановилось'));
+  }
+
+  async detect(video, ts) {
+    if (!this.model) throw new DetectorError('Модель ещё не загружена');
+    const { videoWidth: w, videoHeight: h } = video;
+    const scale = Math.min(1, WORKER_WIDTH / Math.max(w, h));
+    return this.detectImage(await this.grab(video, { resizeWidth: Math.round(w * scale), resizeHeight: Math.round(h * scale), resizeQuality: 'low' }), ts, w / h);
+  }
+  /** Готовый снимок (ImageBitmap). Он уходит в поток целиком, без копирования. */
+  async detectImage(image, ts, aspect) {
+    if (!this.model) { image.close(); throw new DetectorError('Распознавание остановлено'); }
+    return toFrame(await this.call({ type: 'detect', image, t: ts }, [image]), ts, aspect);
+  }
+
+  call(message, transfer = []) {
+    return new Promise((resolve, reject) => {
+      const id = ++this.lastId;
+      this.waiting.set(id, { resolve, reject });
+      this.worker.postMessage({ ...message, id }, transfer);
+    });
+  }
+  fail(error) { for (const call of this.waiting.values()) call.reject(error); this.waiting.clear(); }
+  stop() { this.worker?.terminate(); this.worker = null; this.model = null; this.fail(new DetectorError('Распознавание остановлено')); }
+  dispose() { this.generation++; this.stop(); }
 }

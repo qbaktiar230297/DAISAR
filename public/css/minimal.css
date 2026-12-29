@@ -97,9 +97,6 @@ body[data-role] .bnav a.on .ic { color: #8fbbff; filter: none; }
 body[data-role] .bnav a.on::before { background: var(--blue); box-shadow: none; }
 .avatar, .avatar.xl, .avatar.lg { box-shadow: none; background: var(--surface); }
 .tile .tic { background: rgba(58, 123, 255, .14); box-shadow: none; }
-.tile, .tile.cyan, .tile.purple, .tile.green, .tile.gold, .tile.orange, body[data-role] .tile { background: var(--surface) !important; }
-.tile:hover, body[data-role] .tile:hover { background: var(--surface2) !important; }
-.tile::before, .tile::after { display: none !important; }
 .progress > i { background: var(--blue); }
 .progress.green > i { background: #35d39a; } .progress.gold > i { background: #f2c46a; } .progress.red > i { background: #ff6b7a; }
 #stale { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 3000; display: flex; gap: 10px; align-items: center; max-width: min(92vw, 640px); padding: 10px 14px; border-radius: 12px; background: #3a2a0a; border: 1px solid rgba(244, 192, 90, .5); color: #ffe3a6; font-size: 14px; box-shadow: none; }

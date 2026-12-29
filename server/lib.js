@@ -137,14 +137,14 @@ export const PROFILE_GROUPS = {
   personal: ['last_name', 'first_name', 'middle_name', 'birth_date', 'birth_place'],
   contacts: ['address'],
   education: ['education', 'specialty', 'qualification', 'extra_education', 'experience', 'awards_text'],
-  service: ['service_start', 'badge_no', 'unit', 'prev_service', 'retire_date', 'service_years', 'desired_direction'],
+  service: ['service_start', 'rank_date', 'badge_no', 'unit', 'prev_service', 'retire_date', 'service_years', 'desired_direction'],
   body: ['height', 'weight', 'blood', 'sport_rank', 'hobbies'],
   medical: ['med_status', 'med_date', 'med_notes', 'allergies'],
   about: ['bio'],
 };
 export const ALL_PROFILE_KEYS = Object.values(PROFILE_GROUPS).flat();
 const LONG_KEYS = new Set(['bio', 'med_notes', 'extra_education', 'experience', 'awards_text', 'hobbies', 'prev_service']);
-const DATE_KEYS = new Set(['birth_date', 'med_date', 'service_start', 'retire_date']);
+const DATE_KEYS = new Set(['birth_date', 'med_date', 'service_start', 'rank_date', 'retire_date']);
 export const DEFAULT_VISIBILITY = { awards: true, award_scans: false, education: true, skills: true, service: true, contacts: false, biometrics: false, medical: false };
 
 export const parseJSON = (s, d = {}) => { try { return JSON.parse(s) ?? d; } catch { return d; } };
@@ -215,7 +215,7 @@ export function userView(target, viewer) {
   };
   section('education', 'education', PROFILE_GROUPS.education);
   if (!isMe && !vis.awards) delete profile.awards_text;
-  section('service', 'service', ['service_start', 'unit', 'prev_service', 'retire_date', 'service_years', 'desired_direction']);
+  section('service', 'service', ['service_start', 'rank_date', 'unit', 'prev_service', 'retire_date', 'service_years', 'desired_direction']);
   section('biometrics', 'biometrics', ['height', 'weight', 'blood', 'sport_rank']);
   section('medical', 'medical', PROFILE_GROUPS.medical);
   if (isMe || vis.contacts) { profile.address = isMe ? (p.address ?? '') : ''; } else hidden.push('contacts');

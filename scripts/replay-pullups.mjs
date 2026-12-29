@@ -13,7 +13,7 @@ const types = new Map([['.js', 'text/javascript'], ['.mjs', 'text/javascript'], 
 
 async function loadManifest(path) {
   const document = JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, ''));
-  const { models = modelNames, fps = 15, mode = 'standard', pipeline = 'analyzer', clips } = document;
+  const { models = modelNames, fps = 15, mode = 'standard', pipeline = 'analyzer', includeSignals = false, clips } = document;
   if (!Array.isArray(models) || !models.length || models.some(model => !modelNames.includes(model)) || new Set(models).size !== models.length) {
     throw new Error('Choose distinct models from lite, full and heavy.');
   }
@@ -21,6 +21,7 @@ async function loadManifest(path) {
     throw new Error('Choose a sampling rate between 5 and 30 FPS and standard or strict mode.');
   }
   if (!['analyzer', 'controller'].includes(pipeline)) throw new Error('Choose analyzer or controller replay.');
+  if (typeof includeSignals !== 'boolean') throw new Error('includeSignals must be a boolean.');
   if (!Array.isArray(clips) || !clips.length) throw new Error('At least one annotated clip is required.');
   const seen = new Set();
   const validated = [];
@@ -40,11 +41,11 @@ async function loadManifest(path) {
     seen.add(id);
     validated.push({ id, file, mediaType, expected, start, end, barY, barLine });
   }
-  return { models, fps, mode, pipeline, clips: validated };
+  return { models, fps, mode, pipeline, includeSignals, clips: validated };
 }
 
 async function replay(page, options) {
-  return page.evaluate(async ({ model, mode, fps, start, end, barY, barLine, pipeline }) => {
+  return page.evaluate(async ({ model, mode, fps, start, end, barY, barLine, pipeline, includeSignals }) => {
     const [{ PoseDetector }, { createAnalyzer }] = await Promise.all([
       import('/js/fitness/detector.js'),
       import('/js/fitness/analyzers/index.js'),
@@ -96,6 +97,7 @@ async function replay(page, options) {
       }
       await detector.init({ model, delegate: 'CPU' });
       const changes = [];
+      const motion = [];
       const durations = [];
       const signal = { analyzed: 0, onePerson: 0, usablePose: 0, confirmedChin: 0, suspended: 0, maxElbow: null, minElbow: null };
       let previous = '';
@@ -112,6 +114,14 @@ async function replay(page, options) {
         const result = controller ? controller.lastResult : analyzer.update(frame);
         const suspension = controller?.suspension ?? null;
         const { elbow, gap, chinAbove } = result?.t === clock && frame.lm && !suspension ? result.metrics : {};
+        if (includeSignals) {
+          motion.push({
+            seconds: +seconds.toFixed(3),
+            elbow: Number.isFinite(elbow) ? +elbow.toFixed(1) : null,
+            gap: Number.isFinite(gap) ? +gap.toFixed(3) : null,
+            chinAbove: chinAbove ?? null,
+          });
+        }
         signal.analyzed++;
         if (frame.candidates === 1) signal.onePerson++;
         if (suspension) signal.suspended++;
@@ -137,7 +147,7 @@ async function replay(page, options) {
       return {
         model: detector.model, delegate: detector.delegate, count: controller?.session.reps ?? analyzer.reps,
         signals: signal, inferenceMs: { median: percentile(0.5), p95: percentile(0.95) },
-        repLog: analyzer.repLog, changes,
+        repLog: analyzer.repLog, changes, ...(includeSignals ? { motion } : {}),
       };
     } finally {
       detector.dispose();
@@ -164,7 +174,7 @@ if (!manifestPath || !output) {
   console.error('Usage: node scripts/replay-pullups.mjs manifest.json report.json');
   process.exit(2);
 }
-const { models, fps, mode, pipeline, clips } = await loadManifest(resolve(manifestPath));
+const { models, fps, mode, pipeline, includeSignals, clips } = await loadManifest(resolve(manifestPath));
 const playwright = process.env.ARLAN_PLAYWRIGHT || require.resolve('playwright', {
   paths: [process.cwd(), fileURLToPath(new URL('../../academy-360/', import.meta.url))],
 });
@@ -188,7 +198,7 @@ try {
     for (const clip of clips) {
       current = clip;
       const { id, expected, start, end, barY, barLine } = clip;
-      const result = await replay(page, { model, mode, fps, start, end, barY, barLine, pipeline });
+      const result = await replay(page, { model, mode, fps, start, end, barY, barLine, pipeline, includeSignals });
       records.push({ id, expected, start, end, barY, barLine, requested: model, ...result });
       console.log(`${model} / ${id}: ${result.count} of ${expected} expected`);
     }

@@ -13,47 +13,14 @@ import { appendCoverage, onLeave, pickRectangle, prepareVideo } from './media.js
 import { mountPoseReview } from './pose-review.js';
 
 const NAMES = { ...Object.fromEntries(Object.entries(EXERCISES).map(([id, def]) => [id, def.title])), ...MOTION_NAMES };
-const hints = {
-  rope: 'В кадре должны быть обе стопы. Счётчик видит прыжки по движению тела.',
-  lunges: 'Снимайте сбоку под небольшим углом, чтобы были видны обе ноги.',
-  balance: 'Встаньте лицом к камере. Отдельно сохраняется лучшее удержание на каждой ноге.',
-  circuit: '10 приседаний, 8 отжиманий и 20 секунд планки. Между упражнениями 25 секунд отдыха.',
-  video: 'Выберите упражнение и видео до 5 минут. Запись обрабатывается на устройстве.',
-  demo: 'Замедлите демонстрацию и повторяйте. Камера и эталонное движение показаны рядом.',
-};
-
 const metric = (label, value) => `<div><strong>${esc(value)}</strong><span>${esc(label)}</span></div>`;
-
-function drawDemo(canvas, exercise, phase) {
-  const g = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
-  const f = (1 - Math.cos(phase)) / 2;
-  const color = '#92dfd0';
-  g.clearRect(0, 0, w, h);
-  g.fillStyle = '#0c1a2e'; g.fillRect(0, 0, w, h);
-  g.strokeStyle = '#496784'; g.lineWidth = 2;
-  g.beginPath(); g.moveTo(30, 244); g.lineTo(w - 30, 244); g.stroke();
-  const hip = [185 - 24 * f, 121 + 49 * f], shoulder = [180 + 22 * f, 67 + 59 * f];
-  const positions = exercise === 'squats'
-    ? [[shoulder[0], shoulder[1] - 23], shoulder, [208 + 30 * f, 102 + 25 * f], [226 + 35 * f, 125 + 12 * f],
-       hip, [189 + 32 * f, 179 + 22 * f], [187, 236]]
-    : [[104, 120 + (exercise === 'pushups' ? 42 * f : 0)], [129, 143 + (exercise === 'pushups' ? 43 * f : 0)],
-       [117 + (exercise === 'pushups' ? 38 * f : 42), 190], [129, 236], [214, 176 + (exercise === 'pushups' ? 24 * f : 0)], [280, 207], [342, 236]];
-  g.strokeStyle = color; g.lineWidth = 5; g.lineCap = 'round'; g.lineJoin = 'round';
-  for (const chain of [[0,1,2,3], [1,4,5,6]]) {
-    g.beginPath();
-    chain.forEach((n, i) => i ? g.lineTo(...positions[n]) : g.moveTo(...positions[n]));
-    g.stroke();
-  }
-  g.fillStyle = color;
-  positions.forEach(([x,y], i) => { g.beginPath(); g.arc(x, y, i === 0 ? 12 : 5, 0, 2 * Math.PI); g.fill(); });
-}
 
 export async function mount(root, tool, { alive }) {
   const fileMode = tool === 'video', demoMode = tool === 'demo', circuit = tool === 'circuit';
   const selectable = fileMode || demoMode;
-  const choices = demoMode ? ['squats', 'pushups', 'plank'] : Object.keys(NAMES);
+  const choices = demoMode ? ['squats', 'pushups', 'plank', 'lunges'] : Object.keys(NAMES);
   const uid = state.me.id;
-  root.innerHTML = `<section class="card vision-panel"><p class="muted">${esc(hints[tool])}</p><p class="muted">Кадры обрабатываются на устройстве. В историю можно сохранить только итог.</p>
+  root.innerHTML = `<section class="card vision-panel">
     <div class="vision-actions">${selectable ? `<label>Упражнение <select id="vs-ex">${choices.map(id => `<option value="${id}">${esc(NAMES[id])}</option>`).join('')}</select></label>` : ''}
       ${circuit ? '<label>Круги <select id="vs-rounds"><option value="1">1 круг</option><option value="2">2 круга</option><option value="3">3 круга</option></select></label>' : ''}
       ${fileMode ? '<label id="vs-variant-group" class="hidden">Вариант пресса <select id="vs-variant"><option value="crunch">Скручивания</option><option value="situp">Подъёмы корпуса</option></select></label>' : ''}
@@ -66,7 +33,7 @@ export async function mount(root, tool, { alive }) {
     </div>
     <div class="vision-sport-stage ${demoMode ? 'with-demo' : ''}">
       <div class="vision-video"><video playsinline muted aria-label="${fileMode ? 'Запись упражнения' : 'Камера тренировки'}"></video><canvas id="vs-skeleton" aria-hidden="true"></canvas></div>
-      ${demoMode ? '<div class="vision-demo"><canvas id="vs-demo" width="420" height="265" aria-label="Демонстрация движения"></canvas><button type="button" id="vs-demo-toggle" class="btn sm">Пауза демонстрации</button></div>' : ''}
+      ${demoMode ? '<div class="vision-demo"><div id="vs-demo" class="as-demo-stage" role="img" aria-label="Манекен показывает движение"></div><button type="button" id="vs-demo-toggle" class="btn sm">Пауза демонстрации</button></div>' : ''}
     </div>
     ${fileMode ? '<canvas id="vs-area-preview" class="vision-canvas select-area hidden" aria-label="Выделите участника"></canvas><p id="vs-area-note" class="muted small hidden"></p><div id="vs-coverage" aria-live="off"></div>' : ''}
     <div id="vs-metrics" class="vision-metrics"></div>
@@ -95,21 +62,16 @@ export async function mount(root, tool, { alive }) {
   let lastFrameTime = null;
   let decode = null, region, coverage = [], lastAssessed = false;
   let profile = fileMode ? 'heavy' : 'auto';
-  let animation, phase = 0, tickAt, demoPaused = false;
-
-  function paintDemo(t) {
-    if (!alive()) return;
-    if (!demoPaused) {
-      phase += Math.min(70, t - (tickAt ?? t)) * Number($('#vs-rate').value) * .002;
-      drawDemo(demo, select.value, phase);
-    }
-    tickAt = t;
-    animation = requestAnimationFrame(paintDemo);
-  }
+  let demoPaused = false, demoView = null;
   if (demo) {
-    animation = requestAnimationFrame(paintDemo);
+    import('../fitness/demo3d.js').then(({ mountDemo }) => mountDemo(demo, select.value)).then(view => {
+      if (!alive()) { view.dispose(); return; }
+      demoView = view; view.speed(Number($('#vs-rate').value)); view.pause(demoPaused);
+    }).catch(() => { demo.textContent = 'Браузер не поддерживает 3D. Повторы считаются как обычно.'; });
+    $('#vs-rate').addEventListener('change', event => demoView?.speed(Number(event.target.value)));
+    select.addEventListener('change', () => demoView?.choose(select.value));
     $('#vs-demo-toggle').onclick = e => {
-      demoPaused = !demoPaused;
+      demoPaused = !demoPaused; demoView?.pause(demoPaused);
       e.currentTarget.textContent = demoPaused ? 'Продолжить демонстрацию' : 'Пауза демонстрации';
     };
   }
@@ -501,7 +463,7 @@ export async function mount(root, tool, { alive }) {
     stop({ finish: false }); detector.dispose(); resize.disconnect();
     document.removeEventListener('visibilitychange', pauseHidden);
     window.removeEventListener('orientationchange', orientation);
-    cancelAnimationFrame(animation);
+    demoView?.dispose();
     if (url) URL.revokeObjectURL(url);
     video.removeAttribute('src'); video.load();
   });

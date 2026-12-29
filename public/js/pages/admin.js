@@ -1,13 +1,13 @@
 import { get, post, put, patch as patchReq, del as delReq } from '../api.js';
 import { state, go } from '../state.js';
-import { icon, esc, avatar, pageHeader, empty, actions, modal, field, readForm, toast, fmtDate, debounce, ROLE_RU, skeleton, confirmDialog, withLoading } from '../ui.js';
+import { icon, esc, avatar, pageHeader, empty, actions, modal, field, readForm, toast, fmtDate, debounce, ROLE_RU, skeleton, confirmDialog, withLoading, glyph } from '../ui.js';
 
 const ADMIN_TABS = [
-  ['pending', 'Заявки', 'file-check'],
-  ['users', 'Пользователи', 'users'],
-  ['deps', 'Подразделения', 'building-2'],
-  ['norms', 'Нормативы', 'list-checks'],
-  ['audit', 'Журнал', 'file-text'],
+  ['pending', 'Заявки', 'badge'],
+  ['users', 'Пользователи', 'people'],
+  ['deps', 'Подразделения', 'building'],
+  ['norms', 'Нормативы', 'timer'],
+  ['audit', 'Журнал', 'test'],
 ];
 let tab = 'pending';
 
@@ -15,13 +15,11 @@ export async function render({ root, alive }) {
   if (!state.me.is_admin) return go('#/');
   const label = ADMIN_TABS.find(([key]) => key === tab)[1];
   root.innerHTML = `<div class="page work-page">${pageHeader({ title: 'Кадровая служба', sub: 'Подтверждение статусов и управление доступом' })}
-    <div class="work-layout admin-layout">
-      <nav class="work-nav" aria-label="Кадровая служба">${ADMIN_TABS.map(([key, label, glyph]) => `<button type="button" data-act="tab" data-t="${key}" aria-current="${key === tab ? 'true' : 'false'}">${icon(glyph, 18)}<span>${label}</span></button>`).join('')}</nav>
-      <section class="work-pane" aria-labelledby="admin-pane-title">
-        <h2 class="work-pane-title" id="admin-pane-title">${label}</h2>
-        <div id="tb">${skeleton(3)}</div>
-      </section>
-    </div></div>`;
+    <nav class="as-tabs" aria-label="Кадровая служба">${ADMIN_TABS.map(([key, name, picture]) => `<button type="button" data-act="tab" data-t="${key}" aria-current="${key === tab ? 'true' : 'false'}">${glyph(picture)}<span>${name}</span></button>`).join('')}</nav>
+    <section aria-labelledby="admin-pane-title">
+      <h2 class="as-h2" id="admin-pane-title">${label}</h2>
+      <div id="tb">${skeleton(3)}</div>
+    </section></div>`;
   const el = root.querySelector('#tb');
   actions(root, { tab: (b) => {
     if (tab === b.dataset.t) return;
@@ -79,7 +77,7 @@ async function users(el, alive) {
       <div class="inp sel" style="min-height:38px;width:150px"><select data-uid="${it.user.id}" aria-label="Статус" ${it.user.id === state.me.id ? 'disabled' : ''}>${Object.entries(ROLE_RU).map(([k, l]) => `<option value="${k}" ${k === it.current_role ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
       <div class="row wrap mt8" style="gap:6px">${it.blocked ? '<span class="chip red">Заблокирован</span>' : ''}${it.is_admin ? '<span class="chip gold">Кадры</span>' : ''}${['employee', 'leader'].includes(it.current_role) ? (it.verified ? '<span class="chip green">Подтверждён</span>' : '<span class="chip red">Не подтверждён</span>') : ''}${it.requested_role && it.verified ? `<span class="chip gold">Запрос: ${ROLE_RU[it.requested_role]}</span>` : ''}</div>
       ${depList.length && (['employee', 'leader'].includes(it.current_role) || it.requested_role) ? `<div class="inp sel mt8" style="min-height:38px"><select data-dept="${it.user.id}" aria-label="Подразделение"><option value="">— подразделение —</option>${depList.map(d => `<option ${d === it.department ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></div>` : (it.department ? `<div class="tiny muted mt8">${esc(it.department)}</div>` : '')}
-      ${it.user.id !== state.me.id ? `<div class="row mt8"><button class="btn sm ${it.blocked ? '' : 'danger'}" data-act="block" data-id="${it.user.id}" data-b="${it.blocked ? 0 : 1}">${icon(it.blocked ? 'check' : 'lock', 14)} ${it.blocked ? 'Разблокировать' : 'Заблокировать'}</button></div>` : ''}</div>`).join('') : empty('users', 'Никого не найдено');
+      ${it.user.id !== state.me.id ? `<div class="row mt8"><button class="btn sm ${it.blocked ? '' : 'danger'}" data-act="block" data-id="${it.user.id}" data-b="${it.blocked ? 0 : 1}">${icon(it.blocked ? 'check' : 'lock', 14)} ${it.blocked ? 'Разблокировать' : 'Заблокировать'}</button>${it.two_factor ? `<button class="btn sm" data-act="second-reset" data-id="${it.user.id}">${icon('smartphone', 14)} Сбросить код входа</button>` : ''}</div>` : ''}</div>`).join('') : empty('users', 'Никого не найдено');
   };
   el.querySelector('#q').addEventListener('input', debounce((e) => load(e.target.value.trim()), 250));
   list.addEventListener('change', async (e) => {
@@ -89,7 +87,9 @@ async function users(el, alive) {
     try { await post(`/api/admin/users/${sel.dataset.uid}/role`, { role: sel.value }); toast('Статус обновлён', 'ok'); load(el.querySelector('#q').value.trim()); }
     catch (err) { toast(err.message, 'err'); load(el.querySelector('#q').value.trim()); }
   });
-  list.addEventListener('click', (e) => {
+  list.addEventListener('click', async (e) => {
+    const lost = e.target.closest('[data-act=second-reset]');
+    if (lost) { if (await confirmDialog('Человек потерял телефон и резервные коды? После сброса он войдёт по одному паролю и подключит код заново.', { okLabel: 'Сбросить' })) { await post(`/api/admin/users/${lost.dataset.id}/2fa`); toast('Код входа сброшен', 'ok'); lost.remove(); } return; }
     const b = e.target.closest('[data-act=block]'); if (!b) return;
     const block = b.dataset.b === '1';
     modal({
@@ -185,6 +185,7 @@ const ACTIONS = {
   'user.department': 'Смена подразделения',
   'user.block': 'Блокировка',
   'user.unblock': 'Разблокировка',
+  'user.2fa_reset': 'Сброс кода входа',
   'profile.update': 'Данные профиля изменены',
   'privacy.update': 'Настройки приватности изменены',
   'request.approve': 'Служебная заявка одобрена',

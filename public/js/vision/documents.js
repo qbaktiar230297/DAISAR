@@ -30,7 +30,7 @@ function suggestSide(text) {
   return front === back ? '' : front ? 'front' : 'back';
 }
 function pack(root, { bind, report, alive }) {
-  root.innerHTML = `<p class="muted">Выберите до 12 фотографий или PDF. Инструмент отмечает одинаковые файлы и похожие снимки. При проверке удостоверения подтвердите стороны в таблице.</p>
+  root.innerHTML = `
     <label>Страницы <input type="file" id="vd-files" accept="image/*,application/pdf" multiple></label>
     <label><input type="checkbox" id="vd-id" checked> В комплекте нужны обе стороны удостоверения</label>
     <label><input type="checkbox" id="vd-ocr"> Предложить стороны по надписям на фотографиях</label>
@@ -78,7 +78,7 @@ function pack(root, { bind, report, alive }) {
 }
 
 function compare(root, { bind, report, alive }) {
-  root.innerHTML = `<p class="muted">Загрузите фотографии старой и новой версии. Проверьте распознанный текст и исправьте ошибки перед сравнением.</p>
+  root.innerHTML = `
     <div class="vision-columns">${imageInput('vd-before', 'Старая версия')}${imageInput('vd-after', 'Новая версия')}</div>
     <button class="btn" id="vd-ocr">Распознать обе версии</button>
     <div class="vision-columns"><label>Старый текст<textarea rows="7" id="vd-old"></textarea></label><label>Новый текст<textarea rows="7" id="vd-new"></textarea></label></div>
@@ -104,7 +104,7 @@ function compare(root, { bind, report, alive }) {
 }
 
 function award(root, { bind, report, alive }) {
-  root.innerHTML = `<p class="muted">Сфотографируйте надпись на награде или удостоверении. DAISAR предложит название и тип. Перед сохранением проверьте поля.</p>
+  root.innerHTML = `
     ${imageInput('vd-file', 'Фото награды')}${imageInput('vd-proof', 'Фото удостоверения · по желанию')}
     <button class="btn primary" id="vd-run">Подготовить черновик</button>`;
   bind('#vd-run', async () => {
@@ -131,7 +131,7 @@ function award(root, { bind, report, alive }) {
 }
 
 function redact(root, { bind, report, alive }) {
-  root.innerHTML = `<p class="muted">Найдите личные данные автоматически или выделите область пальцем или мышью. Проверьте результат и скачайте копию с закрытыми полями.</p>
+  root.innerHTML = `
     ${imageInput('vd-file', 'Фотография документа')}
     <div class="vision-actions"><button class="btn" id="vd-run">Найти данные</button><button class="btn" id="vd-undo">Убрать последнее выделение</button><button class="btn primary" id="vd-download">Скачать копию</button></div>
     <div class="vision-actions"><button class="btn" id="vd-to-docs">Сохранить копию в «Документы»</button><button class="btn" id="vd-to-award">Приложить копию к новой награде</button></div>

@@ -137,3 +137,60 @@ body.fit-fs { overflow: hidden; }
 .sc-hint b { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--blue); color: var(--cta-text); margin-right: 8px; font-size: 13px; }
 .sc-wrap > canvas { display: block; max-width: 100%; border-radius: 12px; touch-action: manipulation; cursor: crosshair; background: #000; }
 .sc-proof canvas { max-width: 100%; border-radius: 12px; background: #000; }
+.fit-cameras { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; margin-top: 8px; }
+.fit-cameras label, .fit-cameras .wide-field { grid-column: 1 / -1; }
+.fit-cameras .input { width: 100%; }
+:is(.fit-cameras, .fit-pano-field) .input { min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface2); color: var(--text); font: inherit; }
+.fit-cameras .input option { background: var(--bg1); color: var(--text); }
+.fit-cameras .btn { min-height: 44px; justify-content: center; }
+#savedCameras { display: contents; }
+.training-live .fit-main > .fit-3d, .training-live .fit-main > .fit-cameras, .training-live .fit-main > .fit-cameras + p { grid-column: 1 / -1; }
+.fit-3d { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface2); }
+.fit-3d[hidden] { display: none; }
+.fit-3d-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.fit-3d-head h2 { margin: 0; font-size: 16px; }
+.fit-3d-view { height: clamp(260px, 42vh, 460px); margin: 8px 0; overflow: hidden; border-radius: 8px; cursor: grab; touch-action: none; }
+.fit-3d-view:active { cursor: grabbing; }
+.fit-3d-view canvas { display: block; }
+.fit-3d-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.fit-3d-tools .btn[hidden] { display: none; }
+.fit-3d-tools [aria-pressed="true"] { border-color: var(--blue); }
+.fit-multi { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin-top: 8px; }
+.fit-multi[hidden] { display: none; }
+.fit-multi-tile { position: relative; aspect-ratio: 16 / 9; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: #000; color: #fff; cursor: pointer; }
+.fit-multi-tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.fit-multi-name { position: absolute; left: 8px; bottom: 8px; padding: 2px 8px; border-radius: 6px; background: rgba(0,0,0,.65); font-size: 13px; }
+.fit-multi-note { position: absolute; inset: 0; display: grid; place-items: center; padding: 8px 12px; font-size: 13px; text-align: center; }
+.fit-multi-note:empty { display: none; }
+.fit-multi-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.fit-multi-tile.ok { border-color: #35d39a; }
+.fit-multi-status { position: absolute; right: 8px; top: 8px; max-width: calc(100% - 16px); padding: 2px 8px; border-radius: 6px; background: rgba(0,0,0,.72); color: #f6c765; font-size: 12px; text-align: right; }
+.fit-multi-status[hidden] { display: none; }
+.fit-multi-tile.ok .fit-multi-status { color: #35d39a; }
+.training-live .fit-wrap:is(:fullscreen,.fs) .training-camera-media { flex-direction: column; }
+.training-live .fit-wrap:is(:fullscreen,.fs) .fit-multi { grid-template-columns: repeat(2, minmax(0, 260px)); justify-content: center; }
+.fit-panorama { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #0e1014; }
+.fit-panorama[hidden], .fit-pano-bar[hidden] { display: none; }
+.fit-wrap.panorama .fit-stage video, .fit-stage:not(.on) .fit-panorama { visibility: hidden; }
+.fit-stage.adjusting .fit-panorama { cursor: grab; touch-action: none; }
+.fit-stage.adjusting .fit-panorama:active { cursor: grabbing; }
+.fit-pano-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 8px; color: var(--muted); }
+.fit-pano-note { min-height: 1.4em; }
+.fit-pano-note[data-kind="ok"] { color: var(--green); }
+.fit-pano-note[data-kind="warn"] { color: var(--gold); }
+.fit-pano-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px 20px; margin: 12px 0; }
+.fit-pano-field { display: grid; grid-template-columns: minmax(0, 1fr) 92px; align-items: center; gap: 0 10px; }
+.fit-pano-field label { grid-column: 1 / -1; color: var(--muted); font-size: 13px; }
+.fit-pano-field input[type="range"] { width: 100%; min-height: 40px; accent-color: var(--blue); }
+.fit-pano-field .input { padding-inline: 8px; }
+.fit-pano > p { margin: 8px 0; }
+.fit-3d-tools[hidden] { display: none; }
+/* На весь экран — только видео, счёт и кнопки: 3D-модель и список камер отнимали у видео всю высоту. */
+.fit-wrap:is(:fullscreen,.fs) :is(.fit-3d, .fit-cameras, .fit-cameras + p, #panoSetupOpen) { display: none; }
+.fit-wrap:is(:fullscreen,.fs) .fit-pano-bar { margin: 0; padding: 4px 10px; }
+@media (min-width: 921px) {
+  .training-live .fit-wrap.panorama:not(:fullscreen,.fs) .fit-main { grid-template-areas: "status status" "media media" "score score" "controls controls" "error error"; }
+  .training-live .fit-wrap.panorama:not(:fullscreen,.fs) .training-live-results { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .training-live .fit-wrap.panorama:not(:fullscreen,.fs) .training-live-results > :first-child { grid-column: auto; }
+  .training-live .fit-wrap.panorama:not(:fullscreen,.fs) .training-live-results > div:nth-child(n+2) { border-top: 0; }
+}

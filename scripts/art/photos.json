@@ -1,0 +1,755 @@
+{
+ "duty": {
+  "file": "pm/01_02.jpg",
+  "title": "Дежурная часть полиции",
+  "by": "Пресс-служба Правительства РК, primeminister.kz",
+  "licence": "CC BY 4.0",
+  "page": "https://primeminister.kz/ru/news/reviews/itogi-realizacii-principa-zakon-i-poryadok-za-2026-god-na-16-snizilos-chislo-pogibshih-v-dtp-1374-mlrd-tenge-hishcheniy-predotvrashcheno-32254",
+  "box": [
+   0.0,
+   0.0,
+   1,
+   1
+  ],
+  "small": [
+   0.0,
+   0.05,
+   0.75,
+   1
+  ]
+ },
+ "operator": {
+  "file": "pm/06_03.jpg",
+  "title": "Операторы службы 102",
+  "by": "Пресс-служба Правительства РК, primeminister.kz",
+  "licence": "CC BY 4.0",
+  "page": "https://primeminister.kz/ru/news/reviews/realizaciya-poslaniya-prezidenta-v-ramkah-principa-zakon-i-poryadok-v-i-polugodii-2026-goda-prestupnost-v-kazahstane-snizilas-na-10-31829",
+  "box": [
+   0.05,
+   0.0,
+   1,
+   1
+  ],
+  "small": [
+   0.45,
+   0.0,
+   1,
+   1
+  ]
+ },
+ "monitor": {
+  "file": "pm/06_02.jpg",
+  "title": "Сотрудница у экранов городских камер",
+  "by": "Пресс-служба Правительства РК, primeminister.kz",
+  "licence": "CC BY 4.0",
+  "page": "https://primeminister.kz/ru/news/reviews/realizaciya-poslaniya-prezidenta-v-ramkah-principa-zakon-i-poryadok-v-i-polugodii-2026-goda-prestupnost-v-kazahstane-snizilas-na-10-31829",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.4,
+   0.0,
+   1,
+   1
+  ]
+ },
+ "patrol": {
+  "file": "pm/01_04.jpg",
+  "title": "Патрульный экипаж на дороге",
+  "by": "Пресс-служба Правительства РК, primeminister.kz",
+  "licence": "CC BY 4.0",
+  "page": "https://primeminister.kz/ru/news/reviews/itogi-realizacii-principa-zakon-i-poryadok-za-2026-god-na-16-snizilos-chislo-pogibshih-v-dtp-1374-mlrd-tenge-hishcheniy-predotvrashcheno-32254",
+  "box": [
+   0.0,
+   0.0,
+   1,
+   1
+  ],
+  "small": [
+   0.2,
+   0.1,
+   1,
+   1
+  ]
+ },
+ "radio": {
+  "file": "pm/03_03.jpg",
+  "title": "Полицейский с рацией",
+  "by": "Пресс-служба Правительства РК, primeminister.kz",
+  "licence": "CC BY 4.0",
+  "page": "https://primeminister.kz/ru/news/itogi-goda-snizhenie-urovnya-prestupnosti-borba-s-bytovym-nasiliem-i-usilenie-mer-protiv-chs-26870",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.25,
+   0.0,
+   0.95,
+   1
+  ]
+ },
+ "vest": {
+  "file": "pm/01_07.jpg",
+  "title": "Сотрудник в сигнальном жилете",
+  "by": "Пресс-служба Правительства РК, primeminister.kz",
+  "licence": "CC BY 4.0",
+  "page": "https://primeminister.kz/ru/news/reviews/itogi-realizacii-principa-zakon-i-poryadok-za-2026-god-na-16-snizilos-chislo-pogibshih-v-dtp-1374-mlrd-tenge-hishcheniy-predotvrashcheno-32254",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.2,
+   0.0,
+   0.85,
+   1
+  ]
+ },
+ "station": {
+  "file": "pm/03_06.jpg",
+  "title": "Здание отдела полиции",
+  "by": "Пресс-служба Правительства РК, primeminister.kz",
+  "licence": "CC BY 4.0",
+  "page": "https://primeminister.kz/ru/news/itogi-goda-snizhenie-urovnya-prestupnosti-borba-s-bytovym-nasiliem-i-usilenie-mer-protiv-chs-26870",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.0,
+   0.1,
+   0.7,
+   1
+  ]
+ },
+ "cars": {
+  "file": "pm/03_07.jpg",
+  "title": "Служебные автомобили",
+  "by": "Пресс-служба Правительства РК, primeminister.kz",
+  "licence": "CC BY 4.0",
+  "page": "https://primeminister.kz/ru/news/itogi-goda-snizhenie-urovnya-prestupnosti-borba-s-bytovym-nasiliem-i-usilenie-mer-protiv-chs-26870",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.2,
+   0.1,
+   1,
+   1
+  ]
+ },
+ "drone": {
+  "file": "pm/01_03.jpg",
+  "title": "Управление служебным дроном",
+  "by": "Пресс-служба Правительства РК, primeminister.kz",
+  "licence": "CC BY 4.0",
+  "page": "https://primeminister.kz/ru/news/reviews/itogi-realizacii-principa-zakon-i-poryadok-za-2026-god-na-16-snizilos-chislo-pogibshih-v-dtp-1374-mlrd-tenge-hishcheniy-predotvrashcheno-32254",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.1,
+   0.0,
+   0.9,
+   1
+  ]
+ },
+ "lesson": {
+  "file": "pm/01_06.jpg",
+  "title": "Урок с сотрудницей полиции",
+  "by": "Пресс-служба Правительства РК, primeminister.kz",
+  "licence": "CC BY 4.0",
+  "page": "https://primeminister.kz/ru/news/reviews/itogi-realizacii-principa-zakon-i-poryadok-za-2026-god-na-16-snizilos-chislo-pogibshih-v-dtp-1374-mlrd-tenge-hishcheniy-predotvrashcheno-32254",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.2,
+   0.05,
+   0.95,
+   1
+  ]
+ },
+ "briefing": {
+  "file": "pm/15_05.jpg",
+  "title": "Совещание по видеосвязи",
+  "by": "Пресс-служба Правительства РК, primeminister.kz",
+  "licence": "CC BY 4.0",
+  "page": "https://primeminister.kz/ru/news/bezopasnost-v-shkolakh-i-borba-s-internet-moshennichestvom-alikhan-smailov-oznakomilsya-s-khodom-tsifrovizatsii-raboty-politsii-25256",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.1,
+   0.1,
+   0.9,
+   1
+  ]
+ },
+ "hall": {
+  "file": "pm/15_13.jpg",
+  "title": "Сотрудники на совещании",
+  "by": "Пресс-служба Правительства РК, primeminister.kz",
+  "licence": "CC BY 4.0",
+  "page": "https://primeminister.kz/ru/news/bezopasnost-v-shkolakh-i-borba-s-internet-moshennichestvom-alikhan-smailov-oznakomilsya-s-khodom-tsifrovizatsii-raboty-politsii-25256",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.1,
+   0.1,
+   0.9,
+   1
+  ]
+ },
+ "reception": {
+  "file": "pm/03_05.jpg",
+  "title": "Приём граждан",
+  "by": "Пресс-служба Правительства РК, primeminister.kz",
+  "licence": "CC BY 4.0",
+  "page": "https://primeminister.kz/ru/news/itogi-goda-snizhenie-urovnya-prestupnosti-borba-s-bytovym-nasiliem-i-usilenie-mer-protiv-chs-26870",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.0,
+   0.0,
+   0.8,
+   1
+  ]
+ },
+ "traffic": {
+  "file": "pm/03_04.jpg",
+  "title": "Наблюдение за дорогами",
+  "by": "Пресс-служба Правительства РК, primeminister.kz",
+  "licence": "CC BY 4.0",
+  "page": "https://primeminister.kz/ru/news/itogi-goda-snizhenie-urovnya-prestupnosti-borba-s-bytovym-nasiliem-i-usilenie-mer-protiv-chs-26870",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.0,
+   0.0,
+   0.8,
+   1
+  ]
+ },
+ "patch": {
+  "file": "pm/35_02.jpg",
+  "title": "Нарукавный знак МВД прежнего образца",
+  "by": "Пресс-служба Правительства РК, primeminister.kz",
+  "licence": "CC BY 4.0",
+  "page": "https://primeminister.kz/ru/news/alihan-smailov-pozdravil-s-30-letiem-kazahstanskoy-policii-235013",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.4,
+   0.0,
+   1,
+   1
+  ]
+ },
+ "ministry": {
+  "file": "pm/62_02.jpg",
+  "title": "Административное здание в Астане",
+  "by": "Пресс-служба Правительства РК, primeminister.kz",
+  "licence": "CC BY 4.0",
+  "page": "https://primeminister.kz/ru/news/reviews/poslanie-prezidenta-2024-princip-zakon-i-poriadok-kak-osnova-spravedlivogo-kazaxstana-30458",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.15,
+   0.0,
+   0.85,
+   1
+  ]
+ },
+ "government": {
+  "file": "pm/42_02.jpg",
+  "title": "Дом Правительства",
+  "by": "Пресс-служба Правительства РК, primeminister.kz",
+  "licence": "CC BY 4.0",
+  "page": "https://primeminister.kz/ru/news/novye-proizvodstva-dorogi-i-zhile-kakie-obekty-otkrylis-v-regionah-kazahstana-za-nedelyu-31983",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.0,
+   0.0,
+   0.8,
+   1
+  ]
+ },
+ "gym": {
+  "file": "pm/48_04.jpg",
+  "title": "Спортивный зал",
+  "by": "Пресс-служба Правительства РК, primeminister.kz",
+  "licence": "CC BY 4.0",
+  "page": "https://primeminister.kz/ru/news/razvitie-socialnoy-infrastruktury-novyy-sportkompleks-otkryli-v-sele-nurlykent-zhambylskoy-oblasti-31764",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.0,
+   0.1,
+   0.8,
+   1
+  ]
+ },
+ "pushup": {
+  "file": "big/push4.jpg",
+  "title": "Отжимания в зале",
+  "by": "silverkblack, Unsplash",
+  "licence": "Unsplash License",
+  "page": "https://unsplash.com/@silverkblack",
+  "box": [
+   0,
+   0.0,
+   1,
+   1
+  ],
+  "small": [
+   0.18,
+   0.25,
+   0.78,
+   1
+  ]
+ },
+ "strength": {
+  "file": "big/push5.jpg",
+  "title": "Отжимания, вид спереди",
+  "by": "gardpro, Unsplash",
+  "licence": "Unsplash License",
+  "page": "https://unsplash.com/@gardpro",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.1,
+   0.1,
+   0.9,
+   1
+  ]
+ },
+ "plank": {
+  "file": "big/plank1.jpg",
+  "title": "Планка на предплечьях",
+  "by": "silverkblack, Unsplash",
+  "licence": "Unsplash License",
+  "page": "https://unsplash.com/@silverkblack",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.25,
+   0.25,
+   0.95,
+   0.95
+  ]
+ },
+ "pullup": {
+  "file": "big/pull1.jpg",
+  "title": "Подтягивания на улице",
+  "by": "silverkblack, Unsplash",
+  "licence": "Unsplash License",
+  "page": "https://unsplash.com/@silverkblack",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.2,
+   0.05,
+   0.85,
+   1
+  ]
+ },
+ "squat": {
+  "file": "big/squat3.jpg",
+  "title": "Приседание",
+  "by": "lulusphotography, Unsplash",
+  "licence": "Unsplash License",
+  "page": "https://unsplash.com/@lulusphotography",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.2,
+   0.05,
+   0.8,
+   1
+  ]
+ },
+ "lunge": {
+  "file": "big/squat1.jpg",
+  "title": "Выпад",
+  "by": "silverkblack, Unsplash",
+  "licence": "Unsplash License",
+  "page": "https://unsplash.com/@silverkblack",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.15,
+   0.05,
+   0.8,
+   1
+  ]
+ },
+ "dips": {
+  "file": "big/dips1.jpg",
+  "title": "Отжимания на брусьях",
+  "by": "silverkblack, Unsplash",
+  "licence": "Unsplash License",
+  "page": "https://unsplash.com/@silverkblack",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.2,
+   0.1,
+   0.85,
+   1
+  ]
+ },
+ "abs": {
+  "file": "big/abs1.jpg",
+  "title": "Подъём корпуса",
+  "by": "jonathanborba, Unsplash",
+  "licence": "Unsplash License",
+  "page": "https://unsplash.com/@jonathanborba",
+  "box": [
+   0,
+   0.05,
+   1,
+   1
+  ],
+  "small": [
+   0.1,
+   0.2,
+   0.95,
+   0.95
+  ]
+ },
+ "rope": {
+  "file": "big/rope2.jpg",
+  "title": "Прыжки со скакалкой",
+  "by": "element5digital, Unsplash",
+  "licence": "Unsplash License",
+  "page": "https://unsplash.com/@element5digital",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.25,
+   0.1,
+   0.7,
+   1
+  ]
+ },
+ "run": {
+  "file": "big/run1.jpg",
+  "title": "Бег на стадионе",
+  "by": "lazywhiskey, Unsplash",
+  "licence": "Unsplash License",
+  "page": "https://unsplash.com/@lazywhiskey",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.45,
+   0.1,
+   1,
+   1
+  ]
+ },
+ "sprint": {
+  "file": "big/run4.jpg",
+  "title": "Спринт",
+  "by": "jeshan_simpson_photography, Unsplash",
+  "licence": "Unsplash License",
+  "page": "https://unsplash.com/@jeshan_simpson_photography",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.2,
+   0.15,
+   0.95,
+   1
+  ]
+ },
+ "target": {
+  "file": "big/shoot3.jpg",
+  "title": "Мишени на стрельбище",
+  "by": "robinmikalsen, Unsplash",
+  "licence": "Unsplash License",
+  "page": "https://unsplash.com/@robinmikalsen",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.1,
+   0.0,
+   0.8,
+   1
+  ]
+ },
+ "shooting": {
+  "file": "big/shoot2.jpg",
+  "title": "Соревнования по стрельбе",
+  "by": "omar_abozeid, Unsplash",
+  "licence": "Unsplash License",
+  "page": "https://unsplash.com/@omar_abozeid",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.1,
+   0.1,
+   1,
+   1
+  ]
+ },
+ "balance": {
+  "file": "big/sq5.jpg",
+  "title": "Растяжка на турнике",
+  "by": "silverkblack, Unsplash",
+  "licence": "Unsplash License",
+  "page": "https://unsplash.com/@silverkblack",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.05,
+   0.0,
+   0.75,
+   1
+  ]
+ },
+ "circuit": {
+  "file": "big/box1.jpg",
+  "title": "Разминка на улице",
+  "by": "silverkblack, Unsplash",
+  "licence": "Unsplash License",
+  "page": "https://unsplash.com/@silverkblack",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.1,
+   0.1,
+   0.7,
+   1
+  ]
+ },
+ "firstaid": {
+  "file": "big/cpr1.jpg",
+  "title": "Занятие по первой помощи",
+  "by": "dropfastcollective, Unsplash",
+  "licence": "Unsplash License",
+  "page": "https://unsplash.com/@dropfastcollective",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.1,
+   0.0,
+   0.9,
+   1
+  ]
+ },
+ "cuffs": {
+  "file": "big/cuffs1.jpg",
+  "title": "Наручники",
+  "by": "mengmengniu, Unsplash",
+  "licence": "Unsplash License",
+  "page": "https://unsplash.com/@mengmengniu",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.1,
+   0.15,
+   0.75,
+   0.95
+  ]
+ },
+ "laptop": {
+  "file": "big/lap1.jpg",
+  "title": "Работа за ноутбуком",
+  "by": "kaitlynbaker, Unsplash",
+  "licence": "Unsplash License",
+  "page": "https://unsplash.com/@kaitlynbaker",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.0,
+   0.1,
+   0.9,
+   1
+  ]
+ },
+ "astana": {
+  "file": "big/as1.jpg",
+  "title": "Астана, Байтерек",
+  "by": "vikhesse, Unsplash",
+  "licence": "Unsplash License",
+  "page": "https://unsplash.com/@vikhesse",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.15,
+   0.05,
+   0.9,
+   1
+  ],
+  "width": 1920,
+  "q": 80
+ },
+ "almaty": {
+  "file": "big/as6.jpg",
+  "title": "Алматы и Заилийский Алатау",
+  "by": "ilyas_d, Unsplash",
+  "licence": "Unsplash License",
+  "page": "https://unsplash.com/@ilyas_d",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.1,
+   0.1,
+   0.9,
+   1
+  ],
+  "width": 1920,
+  "q": 80
+ },
+ "mountains": {
+  "file": "big/kz1.jpg",
+  "title": "Горы Казахстана",
+  "by": "artegr, Unsplash",
+  "licence": "Unsplash License",
+  "page": "https://unsplash.com/@artegr",
+  "box": [
+   0,
+   0,
+   1,
+   1
+  ],
+  "small": [
+   0.1,
+   0.0,
+   0.9,
+   1
+  ],
+  "width": 1920,
+  "q": 80
+ },
+ "medals": {
+  "title": "Медали и знаки МВД",
+  "by": "Kei и другие участники Викисклада",
+  "licence": "Общественное достояние",
+  "page": "https://commons.wikimedia.org/wiki/Category:Medals_of_Interior_ministry_(Kazakhstan)"
+ }
+}

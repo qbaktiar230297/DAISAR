@@ -97,6 +97,13 @@ export class TimeWindow {
   clear() { this.items.length = 0; }
   get values() { return this.items.map(i => i[1]); }
   get span() { return this.items.length > 1 ? this.items[this.items.length - 1][0] - this.items[0][0] : 0; }
-  range() { return calculateRangeOfMotion(this.values).range; }
+  /** Размах. trim — какую долю крайних значений отбросить с каждой стороны, чтобы его не раздували одиночные сбойные кадры. */
+  range(trim = 0) { const list = this.values.sort((a, b) => a - b), cut = Math.floor(list.length * trim); return list.length ? list[list.length - 1 - cut] - list[cut] : 0; }
   get length() { return this.items.length; }
+}
+
+/** Квадратичная модель из scripts/train-*.py: веса и границы признаков записаны числами, библиотеки не нужны. */
+export function quadratic({ mean: center, scale, low, high, bias, terms }, values) {
+  const z = values.map((v, i) => (clamp(v, low[i], high[i]) - center[i]) / scale[i]);
+  return terms.reduce((sum, [a, b, weight]) => sum + (weight === undefined ? b * z[a] : weight * z[a] * z[b]), bias);
 }

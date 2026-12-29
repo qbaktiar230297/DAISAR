@@ -8,6 +8,9 @@ import { isNum, clamp, calculateRangeOfMotion } from '../math.js';
 export const LEVEL = { ok: 'ok', info: 'info', warn: 'warn', error: 'error' };
 
 /** Отслеживание «человек в кадре с видимыми ключевыми суставами» с аннулированием цикла и повторной фиксацией. */
+/** Причины отказа, при которых движение всё же было повтором, только неполным. */
+const PARTIAL = new Set(['depth', 'height', 'range']);
+
 export class TrackingGate {
   constructor({ cycleInvalidateMs, relockMs, maxFrameGapMs }) { Object.assign(this, { cycleInvalidateMs, relockMs, maxFrameGapMs }); this.reset(); }
   reset() { this.lostSince = null; this.okSince = null; this.invalidated = false; this.lastT = null; this.relocking = false; }
@@ -40,7 +43,7 @@ export class TrackingGate {
 
 export class BaseAnalyzer {
   constructor(exerciseId, { mode = 'standard', variant = null, overrides = {}, tracking = {} } = {}) {
-    this.exerciseId = exerciseId; this.mode = mode; this.variant = variant; this.overrides = overrides;
+    this.exerciseId = exerciseId; this.mode = mode; this.partial = 0; this.variant = variant; this.overrides = overrides;
     this.tcfg = { ...TRACKING, ...tracking };
     this.cfg = this.buildConfig();
     this.smoother = new LandmarkSmoother(this.tcfg.smoothing);
@@ -72,14 +75,14 @@ export class BaseAnalyzer {
   }
 
   // ---- калибровка пробным движением (не попадает в счётчик) ----
-  startCalibration() { this.calib = { values: [], active: true }; this.resetCycle(); }
+  startCalibration() { this.calib = { values: [], poses: [], active: true }; this.resetCycle(); }
   finishCalibration() {
     const c = this.calib; this.calib = null;
     if (!c) return { applied: false, reason: 'Калибровка не запускалась' };
     const rom = calculateRangeOfMotion(c.values);
     this.resetCycle(); this.gate.forceRelock();
     if (rom.n < 10) return { applied: false, reason: 'Пробное движение не обнаружено — оставлены стандартные пороги', ...rom };
-    return { ...this.adapt(rom), ...rom };
+    return { ...this.adapt(rom, c.poses), ...rom };
   }
   get calibrating() { return !!this.calib?.active; }
 
@@ -91,7 +94,7 @@ export class BaseAnalyzer {
     if (rom.range < need) return { applied: false, reason: `Слишком малая амплитуда (${Math.round(rom.range)}°, нужно от ${need}°) — оставлены стандартные пороги` };
     const low = clamp(rom.min + 0.25 * rom.range, lim.bottom[0], lim.bottom[1]);
     const high = clamp(rom.max - 0.12 * rom.range, lim.top[0], lim.top[1]);
-    this.overrides = { ...this.overrides, [k.low]: low, [k.lowExit]: low + (k.lowGap ?? 14), [k.high]: high, [k.highExit]: high - (k.highGap ?? 10) };
+    this.overrides = { ...this.overrides, ...(k.low && { [k.low]: low, [k.lowExit]: low + (k.lowGap ?? 14) }), [k.high]: high, [k.highExit]: high - (k.highGap ?? 10) };
     this.cfg = this.buildConfig();
     return { applied: true, low: Math.round(low), high: Math.round(high) };
   }
@@ -125,6 +128,7 @@ export class BaseAnalyzer {
     this.quality = 'ok'; this.qualityUntil = t + 600;
   }
   fail(t, code, text, extra = {}) {
+    if (this.mode === 'free' && PARTIAL.has(code)) { this.partial++; this.count(t, { ...extra, partial: code }); this.say(code, text, LEVEL.warn, { cooldownMs: 6000, priority: 1 }); return; }
     this.attempts++;
     this.repLog.push({ n: null, failed: true, t, reason: code, ...extra });
     this.say(code, text, LEVEL.error, { cooldownMs: 1800, priority: 2 });
@@ -168,7 +172,7 @@ export class BaseAnalyzer {
     }
     this.notValidSince = null;
     if (this.calib?.active) {
-      if (isNum(m.primary)) this.calib.values.push(m.primary);
+      if (isNum(m.primary)) { this.calib.values.push(m.primary); this.calib.poses.push(m); }
       return this.result('calibrating', g.state, pose, 'Выполните одно пробное движение');
     }
     this.step(m, t);

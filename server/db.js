@@ -42,6 +42,21 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at INTEGER NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS two_factor (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  secret TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 0,
+  recovery TEXT NOT NULL DEFAULT '[]',
+  last_step INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS two_factor_tickets (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  remember INTEGER NOT NULL DEFAULT 0,
+  expires_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS sign_in_devices (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   device_hash TEXT NOT NULL,
@@ -364,6 +379,7 @@ const workoutCols = new Set(db.prepare('PRAGMA table_info(workouts)').all().map(
 if (!workoutCols.has('pose_model')) db.exec('ALTER TABLE workouts ADD COLUMN pose_model TEXT');
 if (!workoutCols.has('vision_stats')) db.exec('ALTER TABLE workouts ADD COLUMN vision_stats TEXT');
 if (!workoutCols.has('origin')) db.exec("ALTER TABLE workouts ADD COLUMN origin TEXT NOT NULL DEFAULT 'live'");
+for (const [name, type] of [['set_key', 'TEXT'], ['set_no', 'INTEGER'], ['misses', 'TEXT']]) if (!workoutCols.has(name)) db.exec(`ALTER TABLE workouts ADD COLUMN ${name} ${type}`);
 // Добавочный ключ повторной отправки. Старые итоговые записи сохраняют NULL.
 db.exec('BEGIN IMMEDIATE');
 try {

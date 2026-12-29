@@ -1,5 +1,6 @@
 // Проверка готовности камеры перед тренировкой: виден ли человек, помещаются ли нужные части тела, достаточна ли уверенность.
 import { Pose, LM, pickSide, sideGroup } from './pose.js';
+import { distance } from './math.js';
 import { EXERCISES, TRACKING } from './config.js';
 
 const NEED = {
@@ -11,6 +12,12 @@ const NEED = {
 };
 const EDGE = 0.015;
 
+/** Человек повёрнут к камере лицом или по диагонали: плечи на картинке широкие по сравнению с корпусом. */
+function facesCamera(pose) {
+  const left = pose.pt(LM.L_SHOULDER), right = pose.pt(LM.R_SHOULDER), torso = pose.torsoLength(0.3);
+  return !!left && !!right && !!torso && distance({ x: left.x, y: left.y }, { x: right.x, y: right.y }) >= 0.5 * torso;
+}
+
 /** frame — как у анализаторов. Возвращает { person, ready, items:[{id,label,ok}], message, level }. */
 export function checkReadiness(frame, exerciseId, { minVis = TRACKING.minVisibility } = {}) {
   const def = EXERCISES[exerciseId];
@@ -19,7 +26,7 @@ export function checkReadiness(frame, exerciseId, { minVis = TRACKING.minVisibil
   const pose = new Pose(frame, minVis);
   const items = [];
   let outOfFrame = false, confSum = 0, confN = 0;
-  for (const key of def.need) {
+  for (const key of def.needFacing && facesCamera(pose) ? def.needFacing : def.need) {
     if (key === 'head') { const ok = pose.inFrame(LM.NOSE); items.push({ id: key, label: 'Голова', ok, miss: 'Покажите голову' }); continue; }
     const n = NEED[key]; const side = pickSide(pose, n.ids, minVis);
     items.push({ id: key, label: n.label, ok: !!side, miss: n.miss });

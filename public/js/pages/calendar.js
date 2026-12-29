@@ -1,5 +1,5 @@
 import { get } from '../api.js';
-import { icon, esc, pageHeader, empty, actions } from '../ui.js';
+import { icon, esc, pageHeader, empty, actions, dateTile } from '../ui.js';
 
 const KIND = {
   task: ['Задача', 'list-checks', 'blue'], plan: ['Цель плана', 'folder-check', 'green'],
@@ -33,13 +33,13 @@ export async function render({ root, query, alive }) {
       const kinds = [...new Set(list.map(i => i.kind))];
       const current = ds === todayStr();
       cells.push(`<button type="button" class="cal-cell ${current ? 'today' : ''} ${ds === selected ? 'sel' : ''} ${list.length ? 'has' : ''}" data-act="day" data-d="${ds}" ${current ? 'aria-current="date"' : ''} aria-pressed="${ds === selected}" aria-label="${dayFormat.format(new Date(y, m - 1, d))}, событий: ${list.length}">
-        <b>${d}</b><span class="dots" aria-hidden="true">${kinds.map(k => `<i class="k-${k}"></i>`).join('')}</span></button>`);
+        <b>${d}</b>${list.slice(0, 2).map(i => `<span class="cal-chip k-${i.kind}" aria-hidden="true">${esc(i.title)}</span>`).join('')}${list.length > 2 ? `<span class="cal-more" aria-hidden="true">ещё ${list.length - 2}</span>` : ''}<span class="dots" aria-hidden="true">${kinds.map(k => `<i class="k-${k}"></i>`).join('')}</span></button>`);
     }
     const dayItems = byDay[selected] || [];
     const selDate = new Date(`${selected}T00:00:00`);
     const dayTitle = Number.isNaN(selDate.getTime()) ? '' : dayFormat.format(selDate);
     const dayWeek = selDate.toLocaleDateString('ru-RU', { weekday: 'long' });
-    const itemHTML = (it, showDate = false) => `<a class="li cal-item" href="${esc(it.link)}">${showDate ? `<time class="agenda-item-date" datetime="${esc(it.date)}">${it.date.slice(8)}.${it.date.slice(5, 7)}</time>` : `<span class="agenda-item-icon">${icon(KIND[it.kind][1], 16)}</span>`}
+    const itemHTML = (it, showDate = false) => `<a class="li cal-item" href="${esc(it.link)}">${showDate ? dateTile(it.date) : `<span class="agenda-item-icon k-${it.kind}">${icon(KIND[it.kind][1], 20)}</span>`}
       <span class="grow registry-identity"><strong>${esc(it.title)}</strong>
       <span>${KIND[it.kind][0]}${it.place ? ' · ' + esc(it.place) : ''}${it.kind === 'event' && it.joined ? ' · вы записаны' : ''}${it.high ? ' · высокий приоритет' : ''}${it.done ? ' · выполнено' : ''}</span></span>${icon('chevron-right', 16)}</a>`;
     const upcoming = items.filter(i => i.date >= todayStr() && !i.done).slice(0, 8);
@@ -56,7 +56,7 @@ export async function render({ root, query, alive }) {
         </section>
         <aside class="calendar-agenda" aria-label="Расписание">
           <section class="work-frame agenda-selected" aria-labelledby="agenda-date">
-            <header><div><h2 id="agenda-date">${dayTitle}</h2><span>${dayWeek}</span></div></header>
+            <header><strong aria-hidden="true">${Number.isNaN(selDate.getTime()) ? '' : selDate.getDate()}</strong><div><h2 id="agenda-date"><span class="sr">${selDate.getDate()} </span>${dayTitle.replace(/^\d+\s/, '')}</h2><span>${dayWeek}</span></div></header>
             ${dayItems.length ? dayItems.map(it => itemHTML(it)).join('') : empty('calendar', 'На этот день ничего не запланировано')}
           </section>
           <div class="sect-title"><span>Ближайшее в этом месяце</span></div>

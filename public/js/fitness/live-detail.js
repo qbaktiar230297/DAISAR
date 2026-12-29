@@ -51,7 +51,8 @@ function paintSnapshot(preview, source, region, points, mirrored) {
   preview.classList.remove('hidden');
 }
 
-export function mountLiveDetail(host, video, { alive, getFrame, isMirrored }) {
+/** getImage() — картинка, в координатах которой работает распознавание: видео камеры или вид спортсмена из панорамы. */
+export function mountLiveDetail(host, getImage, { alive, getFrame, isMirrored }) {
   const supported = !!(globalThis.Worker && globalThis.OffscreenCanvas && globalThis.createImageBitmap);
   host.innerHTML = `<h2>Детальный кадр · RTMW-x</h2>
     <p class="small muted">До 133 ориентиров тела, кистей, стоп и лица. Первый запуск загружает 369 МБ. Снимок остаётся в браузере до выключения камеры.</p>
@@ -109,17 +110,18 @@ export function mountLiveDetail(host, video, { alive, getFrame, isMirrored }) {
     if (!alive() || !available || busy) return;
     const frame = getFrame();
     const region = frame && performance.now() - frame.t <= FRESH_MS ? detailRegion(frame) : null;
-    if (!region || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+    const image = region && getImage();
+    if (!image || image.readyState < 2 || !image.videoWidth || !image.videoHeight) {
       message('no-pose', 'Встаньте в кадр один. Отойдите, чтобы были видны плечи, таз и конечности, затем повторите.');
       return;
     }
     releaseFrame();
     take.textContent = 'Повторить кадр';
     const marker = ++revision;
-    const scale = Math.min(1, CAPTURE_EDGE / Math.max(video.videoWidth, video.videoHeight));
+    const scale = Math.min(1, CAPTURE_EDGE / Math.max(image.videoWidth, image.videoHeight));
     source = document.createElement('canvas');
-    source.width = Math.round(video.videoWidth * scale);
-    source.height = Math.round(video.videoHeight * scale);
+    source.width = Math.round(image.videoWidth * scale);
+    source.height = Math.round(image.videoHeight * scale);
     const moveFocus = document.activeElement === take;
     busy = true;
     updateButtons();
@@ -131,7 +133,7 @@ export function mountLiveDetail(host, video, { alive, getFrame, isMirrored }) {
       message('timeout', 'Разбор занимает слишком много времени. Повторите на более мощном устройстве.');
     }, JOB_TIMEOUT_MS);
     try {
-      source.getContext('2d').drawImage(video, 0, 0, source.width, source.height);
+      source.getContext('2d').drawImage(image, 0, 0, source.width, source.height);
       const capturedAt = new Date();
       const mirrored = isMirrored();
       const points = await client.run(source, { region });

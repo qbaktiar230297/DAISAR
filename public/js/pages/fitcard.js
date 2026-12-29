@@ -1,7 +1,7 @@
 // Физическая карта: итоговые результаты нормативов с источником и сроком годности, подсказка «что нужно до следующей оценки»,
 // и очередь зачётов для руководителей и кадровой службы.
 import { get, post, del } from '../api.js';
-import { icon, esc, pageHeader, actions, modal, toast, empty, field, readForm, showFieldError, clearErrors, confirmDialog, fmtDate, timeAgo, avatar, gradeClass } from '../ui.js';
+import { icon, esc, pageHeader, actions, modal, toast, empty, field, readForm, showFieldError, clearErrors, confirmDialog, fmtDate, timeAgo, avatar, gradeClass, art, EX_ART } from '../ui.js';
 import { drawTarget } from '../shoot/draw.js';
 
 const VALID_TXT = (v) => (v.state === 'none' ? '' : v.state === 'expired' ? `Срок истёк ${Math.abs(v.days_left)} дн. назад` : v.days_left === 0 ? 'Истекает сегодня' : v.state === 'soon' ? `Истекает через ${v.days_left} дн.` : `Действует ещё ${v.days_left} дн.`);
@@ -28,10 +28,10 @@ export async function render({ root, params, alive }) {
   const c = r.card, mine = r.me;
   const hasResults = c.items.some(item => !item.scan && item.current);
   const gradeTxt = hasResults ? c.grade : '';
-  const itemHTML = (i) => {
+  const itemHTML = i => {
     const cur = i.current;
     return `<article class="fc-item">
-      <div class="row between"><div><h3 class="fc-title">${esc(i.title)}</h3><div class="tiny muted">${esc(i.hint || '')}</div></div>${cur ? `<span class="${gradeClass(cur.grade)}">${esc(cur.grade || '—')}</span>` : ''}</div>
+      <div class="as-fc-top"><div><h3 class="fc-title">${esc(i.title)}</h3><p>${esc(i.hint || '')}</p>${cur ? `<span class="as-grade ${gradeClass(cur.grade)}">${esc(cur.grade || '—')}</span>` : ''}</div>${art(EX_ART[i.id] ?? 'timer')}</div>
       <dl class="training-comparison fc-comparison">
         <div><dt>Факт</dt><dd>${cur ? esc(cur.display) : '—'}</dd><span class="muted small">${cur ? fmtDate(cur.created_at) : 'Нет зачтённого результата'}</span></div>
         <div><dt>Следующий порог</dt><dd>${i.need ? esc(i.need.display) : '—'}</dd><span class="muted small">${i.need ? esc(i.need.grade) : 'Достигнута высшая оценка'}</span></div>
@@ -46,12 +46,11 @@ export async function render({ root, params, alive }) {
   };
   root.innerHTML = `<div class="page wide training-workspace training-fitcard">${pageHeader({ title: mine ? 'Физическая карта' : `Физическая карта: ${c.user.full_name}`, sub: 'Нормативы, источник и срок действия результатов', back: mine ? '#/profile' : `#/u/${c.user.id}`,
     right: mine ? `<a class="btn sm primary" href="#/fitness">Тренировки по камере</a>` : '' })}
-    <div class="training-frame fc-sum"><dl class="training-comparison" aria-label="Состояние нормативов">
-      <div><dt>Спортивная оценка</dt><dd class="training-grade ${gradeClass(gradeTxt)}">${esc(gradeTxt || '—')}</dd><span class="muted small">${hasResults ? `${c.sport_pct}% шкалы` : 'Нет зачтённых результатов'}</span></div>
-      <div><dt>Спортивных нормативов сдано</dt><dd>${c.passed} / ${c.total}</dd><span class="muted small">Действующих записей по всем видам: ${c.valid_count}</span></div>
-    </dl>
-      <p class="small muted training-summary-note">Результаты «По камере» — предварительная оценка. Зачёт подтверждает руководитель или кадровая служба.${r.can_review ? ' Вы можете подтверждать результаты этого сотрудника в разделе «Зачёты».' : ''}</p></div>
-    <section aria-labelledby="fc-norms"><h2 class="training-list-title" id="fc-norms">Нормативы</h2><div class="training-frame training-matrix training-fc-matrix">${c.items.map(itemHTML).join('')}</div></section></div>`;
+    <div class="as-week"><div class="as-week-copy"><h2>Состояние нормативов</h2><p>Результаты «По камере» — предварительная оценка. Зачёт подтверждает руководитель или кадровая служба.${r.can_review ? ' Вы можете подтверждать результаты этого сотрудника в разделе «Зачёты».' : ''}</p></div>
+      <div class="as-stat as-fill-sky"><strong class="is-word">${esc(gradeTxt || '—')}</strong><span>${hasResults ? `Спортивная оценка, ${c.sport_pct}% шкалы` : 'Нет зачтённых результатов'}</span></div>
+      <div class="as-stat as-fill-sun"><strong>${c.passed} из ${c.total}</strong><span>Спортивных нормативов сдано</span></div>
+      <div class="as-stat as-fill-kant"><strong>${c.valid_count}</strong><span>Действующих записей</span></div></div>
+    <section aria-labelledby="fc-norms"><h2 class="as-h2" id="fc-norms">Нормативы</h2><div class="training-frame training-matrix training-fc-matrix">${c.items.map(itemHTML).join('')}</div></section></div>`;
   actions(root, {
     hist: (b) => {
       const closed = root.querySelector(`#h-${b.dataset.id}`).classList.toggle('hidden');

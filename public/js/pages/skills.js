@@ -1,15 +1,13 @@
 import { get, post, patch, del } from '../api.js';
 import { state } from '../state.js';
 import { ring, mdLite } from '../fx.js';
-import {
-  icon, esc, pageHeader, progress, empty, actions, modal, field, readForm, bindClearOnInput, toast, debounce, gradeClass, fmtDate, pctColor,
-} from '../ui.js';
+import { boards } from '../insignia.js';
+import { icon, esc, pageHeader, progress, empty, actions, modal, field, readForm, bindClearOnInput, toast, debounce, gradeClass, art } from '../ui.js';
 
-const COLORS = { sport: '#45e0a5', tests: '#5aa7ff', shooting: '#f6c765', interview: '#a98bff' };
-const TXT = { sport: 'c-green', tests: 'c-blue', shooting: 'c-gold', interview: 'c-purple' };
+const LOOK = { sport: 'dumbbell', tests: 'test', shooting: 'target', interview: 'chat' };
 
-function row(color, name, val, grade, none = false) {
-  return `<div class="srow ${none ? 'none' : ''}"><span class="dot" style="background:${color}"></span><span class="ellipsis">${esc(name)}</span><span class="val">${val}</span><span class="gr ${gradeClass(grade)}">${esc(grade || '—')}</span></div>`;
+function row(name, val, grade, none = false) {
+  return `<div class="srow ${none ? 'none' : ''}"><span class="ellipsis">${esc(name)}</span><span class="val">${val}</span><span class="gr ${gradeClass(grade)}">${esc(grade || '—')}</span></div>`;
 }
 
 export async function render({ root, query, alive }) {
@@ -24,33 +22,33 @@ export async function render({ root, query, alive }) {
   }
   const s = r.skills;
 
-  const card = (key, title, ic, pct, inner, footer = '') => `<section class="card skill-card"><div class="head"><span class="sic ${TXT[key]}">${icon(ic, 28)}</span>
-      <div class="grow"><div class="nm"><span>${title}</span><span class="pct ${TXT[key]}">${pct == null ? '—' : pct}${pct == null ? '' : '<small>%</small>'}</span></div>${progress(pct ?? 0, { sport: 'green', tests: '', shooting: 'gold', interview: 'purple' }[key])}</div></div>
+  const card = (key, title, pct, inner, footer = '') => `<section class="card skill-card"><div class="as-fc-top"><div><h2>${title}</h2><p class="as-big"><strong>${pct ?? '—'}</strong>${pct == null ? '' : '%'}</p>${progress(pct ?? 0)}</div>${art(LOOK[key])}</div>
       <div class="srows">${inner}</div>${footer}</section>`;
 
   const sportRows = s.sport.items.map(i => {
     const val = i.value == null ? '<small>не сдавал(а)</small>' : i.input === 'reps' ? `${i.value} <small>/ ${i.target}</small>` : esc(i.display);
-    return row(COLORS.sport, i.title, val, i.value == null ? 'Не сдан' : i.grade, i.value == null);
+    return row(i.title, val, i.value == null ? 'Не сдан' : i.grade, i.value == null);
   }).join('');
-  const testRows = s.tests.items.map(i => row(COLORS.tests, i.title, i.score == null ? '<small>не проходил(а)</small>' : `${i.score} <small>/ ${i.total}</small>`, i.score == null ? 'Не сдан' : i.grade, i.score == null)).join('');
+  const testRows = s.tests.items.map(i => row(i.title, i.score == null ? '<small>не проходил(а)</small>' : `${i.score} <small>/ ${i.total}</small>`, i.score == null ? 'Не сдан' : i.grade, i.score == null)).join('');
   const sh = s.shooting.items[0];
-  const shootRows = row(COLORS.shooting, sh.title, sh.value == null ? '<small>не сдавал(а)</small>' : `${sh.value} <small>/ ${sh.target}</small>`, sh.value == null ? 'Не сдан' : sh.grade, sh.value == null)
-    + `<div class="srow"><span></span><span>Оценка</span><span></span><span class="gr ${gradeClass(sh.grade)}">${sh.grade || '—'}</span></div>`;
-  const intRows = `<div class="srow"><span class="dot" style="background:${COLORS.interview}"></span><span>Оценка</span><span></span><span class="gr ${gradeClass(s.interview.grade)}">${s.interview.grade || 'Ожидает'}</span></div>${s.interview.note ? `<div class="srow" style="display:block"><span class="muted small">${esc(s.interview.note)}</span></div>` : ''}`;
+  const shootRows = row(sh.title, sh.value == null ? '<small>не сдавал(а)</small>' : `${sh.value} <small>/ ${sh.target}</small>`, sh.value == null ? 'Не сдан' : sh.grade, sh.value == null)
+    + `<div class="srow"><span>Оценка</span><span></span><span class="gr ${gradeClass(sh.grade)}">${sh.grade || '—'}</span></div>`;
+  const intRows = `<div class="srow"><span>Оценка</span><span></span><span class="gr ${gradeClass(s.interview.grade)}">${s.interview.grade || 'Ожидает'}</span></div>${s.interview.note ? `<div class="srow" style="display:block"><span class="muted small">${esc(s.interview.note)}</span></div>` : ''}`;
   const foot = (href, label) => (isMe ? `<a class="btn sm block mt12" href="${href}">${label}</a>` : '');
 
   root.innerHTML = `<div class="page workspace-secondary skills-page">${pageHeader({ title: 'Профессиональные навыки', sub: isMe ? '' : r.owner.full_name, back, right: `<button class="iconbtn" data-act="info" aria-label="Как считается">${icon('info', 20)}</button>` })}
-    <div class="card score-card mb12">${ring({ pct: s.level * 10, size: 128, value: s.level.toFixed(1), sub: 'из 10' })}
-      <div class="mini"><div class="muted small" style="font-weight:600">Уровень профессионализма</div>
-        <div class="r"><span>Проф. навыки</span><span class="progress green"><i style="width:${s.professional}%"></i></span><b>${s.professional}%</b></div>
-        <div class="r"><span>Служебные</span><span class="progress"><i style="width:${s.service.pct ?? 0}%"></i></span><b>${s.service.pct ?? '—'}${s.service.pct == null ? '' : '%'}</b></div>
-        <div class="r"><span>Доп. навыки</span><span class="progress gold"><i style="width:${s.extra.pct}%"></i></span><b>${s.extra.pct}%</b></div></div></div>
+    <section class="as-card as-fill-sky as-score" aria-label="Уровень профессионализма">${ring({ pct: s.level * 10, size: 190, stroke: 18, value: s.level.toFixed(1).replace('.', ','), sub: 'из 10' })}
+      <div class="as-score-bars"><h2>Уровень профессионализма</h2><dl>
+        <div class="as-bar"><dt>Профессиональные навыки</dt><dd>${s.professional}%</dd><i><b style="width:${s.professional}%"></b></i></div>
+        <div class="as-bar"><dt>Служебные показатели</dt><dd>${s.service.pct == null ? '—' : `${s.service.pct}%`}</dd><i><b style="width:${s.service.pct ?? 0}%"></b></i></div>
+        <div class="as-bar"><dt>Дополнительные навыки</dt><dd>${s.extra.pct}%</dd><i><b style="width:${s.extra.pct}%"></b></i></div></dl></div>
+      ${boards(isMe ? state.me.rank : r.owner.rank, { kind: 'parade' })}</section>
     <div class="desk-2"><div class="col gap14">
-      ${card('sport', 'Результаты по спорту', 'footprints', s.sport.pct, sportRows, foot('#/prep/sport', `${icon('dumbbell', 16)} Сдать норматив`))}
-      ${card('tests', 'Результаты по тестам', 'brain', s.tests.pct, testRows, foot('#/prep/tests', `${icon('file-check', 16)} Пройти тест`))}
+      ${card('sport', 'Спорт', s.sport.pct, sportRows, foot('#/prep/sport', `${icon('dumbbell', 16)} Сдать норматив`))}
+      ${card('tests', 'Тесты', s.tests.pct, testRows, foot('#/prep/tests', `${icon('file-check', 16)} Пройти тест`))}
     </div><div class="col gap14">
-      ${card('shooting', 'Результаты по стрельбе', 'crosshair', s.shooting.pct, shootRows, foot('#/prep/shooting', `${icon('crosshair', 16)} Ввести результат`))}
-      ${card('interview', 'Результаты собеседования', 'user-round', s.interview.pct, intRows)}
+      ${card('shooting', 'Стрельба', s.shooting.pct, shootRows, foot('#/prep/shooting', `${icon('crosshair', 16)} Ввести результат`))}
+      ${card('interview', 'Собеседование', s.interview.pct, intRows)}
       <section class="card"><div class="row between"><h3>Служебные показатели</h3><b class="c-blue" style="font-size:20px">${s.service.pct ?? '—'}${s.service.pct == null ? '' : '%'}</b></div>${progress(s.service.pct ?? 0)}
         <p class="muted small mt8">Выполнено задач: ${s.service.tasks.done} из ${s.service.tasks.total}.${s.service.pct == null ? ' Показатель появится после первых служебных задач.' : ''}</p>${isMe ? `<a class="btn sm block mt12" href="#/activity/tasks">${icon('list-checks', 16)} Мои задачи</a>` : ''}</section>
       ${isMe && state.config.ai ? `<section class="card ai-card"><h3>План подготовки от ИИ</h3><p class="small muted mt8">План на 7 дней по вашим показателям</p><button class="btn mt12" data-act="ai-plan">Составить план</button></section>` : ''}
@@ -83,7 +81,7 @@ export async function render({ root, query, alive }) {
     'del-skill': async (b) => { await del(`/api/extra-skills/${b.dataset.id}`); render({ root, query, alive }); },
     'add-skill': () => modal({
       title: 'Новый навык',
-      html: `<form class="form" novalidate>${field({ name: 'name', label: 'Навык', placeholder: 'Например: Английский язык', maxlength: 60 })}<div class="fgroup"><label>Уровень: <b id="lvv">50%</b></label><input type="range" name="level" min="0" max="100" step="5" value="50" style="width:100%;accent-color:#f6c765"></div></form>`,
+      html: `<form class="form" novalidate>${field({ name: 'name', label: 'Навык', placeholder: 'Например: Английский язык', maxlength: 60 })}<div class="fgroup"><label>Уровень: <b id="lvv">50%</b></label><input type="range" name="level" min="0" max="100" step="5" value="50" style="width:100%;accent-color:var(--sky)"></div></form>`,
       buttons: [{ label: 'Отмена', cls: 'ghost' }, { label: 'Добавить', cls: 'primary', onClick: async ({ body }) => {
         const v = readForm(body);
         if (v.name.trim().length < 2) { toast('Укажите название навыка', 'err'); return false; }

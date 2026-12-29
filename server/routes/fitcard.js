@@ -33,10 +33,8 @@ function valueForPct(ex, pct) {
   if (ex.lowerBetter) return ex.input === 'mmss' ? Math.floor(raw) : Math.floor(raw * 10) / 10;
   return ex.input === 'time' || ex.input === 'reps' ? Math.ceil(raw) : Math.ceil(raw * 10) / 10;
 }
-function nextGrade(pct) {
-  const steps = [['Удовлетворительно', THRESHOLDS.sat], ['Хорошо', THRESHOLDS.good], ['Отлично', THRESHOLDS.excellent]];
-  return steps.find(([, p]) => pct < p) || null;
-}
+const gradeSteps = () => [['Удовлетворительно', THRESHOLDS.sat], ['Хорошо', THRESHOLDS.good], ['Отлично', THRESHOLDS.excellent]];
+const nextGrade = pct => gradeSteps().find(([, p]) => pct < p) || null;
 
 function rowView(r, ex, includeReview = true) {
   const pct = Math.round(ex.pct(r.value));
@@ -70,6 +68,7 @@ function buildCard(target, includeReview) {
     return {
       id, title: ex.title, unit: ex.unit, input: ex.input, lowerBetter: !!ex.lowerBetter, ai: !!WORKOUT_NORM[id], scan: id === 'pistol', hint: ex.hint,
       current, best: best && best.id !== current?.id ? best : null, pending, need, validity,
+      marks: gradeSteps().map(([grade, pct]) => ({ grade, value: valueForPct(ex, pct), display: fmtValue(ex, valueForPct(ex, pct)) })),
       trend: accepted.slice(0, 10).reverse().map(r => ({ pct: r.pct, at: r.created_at })), history: rows,
     };
   });

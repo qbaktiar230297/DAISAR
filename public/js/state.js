@@ -33,7 +33,14 @@ export function paintCounters() {
 
 export async function refreshCounters() {
   if (!state.me) return;
-  try { state.counters = await get('/api/counters'); paintCounters(); } catch { /* не критично */ }
+  try {
+    const before = state.counted ? state.counters.notifications : Infinity;
+    state.counters = await get('/api/counters'); state.counted = true; paintCounters();
+    if (state.counters.notifications > before) { // пришло новое: колокольчик качнётся один раз
+      const bell = document.querySelector('.as-round[href="#/notifications"]');
+      bell?.classList.add('is-ringing'); setTimeout(() => bell?.classList.remove('is-ringing'), 1000);
+    }
+  } catch { /* не критично */ }
 }
 
 export const roleHome = { employee: 'Личный кабинет', candidate: 'Подготовка к службе', leader: 'Аналитика подразделения', veteran: 'Профиль и сообщество' };

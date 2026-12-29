@@ -3,17 +3,18 @@ import { all, get, run, tx, now } from '../db.js';
 import { bad, HttpError, intIn } from '../lib.js';
 
 export const WORKOUT_EXERCISES = ['pushups', 'squats', 'pullups', 'dips', 'abs', 'plank', 'rope', 'lunges', 'balance'];
-const MODES = ['standard', 'strict'];
+const MODES = ['free', 'standard', 'strict'];
 const VARIANTS = ['crunch', 'situp'];
 const POSE_MODELS = ['lite', 'full', 'heavy'];
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const FIELDS = ['exercise', 'variant', 'mode', 'reps', 'attempts', 'goal', 'duration_sec', 'started_at', 'pose_model', 'origin', 'vision_stats'];
+const FIELDS = ['exercise', 'variant', 'mode', 'reps', 'attempts', 'goal', 'duration_sec', 'started_at', 'pose_model', 'origin', 'vision_stats', 'set_key', 'set_no', 'misses'];
 const columns = FIELDS.join(', ');
 
 function row(workout) {
   const { id, created_at, client_workout_id } = workout;
   const summary = Object.fromEntries(FIELDS.map(field => [field, workout[field]]));
   summary.vision_stats = workout.vision_stats ? JSON.parse(workout.vision_stats) : null;
+  summary.misses = workout.misses ? JSON.parse(workout.misses) : null;
   return { id, created_at, ...summary, ...(client_workout_id ? { client_workout_id } : {}) };
 }
 
@@ -26,6 +27,14 @@ function movementStats(kind, stats, strict) {
   }
   return JSON.stringify(Object.fromEntries(Object.entries(keys).map(([key, cap]) =>
     [key, Math.round(intIn(stats[key] ?? 0, 0, cap, key))])));
+}
+
+/** Сколько повторов не засчитано по каждой причине: { depth: 2 }. */
+function missReasons(value) {
+  if (value == null) return null;
+  const entries = typeof value === 'object' && !Array.isArray(value) ? Object.entries(value) : null;
+  if (!entries || entries.length > 8 || entries.some(([code]) => !/^[a-z-]{2,20}$/.test(code))) throw bad('Недопустимые причины незачёта', 'misses');
+  return entries.length ? JSON.stringify(Object.fromEntries(entries.map(([code, count]) => [code, Math.round(intIn(count, 1, 1000, code))]))) : null;
 }
 
 function normalize(body, strict) {
@@ -46,7 +55,15 @@ function normalize(body, strict) {
     pose_model: POSE_MODELS.includes(body.pose_model) ? body.pose_model : null,
     origin: body.origin === 'video' ? 'video' : 'live',
     vision_stats: movementStats(exercise, body.vision_stats, strict),
+    set_key: body.set_key == null ? null : setKey(body.set_key), // общий ключ подходов одной тренировки
+    set_no: body.set_key == null ? null : intIn(body.set_no, 1, 20, 'Номер подхода'),
+    misses: missReasons(body.misses),
   };
+}
+
+function setKey(value) {
+  if (typeof value !== 'string' || !UUID_V4.test(value)) throw bad('Недопустимый ключ подходов', 'set_key');
+  return value;
 }
 
 function checkOwner(ctx, required) {

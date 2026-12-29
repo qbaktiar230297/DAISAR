@@ -1,5 +1,5 @@
 // Модель позы: индексы 33 точек MediaPipe Pose, пересчёт координат (с учётом соотношения сторон кадра) и проверка видимости.
-import { isNum, calculateAngle, distance, midpoint } from './math.js';
+import { isNum, calculateAngle, distance, mean, midpoint } from './math.js';
 
 export const LM = {
   NOSE: 0, L_EAR: 7, R_EAR: 8, MOUTH_L: 9, MOUTH_R: 10,
@@ -14,6 +14,29 @@ export const CONNECTIONS = [
 ];
 export const DRAW_POINTS = [0, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32];
 
+const MAIN = [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST, LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE];
+const TORSO = [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP];
+const seenAs = p => Math.min(p.visibility ?? 1, p.presence ?? 1);
+
+/** Размеры одного скелета на картинке: рамка видимых суставов, середина корпуса и средняя видимость. */
+function outline(points, aspect) {
+  const main = MAIN.map(i => points[i]), clear = main.filter(p => seenAs(p) >= .5), used = clear.length >= 3 ? clear : main;
+  const xs = used.map(p => p.x * aspect), ys = used.map(p => p.y), torso = TORSO.map(i => points[i]);
+  const box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  return { box, area: (box[2] - box[0]) * (box[3] - box[1]), size: Math.max(box[2] - box[0], box[3] - box[1]), seen: mean(main.map(seenAs)), x: mean(torso.map(p => p.x)) * aspect, y: mean(torso.map(p => p.y)) };
+}
+/** Один и тот же человек, найденный дважды: рамки накрывают друг друга, середины корпуса рядом. */
+function sameBody(a, b) {
+  const width = Math.min(a.box[2], b.box[2]) - Math.max(a.box[0], b.box[0]), height = Math.min(a.box[3], b.box[3]) - Math.max(a.box[1], b.box[1]);
+  return width > 0 && height > 0 && width * height >= .5 * Math.min(a.area, b.area) && Math.hypot(a.x - b.x, a.y - b.y) <= .5 * Math.max(a.size, b.size);
+}
+/** MediaPipe часто рисует второй скелет на том же человеке или на пустом полу. Такие «двойники» — не второй человек в кадре. */
+function realPeople(landmarks, indexes, aspect) {
+  const list = indexes.map(index => ({ index, ...outline(landmarks[index], aspect) })).sort((a, b) => b.seen - a.seen), real = [];
+  for (const one of list) if (!real.length || (one.seen >= .35 && !real.some(other => sameBody(one, other)))) real.push(one);
+  return real.map(one => one.index);
+}
+
 /** Преобразует результат MediaPipe (PoseLandmarkerResult) в «кадр»: общий формат для анализаторов и тестов. */
 export function toFrame(result, t, aspect = 1, region = [0, 0, 1, 1]) {
   const [left, top, width, height] = region;
@@ -27,9 +50,9 @@ export function toFrame(result, t, aspect = 1, region = [0, 0, 1, 1]) {
     });
     if (inZone) indexes.push(index);
   }
-  const candidates = indexes.length;
+  const people = indexes.length > 1 ? realPeople(result.landmarks, indexes, aspect) : indexes, candidates = people.length;
   if (candidates !== 1) return { t, aspect, candidates, lm: null, world: null };
-  const [index] = indexes;
+  const [index] = people;
   const lm = result.landmarks[index];
   const conv = (arr) => arr.map(p => ({ x: p.x, y: p.y, z: p.z, v: Math.min(isNum(p.visibility) ? p.visibility : 1, isNum(p.presence) ? p.presence : 1) }));
   const w = result.worldLandmarks?.[index];

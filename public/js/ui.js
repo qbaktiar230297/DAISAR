@@ -1,3 +1,4 @@
+import { poseOverlay } from './photo-poses.js';
 import { icon } from './icons.js';
 export { icon };
 
@@ -42,28 +43,103 @@ export function plural(n, one, few, many) {
 }
 
 // ---- Компоненты (HTML-строки) -----------------------------------------------
+/** Фото или цветной кружок с инициалами; цвет закреплён за человеком. */
 export function avatar(u, size = '') {
-  const px = { sm: 18, '': 22, lg: 40, xl: 56 }[size] ?? 22;
-  return `<span class="avatar ${size}">${u?.avatar_url ? `<img src="${esc(u.avatar_url)}" alt="" loading="lazy">` : icon('user-round', px)}</span>`;
+  if (u?.avatar_url) return `<span class="avatar ${size}"><img src="${esc(u.avatar_url)}" alt="" loading="lazy"></span>`;
+  const name = String(u?.full_name ?? '').trim();
+  const letters = name.split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
+  const tone = toneAt([...name].reduce((sum, char) => (sum * 31 + char.codePointAt(0)) % 9973, 7));
+  return `<span class="avatar ${size} tone-${tone}">${letters ? `<b aria-hidden="true">${esc(letters)}</b>` : icon('user-round', size === 'lg' || size === 'xl' ? 40 : 22)}</span>`;
 }
 export function progress(pct, color = '', lg = false, label = 'Прогресс') {
   const value = Math.max(0, Math.min(100, Number(pct) || 0));
   return `<div class="progress ${color} ${lg ? 'lg' : ''}" role="progressbar" aria-label="${esc(label)}" aria-valuenow="${value}" aria-valuemin="0" aria-valuemax="100"><i style="width:${value}%"></i></div>`;
 }
+/** Предмет или раздел → настоящая фотография из public/img/photo. Авторы и лицензии лежат в sources.json и показаны на странице «Источники». */
+const PHOTO = {
+  chart: 'traffic', course: 'lesson', test: 'lesson', folder: 'reception', tasks: 'reception', certificate: 'station', chat: 'operator', mail: 'operator', question: 'duty', loupe: 'duty', bell: 'duty',
+  briefcase: 'radio', radio: 'radio', cap: 'vest', box: 'drone', camera: 'monitor', blur: 'monitor', gear: 'traffic', key: 'patch', lock: 'laptop', badge: 'patch', idcard: 'patch', megaphone: 'briefing', people: 'hall', building: 'station',
+  law: 'government', gavel: 'ministry', calendar: 'patrol', medkit: 'firstaid', heart: 'run', medal: 'medals', trophy: 'medals', star: 'medals', veteran: 'medals', candidate: 'lesson', employee: 'traffic', leader: 'briefing', tripod: 'strength', pushup_up: 'strength', dumbbell: 'circuit', kettlebell: 'lunge', bars: 'dips', blocks: 'sprint', timer: 'run',
+};
+export const photoOf = name => PHOTO[name] ?? name;
+/** Фотография раздела или упражнения. Она украшает, поэтому для чтения с экрана пустая. small — для маленьких мест. */
+export const art = (name, cls = '', small = false) => `<img class="art3d ${cls}" src="/img/photo/${photoOf(name)}${small ? '-s' : ''}.webp" alt="" width="${small ? 240 : 1280}" height="${small ? 180 : 720}" loading="lazy" decoding="async">`;
+/** Линейный значок в спокойной плашке: для вкладок, заголовков карточек и пустых мест, где фотография была бы лишней. */
+const GLYPH = {
+  chart: 'chart-column', course: 'graduation-cap', test: 'clipboard-check', folder: 'folder-check', tasks: 'list-checks', certificate: 'file-badge', chat: 'message-square', mail: 'mail', question: 'circle-question-mark', loupe: 'search', bell: 'bell', briefcase: 'briefcase',
+  radio: 'smartphone', cap: 'shield', box: 'package', camera: 'camera', blur: 'eye-off', gear: 'settings', key: 'key-round', lock: 'lock', badge: 'badge-check', idcard: 'id-card', megaphone: 'megaphone', people: 'users', building: 'building-2', law: 'landmark', gavel: 'gavel', calendar: 'calendar-days',
+  medkit: 'heart-pulse', heart: 'heart-pulse', medal: 'medal', trophy: 'trophy', star: 'star', veteran: 'hand-heart', tripod: 'camera', dumbbell: 'dumbbell', target: 'target', timer: 'timer', faceid: 'scan-face', cuffs: 'shield-check', kettlebell: 'dumbbell',
+};
+export const glyph = (name, cls = '', size = 22) => `<span class="as-glyph ${cls}" aria-hidden="true">${icon(GLYPH[name] ?? 'shield', size)}</span>`;
+/** Снимок упражнения, на котором видно, как камера находит суставы и угол. */
+export const scan = (name, cls = '') => `<span class="as-scan ${name === 'faceid' ? 'is-face' : ''} ${cls}">${name === 'faceid' ? '' : art(name)}${poseOverlay(photoOf(name))}</span>`;
+/** Фотография упражнения (public/img/photo). */
+export const EX_ART = {
+  pushups: 'strength', plank: 'plank', pullups: 'pullup', squats: 'squat', dips: 'dips', abs: 'abs', crunch: 'abs', situp: 'abs',
+  rope: 'rope', lunges: 'lunge', balance: 'balance', circuit: 'circuit', sprint100: 'sprint', run1000: 'run', pistol: 'shooting',
+};
+const TONES = ['sky', 'sun', 'kant'];
+/** Цвет по порядку: небо, солнце, тюльпан. */
+export const toneAt = index => TONES[index % TONES.length];
+/** Плитка-ссылка с картинкой: заголовок, пояснение и, если есть, доля выполнения. */
+export function picTile({ href, picture, title, text = '', pct = null, cls = '' }) {
+  return `<a class="as-pic ${cls}" href="${esc(href)}">
+    <span class="as-pic-copy"><strong>${esc(title)}</strong>${text ? `<small>${esc(text)}</small>` : ''}
+      ${pct == null ? '' : `<span class="as-pic-pct"><b>${pct}%</b><span class="as-pic-bar" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, pct))}%"></i></span></span>`}</span>
+    ${art(picture)}</a>`;
+}
+/** Вкладки раздела с картинками: [адрес, подпись, картинка, выбрана ли, счётчик]. */
+export const picTabs = (items, label) => `<nav class="as-tabs" aria-label="${esc(label)}">${items.map(([href, text, picture, on, count]) => `<a href="${esc(href)}" ${on ? 'aria-current="page"' : ''}>${glyph(picture)}<span>${esc(text)}</span>${count ? `<span class="badge-dot">${count}</span>` : ''}</a>`).join('')}</nav>`;
+/** Число и месяц цветным квадратом. */
+export function dateTile(iso, late = false) {
+  const date = new Date(`${String(iso).slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return '';
+  return `<time class="as-date ${late ? 'is-late' : ''}" datetime="${esc(String(iso).slice(0, 10))}"><strong>${date.getDate()}</strong><span>${date.toLocaleDateString('ru-RU', { month: 'short' }).replace('.', '')}</span></time>`;
+}
+/** Заголовок карточки с картинкой. */
+export const cardHead = (picture, title, extra = '', id = '') => `<header class="as-card-head">${glyph(picture)}<h2 ${id ? `id="${id}"` : ''}>${title}</h2>${extra}</header>`;
+const EMPTY_ART = {
+  'circle-check': 'badge', bell: 'bell', 'calendar-days': 'calendar', calendar: 'calendar', 'file-text': 'folder', files: 'folder', folder: 'folder', 'file-check': 'test', inbox: 'mail', mail: 'mail',
+  'message-square': 'chat', 'message-circle': 'chat', 'messages-square': 'chat', medal: 'medal', trophy: 'trophy', award: 'badge', briefcase: 'briefcase', users: 'people', 'users-round': 'people', 'user-check': 'people',
+  search: 'loupe', 'triangle-alert': 'loupe', 'scroll-text': 'certificate', 'trending-up': 'chart', star: 'star', 'notebook-pen': 'test', 'list-checks': 'tasks', 'folder-check': 'folder', 'file-plus': 'folder', 'check-check': 'badge', 'building-2': 'building', 'badge-check': 'badge',
+  scale: 'law', gavel: 'law', handshake: 'chat', languages: 'megaphone', hospital: 'medkit', 'heart-handshake': 'heart', house: 'building', wallet: 'briefcase', 'badge-info': 'question', 'circle-question-mark': 'question', shield: 'badge', settings: 'gear', 'key-round': 'key', wrench: 'gear',
+  target: 'target', crosshair: 'target', dumbbell: 'dumbbell', activity: 'timer', timer: 'timer', 'chart-column': 'chart', newspaper: 'megaphone', megaphone: 'megaphone', package: 'box', 'graduation-cap': 'course', 'book-open': 'course', 'heart-pulse': 'medkit', 'hand-heart': 'certificate', 'file-badge': 'idcard', lock: 'lock', 'shield-check': 'badge', camera: 'camera',
+};
+/** Картинка вместо значка: по имени значка из базы или из кода. */
+export const artFor = (ic, fallback = 'loupe') => EMPTY_ART[ic] ?? fallback;
 export function empty(ic, text, extra = '') {
-  return `<div class="empty">${icon(ic, 24)}<div>${text}</div>${extra}</div>`;
+  return `<div class="empty">${glyph(EMPTY_ART[ic] ?? 'loupe', 'empty-art', 34)}<div>${text}</div>${extra}</div>`;
 }
 export function skeleton(rows = 3, h = 70) {
   return `<div class="col" role="status"><span class="sr">Загрузка</span>${Array.from({ length: rows }, () => `<div class="skel" aria-hidden="true" style="height:${h}px"></div>`).join('')}</div>`;
 }
-export function pageHeader({ title, sub = '', back = null, right = '', centered = false }) {
-  return `<div class="phead ${centered ? 'centered' : ''}">
+/** Шапка страницы. picture меняет снимок раздела, заданный в aspan.css; extra — блок справа вместо снимка (погоны, награда). */
+export function pageHeader({ title, sub = '', back = null, right = '', centered = false, picture = '', extra = '' }) {
+  return `<div class="phead ${centered ? 'centered' : ''} ${extra ? 'has-extra' : ''}" ${picture ? `style="--art:url('/img/photo/${photoOf(picture)}.webp')"` : ''}>
     ${back ? `<a class="iconbtn" href="${esc(back)}" aria-label="Назад">${icon('arrow-left', 20)}</a>` : ''}
     <div class="titles"><h1>${esc(title)}</h1>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>
-    ${right ? `<div class="topbar-actions">${right}</div>` : ''}
+    ${right ? `<div class="topbar-actions">${right}</div>` : ''}${extra ? `<div class="phead-extra">${extra}</div>` : ''}
   </div>`;
 }
 let fieldSequence = 0;
+
+/** Поле выбора файла внутри label становится площадкой: файл можно перетащить, видно имя и миниатюру. Само поле остаётся на месте. */
+export function dropzones(root) {
+  for (const input of root.querySelectorAll('label > input[type=file]:not([data-drop], [hidden])')) {
+    const label = input.closest('label'), face = document.createElement('span'); input.dataset.drop = ''; label.classList.add('as-drop'); face.className = 'as-drop-face'; face.setAttribute('aria-hidden', 'true');
+    const kind = input.accept.includes('video') ? 'видео' : input.accept.includes('pdf') ? 'фото или PDF' : 'фото'; let shown = '';
+    const paint = () => {
+      const files = [...input.files]; if (shown) { URL.revokeObjectURL(shown); shown = ''; } label.classList.toggle('has-file', files.length > 0);
+      if (files.length === 1 && files[0].type.startsWith('image/')) shown = URL.createObjectURL(files[0]);
+      const size = files.reduce((sum, file) => sum + file.size, 0) / 1048576, note = files.length ? `${size < .1 ? 'меньше 0,1' : size.toFixed(1).replace('.', ',')} МБ, нажмите, чтобы заменить` : 'или перетащите сюда';
+      face.innerHTML = `${shown ? `<img src="${shown}" alt="">` : icon(files.length ? 'check' : 'upload', 22)}<span><b>${files.length > 1 ? `Выбрано файлов: ${files.length}` : files.length ? esc(files[0].name) : `Выберите ${kind}`}</b><small>${note}</small></span>`;
+    };
+    input.after(face); input.addEventListener('change', paint); paint();
+    for (const type of ['dragenter', 'dragover']) label.addEventListener(type, event => { if (event.dataTransfer?.types.includes('Files')) { event.preventDefault(); label.classList.add('is-over'); } });
+    for (const type of ['dragleave', 'drop']) label.addEventListener(type, event => { if (type === 'drop' || !label.contains(event.relatedTarget)) label.classList.remove('is-over'); });
+    label.addEventListener('drop', event => { const files = event.dataTransfer?.files; if (!files?.length) return; event.preventDefault(); const box = new DataTransfer(); for (const file of input.multiple ? files : [files[0]]) box.items.add(file); input.files = box.files; input.dispatchEvent(new Event('change', { bubbles: true })); });
+  }
+}
 
 export function field({ name, label = '', type = 'text', icon: ic = '', placeholder = '', value = '', options = null, required = false, autocomplete = '', max = null, min = null, inputmode = '', area = false, hint = '', rows = 3, maxlength = null, disabled = false, list = '' }) {
   const id = `arlan-field-${++fieldSequence}`;
@@ -92,7 +168,7 @@ export function chk(name, label, checked = false) {
   return `<label class="check"><input type="checkbox" name="${name}" ${checked ? 'checked' : ''}><span class="box">${icon('check', 14)}</span><span>${label}</span></label>`;
 }
 export function toggleRow(name, title, desc, checked) {
-  return `<label class="row between" style="padding:12px 0;border-bottom:1px solid var(--line);cursor:pointer"><span><b style="font-weight:600">${esc(title)}</b><br><span class="muted small">${esc(desc)}</span></span><span class="switch"><input type="checkbox" name="${name}" ${checked ? 'checked' : ''}><i></i></span></label>`;
+  return `<label class="as-toggle"><span><b>${esc(title)}</b><span class="muted small">${esc(desc)}</span></span><span class="switch"><input type="checkbox" name="${name}" ${checked ? 'checked' : ''}><i></i></span></label>`;
 }
 
 export function readForm(root) {
@@ -143,6 +219,9 @@ export function actions(root, handlers) {
     try { await fn(el, e); } catch (err) { if (err?.message) toast(err.message, 'err'); }
   });
 }
+
+/** Пауза, чтобы человек увидел отметку до обновления списка. При уменьшенном движении её нет. */
+export const pause = ms => (matchMedia('(prefers-reduced-motion: reduce)').matches ? Promise.resolve() : new Promise(done => setTimeout(done, ms)));
 
 export async function withLoading(btn, fn) {
   if (!btn) return fn();

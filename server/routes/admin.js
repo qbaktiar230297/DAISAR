@@ -1,3 +1,4 @@
+import { twoFactorOn, twoFactorReset } from '../twofactor.js';
 import { get, all, run } from '../db.js';
 import { HttpError, bad, clean, notify, userCard, needsVerification, requestedStaffRole, audit, findDepartment, searchUsers } from '../lib.js';
 import { tx, now } from '../db.js';
@@ -27,7 +28,7 @@ function adminView(u, { includeDocuments = false } = {}) {
   const verifier = u.verified_by ? get('SELECT full_name, login FROM users WHERE id = ?', u.verified_by) : null;
   return {
     user: userCard(u, { includeService: true }), requested_role: requestedStaffRole(u), pending_role: u.pending_role,
-    current_role: u.role, department: u.department, blocked: !!u.blocked, iin: u.iin, phone: u.phone, email: u.email, created_at: u.created_at, note: u.verify_note || '', verified: !!u.verified, verified_at: u.verified_at || null,
+    current_role: u.role, department: u.department, blocked: !!u.blocked, two_factor: twoFactorOn(u.id), iin: u.iin, phone: u.phone, email: u.email, created_at: u.created_at, note: u.verify_note || '', verified: !!u.verified, verified_at: u.verified_at || null,
     verified_by: verifier?.full_name || verifier?.login || '', is_admin: !!u.is_admin, documents: docs,
   };
 }
@@ -165,6 +166,13 @@ export default function register(r) {
       }
       audit(ctx.user, blocked ? 'user.block' : 'user.unblock', u.full_name || u.login, clean(ctx.body.reason, 300), u.id);
     });
+    return { ok: true };
+  });
+  r('POST', '/api/admin/users/:id/2fa', async (ctx) => {
+    requireAdmin(ctx.user);
+    const u = get('SELECT * FROM users WHERE id = ?', Number(ctx.params.id));
+    if (!u) throw new HttpError(404, 'Пользователь не найден');
+    if (twoFactorOn(u.id)) tx(() => { twoFactorReset(u.id); audit(ctx.user, 'user.2fa_reset', u.full_name || u.login, '', u.id); });
     return { ok: true };
   });
   r('GET', '/api/admin/audit', async (ctx) => {

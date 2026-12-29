@@ -58,7 +58,7 @@ export function seedIfEmpty(demo = false) {
       rank: 'Капитан полиции', position: 'Старший оперуполномоченный', department: DEPARTMENT, interview: 92, interviewNote: 'Уверенно отвечает, высокая мотивация.', age: 400,
       profile: {
         birth_date: '1990-03-14', birth_place: 'г. Караганда', address: 'г. Астана, пр. Тәуелсіздік, 12', education: 'Высшее', specialty: 'Юриспруденция', qualification: 'Юрист',
-        extra_education: 'Курсы повышения квалификации по криминалистике (2022)', experience: '12 лет в органах внутренних дел', service_start: '2012-09-01', unit: 'Отдел по раскрытию тяжких преступлений',
+        extra_education: 'Курсы повышения квалификации по криминалистике (2022)', experience: '12 лет в органах внутренних дел', service_start: '2012-09-01', rank_date: '2024-05-10', unit: 'Отдел по раскрытию тяжких преступлений',
         height: '182', weight: '78', blood: 'II (A) Rh+', sport_rank: '1 разряд', hobbies: 'Бокс, шахматы, чтение', bio: 'Служу в органах внутренних дел с 2012 года. Специализация — раскрытие тяжких и особо тяжких преступлений. Наставник молодых сотрудников.',
         med_status: 'Годен к службе', med_date: '2026-03-20', med_notes: 'Плановая ВВК пройдена без замечаний.', allergies: 'Нет',
       },
@@ -67,9 +67,9 @@ export function seedIfEmpty(demo = false) {
     addResult(batyrov, 'pushups', 45); addResult(batyrov, 'plank', 150); addResult(batyrov, 'sprint100', 13.0); addResult(batyrov, 'run1000', 235);
     addResult(batyrov, 'pistol', 26);
     addQuiz(batyrov, 'constitution', 9); addQuiz(batyrov, 'law', 8); addQuiz(batyrov, 'ethics', 9); addQuiz(batyrov, 'anticorruption', 10);
-    addAward(batyrov, 'medal', 'Медаль «За безупречную службу» III степени', 'МВД РК', '2022-12-01', 'За добросовестное исполнение служебного долга.');
+    addAward(batyrov, 'medal', 'Медаль «Құқық тәртібін қамтамасыз етуге қосқан үлесі үшін»', 'МВД РК', '2022-06-23', 'За активное участие в укреплении законности и правопорядка.');
     addAward(batyrov, 'prize', 'Приз «Лучший сотрудник года»', 'Департамент полиции г. Астана', '2023-12-15', 'По итогам ежегодного конкурса профессионального мастерства.');
-    addAward(batyrov, 'badge', 'Нагрудный знак «Отличник службы»', 'МВД РК', '2021-05-20');
+    addAward(batyrov, 'badge', 'Нагрудный знак «Ішкі істер органдарының үздігі»', 'МВД РК', '2023-06-23');
     addAward(batyrov, 'certificate', 'Аттестат о повышении квалификации', 'Академия МВД РК', '2022-06-10', 'Криминалистика: современные методы.');
     run("INSERT INTO user_skills (user_id, name, level) VALUES (?, 'Английский язык', 45), (?, 'Вождение (категория B, C)', 80), (?, 'Работа с аналитическими системами', 60)", batyrov, batyrov, batyrov);
     addCourse(batyrov, 'basics', [0, 1, 2, 3]); addCourse(batyrov, 'ethics', [0, 1]); addCourse(batyrov, 'digital', [0]);
@@ -77,11 +77,11 @@ export function seedIfEmpty(demo = false) {
     const leader = addUser({
       login: 'leader.demo', role: 'leader', last: 'Нурланов', first: 'Айдос', middle: 'Серикович', iin: makeIin('1978-05-05'),
       rank: 'Полковник полиции', position: 'Начальник управления', department: DEPARTMENT, age: 500,
-      profile: { birth_date: '1978-05-05', birth_place: 'г. Алматы', education: 'Магистратура', specialty: 'Государственное управление', experience: '24 года в ОВД', service_start: '2002-09-01', bio: 'Руководитель Управления уголовной полиции.', height: '178', weight: '84', blood: 'I (O) Rh+' },
+      profile: { birth_date: '1978-05-05', birth_place: 'г. Алматы', education: 'Магистратура', specialty: 'Государственное управление', experience: '24 года в ОВД', service_start: '2002-09-01', rank_date: '2021-06-23', bio: 'Руководитель Управления уголовной полиции.', height: '178', weight: '84', blood: 'I (O) Rh+' },
       visibility: { contacts: true },
     });
-    addAward(leader, 'medal', 'Медаль «За отличие в службе»', 'МВД РК', '2019-11-28');
-    addAward(leader, 'badge', 'Почётный знак «Заслуженный работник ОВД»', 'МВД РК', '2020-12-10');
+    addAward(leader, 'medal', 'Медаль «Мінсіз қызметі үшін» I степени', 'МВД РК', '2022-09-01');
+    addAward(leader, 'badge', 'Нагрудный знак «Ішкі істер органдарының құрметті қызметкері»', 'МВД РК', '2023-06-23');
     addResult(leader, 'run1000', 255); addResult(leader, 'pullups', 9);
 
     const candidate = addUser({
@@ -98,9 +98,9 @@ export function seedIfEmpty(demo = false) {
       profile: { birth_date: '1958-01-12', birth_place: 'г. Павлодар', education: 'Высшее', specialty: 'Юриспруденция', experience: '28 лет службы в органах внутренних дел', service_start: '1985-08-01', retire_date: '2013-08-01', service_years: '1985–2013', prev_service: 'Начальник отдела уголовного розыска', bio: 'Ветеран органов внутренних дел. Участвую в наставничестве молодых сотрудников.', hobbies: 'Рыбалка, шахматы' },
       visibility: { contacts: true },
     });
-    addAward(veteran, 'medal', 'Медаль «За безупречную службу» I степени', 'МВД РК', '2008-11-30', 'За 25 лет безупречной службы.');
-    addAward(veteran, 'medal', 'Медаль «Ветеран службы»', 'МВД РК', '2014-03-05');
-    addAward(veteran, 'badge', 'Нагрудный знак «Почётный сотрудник МВД»', 'МВД РК', '2011-12-20');
+    addAward(veteran, 'medal', 'Медаль «Мінсіз қызметі үшін» I степени', 'МВД РК', '2008-11-30', 'За 20 лет безупречной службы.');
+    addAward(veteran, 'medal', 'Медаль «Ішкі істер органдарының ардагері»', 'МВД РК', '2012-03-05', 'За выслугу 25 лет.');
+    addAward(veteran, 'badge', 'Нагрудный знак «Ішкі істер органдарының құрметті қызметкері»', 'МВД РК', '2011-12-20');
     addAward(veteran, 'certificate', 'Почётная грамота Совета ветеранов', 'Совет ветеранов', '2019-06-14');
     addAward(veteran, 'prize', 'Приз «За вклад в наставничество»', 'Совет ветеранов', '2022-05-09');
 

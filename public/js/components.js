@@ -1,11 +1,9 @@
 import { get, post, patch, del, uploadRaw } from './api.js';
 import { validateIin, birthFromIin } from './iin.js';
 import { awardArt } from './fx.js';
+import { AWARDS, LAW, awardImg, awardOf } from './insignia.js';
 import { state, loadMeta } from './state.js';
-import {
-  icon, esc, field, chk, modal, confirmDialog, toast, uploadZone, readForm, clearErrors, showFieldError, bindClearOnInput, maskPhone, maskDigits,
-  AWARD_RU, AWARD_ONE, AWARD_ICON, fmtDate, today, fmtBytes, actions,
-} from './ui.js';
+import { icon, esc, field, chk, modal, confirmDialog, toast, uploadZone, readForm, clearErrors, showFieldError, bindClearOnInput, maskPhone, maskDigits, AWARD_RU, AWARD_ONE, AWARD_ICON, fmtDate, today, fmtBytes, actions, glyph } from './ui.js';
 
 // ---------------------------------------------------------------------------------------------
 // Форма «Первичные данные» (используется и в регистрации, и в редактировании профиля)
@@ -68,7 +66,7 @@ export function validatePersonal(root, { needIin = true } = {}) {
 // Награды
 // ---------------------------------------------------------------------------------------------
 export function awardThumb(a, cls = '') {
-  return `<div class="thumb t-${a.type} ${cls}">${a.photo_url ? `<img src="${esc(a.photo_url)}" alt="" loading="lazy">` : awardArt(a.type)}</div>`;
+  return `<div class="thumb t-${a.type} ${cls}">${a.photo_url ? `<img src="${esc(a.photo_url)}" alt="" loading="lazy">` : awardArt(a.type, a.title)}</div>`;
 }
 
 export function awardCardHTML(a) {
@@ -80,16 +78,22 @@ export function awardCardHTML(a) {
     </div></button>`;
 }
 
+/** Награда, которую можно повернуть обратной стороной. */
+export const medal3d = (id, name, back = true) => `<button type="button" class="medal3d" ${back ? 'data-flip' : 'disabled'} aria-label="${esc(name)}${back ? ': показать обратную сторону' : ''}"><span class="medal3d-in"><img src="/img/mvd/award/${id}.webp" alt="">${back ? `<img class="is-reverse" src="/img/mvd/award/${id}-back.webp" alt="" loading="lazy">` : ''}</span></button>`;
+/** Что известно о настоящей награде: за что дают, как выглядит, каким документом установлена. */
+export const awardFacts = known => (known?.reason ? `<div class="award-facts"><strong lang="kk">«${esc(known.kk.replace(/^I+ дәрежелі /, '').replace(/[«»]/g, ''))}»</strong><p>${esc(known.reason)}</p><p class="muted small">${esc(known.look)} <a href="${LAW.awards.url}" target="_blank" rel="noopener">${esc(LAW.awards.name)}</a>, пункт ${known.point}, приложение ${known.app}.</p></div>` : '');
+
 export function openAwardViewer(a, { canEdit = false, onChange = () => {} } = {}) {
-  const isImg = a.scan && a.scan.mime.startsWith('image/');
+  const isImg = a.scan && a.scan.mime.startsWith('image/'), known = awardOf(a.title);
   modal({
     title: AWARD_ONE[a.type],
     html: `
-      ${a.photo_url ? `<img class="viewer-img" src="${esc(a.photo_url)}" alt="">` : awardThumb(a, 'mb12').replace('class="thumb', 'style="height:150px" class="thumb')}
+      ${a.photo_url ? `<img class="viewer-img" src="${esc(a.photo_url)}" alt="">` : known ? `<div class="award-stage">${medal3d(known.id, known.name, !!known.reason)}</div>` : awardThumb(a, 'mb12 is-tall')}
       <h2 class="mt12">${esc(a.title)}</h2>
       <div class="row wrap mt8"><span class="chip gold">${icon(AWARD_ICON[a.type], 14)} ${esc(AWARD_ONE[a.type])}</span>${a.date ? `<span class="chip">${icon('calendar', 14)} ${fmtDate(a.date)}</span>` : ''}</div>
       ${a.issuer ? `<div class="mt12"><div class="lbl">Кем выдано</div><div>${esc(a.issuer)}</div></div>` : ''}
       ${a.description ? `<div class="mt12"><div class="lbl">Описание</div><div style="white-space:pre-wrap">${esc(a.description)}</div></div>` : ''}
+      ${awardFacts(known)}
       ${a.scan ? `<div class="mt16"><div class="lbl">Подтверждающий документ</div>
         ${isImg ? `<img class="viewer-img mt8" src="${esc(a.scan.url)}" alt="Скан документа">` : ''}
         <div class="row mt8 wrap"><a class="btn sm" href="${esc(a.scan.url)}" target="_blank" rel="noopener">${icon('external-link', 16)} Открыть</a><a class="btn sm" href="${esc(a.scan.url)}?download=1">${icon('download', 16)} Скачать</a></div></div>` : ''}`,
@@ -107,12 +111,13 @@ export function openAwardViewer(a, { canEdit = false, onChange = () => {} } = {}
 export function openAwardForm({ award = null, type = 'medal', draft = null, onSaved = () => {} } = {}) {
   let curType = award?.type || type;
   let photoZone, scanZone;
-  const typeBtns = () => Object.entries(AWARD_ONE).map(([k, l]) => `<button type="button" data-type="${k}" class="${k === curType ? 'on' : ''}">${awardArt(k, 30)}<span>${l}</span></button>`).join('');
+  const typeBtns = () => Object.entries(AWARD_ONE).map(([k, l]) => `<button type="button" data-type="${k}" class="${k === curType ? 'on' : ''}">${awardArt(k)}<span>${l}</span></button>`).join('');
   const m = modal({
     title: award ? 'Изменить награду' : 'Добавить награду',
     html: `<form class="form" novalidate>
       <div><div class="lbl mb8">Тип</div><div class="type-pick">${typeBtns()}</div></div>
-      ${field({ name: 'title', label: 'Название', placeholder: 'Например: Медаль «За безупречную службу»', value: award?.title || draft?.title || '', required: true, maxlength: 160 })}
+      <div class="award-pick" data-pick aria-label="Ведомственные награды"></div>
+      ${field({ name: 'title', label: 'Название', placeholder: 'Выберите из ряда выше или напишите своё', value: award?.title || draft?.title || '', required: true, maxlength: 160 })}
       <div class="grid2">${field({ name: 'issuer', label: 'Кем выдано', placeholder: 'МВД РК', value: award?.issuer || '', maxlength: 160 })}${field({ name: 'date', label: 'Дата', type: 'date', value: award?.date || draft?.date || '', max: today() })}</div>
       ${field({ name: 'description', label: 'Описание', placeholder: 'За что получена награда', value: award?.description || '', area: true, maxlength: 1000 })}
       <div class="fgroup"><label>Фото награды</label><div data-zone="photo"></div></div>
@@ -152,8 +157,14 @@ export function openAwardForm({ award = null, type = 'medal', draft = null, onSa
       body.querySelector('.type-pick').addEventListener('click', (e) => {
         const b = e.target.closest('[data-type]'); if (!b) return;
         curType = b.dataset.type;
-        body.querySelectorAll('.type-pick button').forEach(x => x.classList.toggle('on', x === b));
+        body.querySelectorAll('.type-pick button').forEach(x => x.classList.toggle('on', x === b)); offer();
       });
+      // Настоящие награды своего вида: одно нажатие заполняет название и того, кто награждает
+      const pick = body.querySelector('[data-pick]'), title = body.querySelector('[name=title]'), issuer = body.querySelector('[name=issuer]');
+      const mark = () => { const now = awardOf(title.value)?.id; for (const b of pick.children) b.setAttribute('aria-pressed', String(b.dataset.id === now)); };
+      const offer = () => { const list = AWARDS.filter(item => item.type === curType); pick.hidden = !list.length; pick.innerHTML = list.map(item => `<button type="button" data-id="${item.id}" aria-pressed="false" title="${esc(item.name)}">${awardImg(item.id)}<span>${esc(item.name)}</span></button>`).join(''); mark(); };
+      pick.addEventListener('click', event => { const b = event.target.closest('[data-id]'); if (!b) return; const item = AWARDS.find(x => x.id === b.dataset.id); title.value = `${item.type === 'medal' ? 'Медаль' : 'Нагрудный знак'} «${item.kk.replace(/^(I+) дәрежелі «(.+)»$/, '$2').replace(/[«»]/g, '')}»${/^I+ /.test(item.kk) ? ` ${item.kk.match(/^I+/)[0]} степени` : ''}`; if (!issuer.value) issuer.value = 'МВД РК'; title.dispatchEvent(new Event('input', { bubbles: true })); mark(); });
+      title.addEventListener('input', mark); offer();
     },
   });
   return m;
@@ -199,7 +210,7 @@ export function docRowHTML(d, reviewPending = false) {
   const soon = d.expires && new Date(d.expires) < new Date(Date.now() + 60 * 86400000);
   const expired = d.expires && new Date(d.expires) < new Date();
   return `<div class="li">
-    <span class="doc-type-mark">${icon(d.file?.mime === 'application/pdf' ? 'file-text' : 'image', 18)}</span>
+    ${glyph(d.file?.mime === 'application/pdf' ? 'certificate' : 'folder', 'as-row-pic')}
     <div class="grow"><div style="font-weight:600" class="ellipsis">${esc(d.title)}</div>
       <div class="muted tiny">${esc(d.category)}${d.file ? ' · ' + fmtBytes(d.file.size) : ''}${d.expires ? ` · до ${fmtDate(d.expires)}` : ''}</div>
       ${expired ? '<span class="doc-expiry is-expired tiny">Срок истёк</span>' : soon ? '<span class="doc-expiry tiny">Срок скоро истечёт</span>' : ''}
@@ -217,6 +228,9 @@ export async function changeDocumentSharing(button, reload) {
   await reload();
 }
 
+/** Звание, сохранённое раньше под другим названием, не теряется из списка. */
+const ranksWith = (ranks, current) => (current && !ranks.includes(current) ? [current, ...ranks] : ranks);
+
 export function serviceFieldsHTML(role, d, meta, departments = [], { strict = false, lockDept = false } = {}) {
   const dl = `<datalist id="deps">${departments.map(x => `<option value="${esc(x)}">`).join('')}</datalist>`;
   if (role === 'employee' || role === 'leader') {
@@ -226,7 +240,7 @@ export function serviceFieldsHTML(role, d, meta, departments = [], { strict = fa
         ? field({ name: 'department', label: 'Подразделение', options: departments, value: d.department || '', required: true, placeholder: 'Выберите подразделение', hint: role === 'leader' ? 'Вы увидите в аналитике сотрудников этого подразделения' : '' })
         : field({ name: 'department', label: 'Подразделение', icon: 'building-2', value: d.department || '', placeholder: 'Название подразделения', list: 'deps', required: true, hint: role === 'leader' ? 'Вы увидите в аналитике сотрудников с таким же названием подразделения' : 'Начните вводить — подскажем существующие' });
     return `${dl}${deptField}
-      ${field({ name: 'rank', label: 'Звание', options: meta.ranks, value: d.rank || '' })}
+      <div class="grid2">${field({ name: 'rank', label: 'Звание', options: ranksWith(meta.ranks, d.rank), value: d.rank || '' })}${field({ name: 'rank_date', label: 'Дата присвоения звания', type: 'date', value: d.rank_date || '', max: today(), hint: 'По ней считается срок до следующего звания' })}</div>
       <div class="grid2">${field({ name: 'unit', label: 'Отдел / служба', value: d.unit || '' })}${field({ name: 'badge_no', label: '№ служебного удостоверения', value: d.badge_no || '' })}</div>
       ${field({ name: 'service_start', label: 'Дата начала службы', type: 'date', value: d.service_start || '' })}`;
   }
@@ -234,7 +248,7 @@ export function serviceFieldsHTML(role, d, meta, departments = [], { strict = fa
     return `${dl}${field({ name: 'desired_direction', label: 'Желаемое направление службы', options: ['Патрульная полиция', 'Уголовный розыск', 'Следствие', 'Кибер-полиция', 'Миграционная служба', 'Подразделения охраны', 'Пока не определился(лась)'], value: d.desired_direction || '' })}
       ${field({ name: 'department', label: 'Желаемый регион / подразделение', icon: 'map-pin', value: d.department || '', placeholder: 'Например: ДП г. Астана' })}`;
   }
-  return `${dl}${field({ name: 'rank', label: 'Звание (в отставке)', options: meta.ranks, value: d.rank || '' })}
+  return `${dl}${field({ name: 'rank', label: 'Звание (в отставке)', options: ranksWith(meta.ranks, d.rank), value: d.rank || '' })}
     <div class="grid2">${field({ name: 'service_years', label: 'Годы службы', value: d.service_years || '', placeholder: '1985–2013' })}${field({ name: 'retire_date', label: 'Дата выхода в отставку', type: 'date', value: d.retire_date || '' })}</div>
     ${field({ name: 'prev_service', label: 'Последняя должность / место службы', value: d.prev_service || '', area: true, rows: 2 })}
     ${field({ name: 'department', label: 'Совет ветеранов / подразделение', icon: 'building-2', value: d.department || '' })}`;

@@ -21,7 +21,7 @@ function mosaic(g, tiny, [x,y,w,h], source) {
 }
 
 export function blur(root, { bind, report, alive }) {
-  root.innerHTML = `<p class="muted">Выберите видео до 60 секунд. DAISAR закроет обнаруженные лица мозаикой и подготовит копию без звука. Проверьте готовый ролик перед публикацией.</p>
+  root.innerHTML = `
     <label>Видео <input type="file" id="vb-file" accept="video/*"></label>
     <label>Степень маскировки <select id="vb-mode"><option value="faces">Обнаруженные лица</option><option value="full">Весь кадр</option></select></label>
     <div class="vision-actions"><button id="vb-start" class="btn primary">Обработать видео</button><button id="vb-cancel" class="btn" disabled>Отменить</button>
