@@ -30,7 +30,7 @@ const kind = item => (item.exercise === 'abs' ? `abs:${item.variant ?? 'crunch'}
 
 /** Лучший подход человека за последние два месяца. */
 function recentBest(history, item, now) {
-  return history.filter(w => kind(w) === kind(item) && now - stamp(w) <= FRESH_DAYS * DAY).reduce((best, w) => Math.max(best, w.reps), 0);
+  return history.filter(w => w.mode !== 'free' && kind(w) === kind(item) && now - stamp(w) <= FRESH_DAYS * DAY).reduce((best, w) => Math.max(best, w.reps), 0);
 }
 
 function target(item, best) {

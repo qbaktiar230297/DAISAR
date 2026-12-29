@@ -30,7 +30,7 @@ export function computeStats(items = [], now = Date.now()) {
   for (const w of list) {
     const e = byExercise[w.exercise];
     e.reps += w.reps; e.seconds += w.duration_sec || 0;
-    if (w.reps > e.best) { e.best = w.reps; e.bestAt = w.started_at || w.created_at; }
+    if (w.mode !== 'free' && w.reps > e.best) { e.best = w.reps; e.bestAt = w.started_at || w.created_at; }
     if (!e.last) e.last = w;
   }
   for (const { first } of groupSets(list)) byExercise[first.exercise].workouts++;

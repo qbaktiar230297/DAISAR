@@ -375,7 +375,7 @@ export class TrainerController {
     const log = [this, ...this.views.values()].map(view => view.analyzer?.repLog ?? []).reduce((a, b) => (b.length > a.length ? b : a));
     const misses = {}, times = [];
     for (const rep of log) {
-      if (rep.failed) misses[rep.reason] = (misses[rep.reason] ?? 0) + 1;
+      const code = rep.failed ? rep.reason : rep.partial; if (code) misses[code] = (misses[code] ?? 0) + 1;
       else if (rep.durationMs) times.push(rep.durationMs);
     }
     return { misses, tempo_ms: times.length ? Math.round(median(times)) : null };

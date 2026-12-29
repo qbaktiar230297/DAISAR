@@ -133,6 +133,8 @@ const DEEP = 62;
   const { r } = rep('squats', squatPose, 175, 130); ok(r.reps === 0 && r.attempts === 1, '5. Неполное приседание (до 130°) → 0');
   const { r: r2 } = rep('squats', squatPose, 175, 160); ok(r2.reps === 0 && r2.attempts === 0, '   Лёгкое сгибание коленей (160°) → 0, не попытка');
   const { r: half } = rep('squats', squatPose, 175, 90); ok(half.reps === 0 && half.attempts === 1 && half.message.text === 'Присядь глубже', '   Полуприсед (бёдра на 25° выше параллели) → 0, «Присядь глубже»');
+  { const shallow = mode => rep('squats', squatPose, 175, 112, {}, { mode }), usual = shallow('standard'), free = shallow('free');
+    ok(usual.r.reps === 0 && free.r.reps === 1, `неглубокий присед: стандартный режим не засчитал, свободный засчитал (${usual.r.reps} и ${free.r.reps})`); }
   const std = rep('squats', squatPose, 175, 72).r, str = rep('squats', squatPose, 175, 72, {}, { mode: 'strict' }).r;
   ok(std.reps === 1 && str.reps === 0, '   STANDARD засчитывает бёдра на 7° выше параллели, STRICT — нет');
 }

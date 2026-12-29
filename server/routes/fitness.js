@@ -3,7 +3,7 @@ import { all, get, run, tx, now } from '../db.js';
 import { bad, HttpError, intIn } from '../lib.js';
 
 export const WORKOUT_EXERCISES = ['pushups', 'squats', 'pullups', 'dips', 'abs', 'plank', 'rope', 'lunges', 'balance'];
-const MODES = ['standard', 'strict'];
+const MODES = ['free', 'standard', 'strict'];
 const VARIANTS = ['crunch', 'situp'];
 const POSE_MODELS = ['lite', 'full', 'heavy'];
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

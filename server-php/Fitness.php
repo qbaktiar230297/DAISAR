@@ -85,7 +85,7 @@ final class Fitness
         return [
             'exercise' => $exercise,
             'variant' => $exercise === 'abs' ? (in_array($body['variant'] ?? null, ['crunch', 'situp'], true) ? $body['variant'] : 'crunch') : null,
-            'mode' => in_array($body['mode'] ?? null, ['standard', 'strict'], true) ? $body['mode'] : 'standard',
+            'mode' => in_array($body['mode'] ?? null, ['free', 'standard', 'strict'], true) ? $body['mode'] : 'standard',
             'reps' => $reps,
             'attempts' => self::intIn($body['attempts'] ?? 0, 0, 1000, 'Попытки'),
             'goal' => !isset($body['goal']) || $body['goal'] === '' ? null : self::intIn($body['goal'], 1, 1000, 'Цель'),

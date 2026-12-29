@@ -33,7 +33,7 @@ export function squatFeatures(base, low) {
 export const thighAngle = x => quadratic(WEIGHTS, [x.hip, x.thigh, x.facing, x.foot]);
 
 /** Спереди в самом низу MediaPipe ставит таз выше настоящего. Там глубину выдаёт сильно согнутое колено. */
-const folded = x => x.facing >= 0.35 && x.hip <= 0.45 && x.knee <= 62;
+const folded = x => x.facing >= 0.35 && x.hip <= 0.48 && x.knee <= 72;
 
 /** Засчитывать ли повтор. own — личная граница из калибровки: она может быть только мягче общей. */
 export function judgeSquat(x, mode, own = null) {

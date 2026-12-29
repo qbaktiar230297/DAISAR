@@ -3,7 +3,7 @@
 import { get, post } from '../api.js';
 import { state } from '../state.js';
 import { hasPose } from '../photo-poses.js';
-import { icon, esc, pageHeader, actions, modal, toast, confirmDialog, plural, art, award, scan, EX_ART } from '../ui.js';
+import { icon, esc, pageHeader, actions, modal, toast, confirmDialog, plural, art, scan, EX_ART } from '../ui.js';
 import { EXERCISES as CORE_EXERCISES, EXTRA_EXERCISES, MODES, GOAL_PRESETS } from '../fitness/config.js';
 import { VARIANT_RU, isSec, amount, duration } from '../fitness/labels.js';
 import { WorkoutSeries, SET_PRESETS, REST_PRESETS, within, explainMisses, mergeMisses } from '../fitness/series.js';
@@ -50,7 +50,7 @@ export async function train({ root, params, query, alive }) {
   const model = Object.hasOwn(MODEL_LABELS, prefs.model) ? prefs.model : 'auto';
   const variant = def.variants ? (Object.hasOwn(def.variants, query.variant) ? query.variant : prefs[`variant_${def.id}`] || 'crunch') : null;
   const cameraSetup = choice => `#/fitness/camera?exercise=${def.id}${choice ? `&variant=${encodeURIComponent(choice)}` : ''}`;
-  let mode = prefs.mode === 'strict' && !def.oneMode ? 'strict' : 'standard';
+  let mode = Object.hasOwn(MODES, prefs.mode) && !def.oneMode ? prefs.mode : 'standard';
   const PRESETS = def.goalPresets || GOAL_PRESETS;
   // из плана приходят готовые числа, иначе — то, что человек выбрал в прошлый раз
   let goal = within(query.goal, 1, 1000, within(prefs[`goal_${def.id}`], 1, 1000, def.goal ?? (isSec(def.id) ? 30 : 10)));
@@ -517,7 +517,7 @@ export async function train({ root, params, query, alive }) {
     const setupLocked = locked || !!barCursor || (s.stage === 'done' && !!lastSummary);
     $('setup').classList.toggle('locked', setupLocked);
     $('setup').inert = setupLocked;
-    const hintMode = $('modeHint'); const mh = mode === 'strict' ? 'Строгий: больше амплитуда, дольше удержание, меньше прощается. Подходит для зачётных повторений.' : 'Стандартный: допускает естественный разброс движений.';
+    const hintMode = $('modeHint'); const mh = mode === 'strict' ? 'Строгий: больше амплитуда, дольше удержание, меньше прощается. Подходит для зачётных повторений.' : mode === 'free' ? 'Свободный: считает каждый повтор и отмечает неполные. Не идёт в рекорды и нормативы.' : 'Стандартный: допускает естественный разброс движений.';
     if (hintMode.textContent !== mh) hintMode.textContent = mh;
 
     const sess = s.session; const reps = sess?.reps ?? 0;
@@ -678,7 +678,7 @@ export async function train({ root, params, query, alive }) {
   }).catch(() => { /* нормативы — подсказка, без них тренировка работает */ });
 
   function gradeLine(reps) {
-    if (!marks.length || !reps) return '';
+    if (!marks.length || !reps || mode === 'free') return '';
     const got = marks.filter(mark => reps >= mark.value).at(-1), next = marks.find(mark => reps < mark.value);
     return `<p class="as-grade-line">${got ? `По нормативу это «${esc(got.grade.toLowerCase())}».` : 'До зачёта по нормативу пока не хватает.'}${next ? ` До оценки «${esc(next.grade.toLowerCase())}» осталось ${next.value - reps}${isSec(def.id) ? ' с' : ''}.` : ''}</p>`;
   }
@@ -689,15 +689,15 @@ export async function train({ root, params, query, alive }) {
     const tempos = sum.sets.map(set => set.tempo_ms).filter(Boolean), tempo = tempos.length ? (tempos.reduce((a, b) => a + b, 0) / tempos.length / 1000).toFixed(1).replace('.', ',') : null;
     const stats = sum.sets.map(set => set.vision_stats).filter(Boolean), add = key => stats.reduce((n, item) => n + item[key], 0);
     const extra = !stats.length ? null : def.id === 'rope' ? [['Лучшая серия', Math.max(...stats.map(item => item.longest))], ['Темп в минуту', Math.round(add('pace') / stats.length) || '—']] : [['Левая нога', add('left')], ['Правая нога', add('right')]];
-    const record = sum.best.reps > sum.before && sum.before > 0, first = !sum.before && sum.best.reps > 0;
+    const free = sum.mode === 'free', record = !free && sum.best.reps > sum.before && sum.before > 0, first = !free && !sum.before && sum.best.reps > 0;
     modal({
       title: 'Тренировка завершена',
-      html: `<div class="as-summary">${award(record || sum.sets.every(set => set.goal && set.reps >= set.goal) ? 'trophy' : 'medal')}<div class="fit-big">${amount(def.id, sum.reps)}</div><div class="muted">${esc(def.title)}${sum.variant ? ` (${esc(VARIANT_RU[sum.variant].toLowerCase())})` : ''}${many ? `, ${sum.sets.length} ${plural(sum.sets.length, 'подход', 'подхода', 'подходов')}` : ''}</div>
+      html: `<div class="as-summary"><span class="as-glyph as-summary-mark ${record ? 'is-record' : ''}" aria-hidden="true">${icon(record ? 'trophy' : 'check', 34)}</span><div class="fit-big">${amount(def.id, sum.reps)}</div><div class="muted">${esc(def.title)}${sum.variant ? ` (${esc(VARIANT_RU[sum.variant].toLowerCase())})` : ''}${many ? `, ${sum.sets.length} ${plural(sum.sets.length, 'подход', 'подхода', 'подходов')}` : ''}</div>
           ${record ? `<p class="as-record">Новый личный рекорд: ${amount(def.id, sum.best.reps)}. Прежний — ${amount(def.id, sum.before)}.</p>` : first ? '<p class="as-record">Первый результат в этом упражнении.' + (def.oneMode || def.id === 'dips' ? '' : ' План недели подстроится под него.') + '</p>' : ''}${gradeLine(sum.best.reps)}</div>
         ${many ? `<ol class="as-set-bars" aria-label="Повторы по подходам">${sum.sets.map((set, i) => `<li style="--h:${(set.reps / top).toFixed(3)}"><b>${set.reps}</b><i aria-hidden="true"></i><span>${i + 1}<span class="sr"> подход</span></span></li>`).join('')}</ol>` : ''}
         <div class="fit-sum mt12"><div><span class="muted">Время работы</span><b>${duration(seconds)}</b></div>${extra ? extra.map(([label, value]) => `<div><span class="muted">${label}</span><b>${value}</b></div>`).join('') : tempo ? `<div><span class="muted">На один повтор</span><b>${tempo} с</b></div>` : `<div><span class="muted">Режим</span><b>${esc(MODES[sum.mode])}</b></div>`}
         <div><span class="muted">Цель подхода</span><b>${sum.goal ? amount(def.id, sum.goal) : '—'}</b></div><div><span class="muted">Не засчитано</span><b>${isSec(def.id) ? '—' : missed}</b></div></div>
-        ${misses.length ? `<div class="as-misses"><h3>${isSec(def.id) ? 'Почему попытка закончилась' : 'Почему не засчитано'}</h3><ul>${misses.map(miss => `<li>${isSec(def.id) ? '' : `<b>${miss.count}</b>`}<span><strong>${esc(miss.title)}</strong><small>${esc(miss.advice)}</small></span></li>`).join('')}</ul></div>` : ''}
+        ${misses.length ? `<div class="as-misses"><h3>${isSec(def.id) ? 'Почему попытка закончилась' : free ? 'Засчитаны, но неполные' : 'Почему не засчитано'}</h3><ul>${misses.map(miss => `<li>${isSec(def.id) ? '' : `<b>${miss.count}</b>`}<span><strong>${esc(miss.title)}</strong><small>${esc(miss.advice)}</small></span></li>`).join('')}</ul></div>` : ''}
         ${canNorm ? `<div class="lbl mt12">Что сделать с результатом</div><div class="fit-choice" id="rec">
           <label><input type="radio" name="rec" value="history" checked><span><b>Только в историю тренировок</b><small>Физическая карта не изменится</small></span></label>
           <label><input type="radio" name="rec" value="card"><span><b>Записать в Физическую карту</b><small>${many ? 'Лучший подход: ' : ''}${amount(def.id, sum.best.reps)} по нормативу «${esc(def.title)}», шкала «Спорт» в профиле обновится. Отметка: «по камере»</small></span></label>

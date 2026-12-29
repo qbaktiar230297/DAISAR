@@ -8,6 +8,9 @@ import { isNum, clamp, calculateRangeOfMotion } from '../math.js';
 export const LEVEL = { ok: 'ok', info: 'info', warn: 'warn', error: 'error' };
 
 /** Отслеживание «человек в кадре с видимыми ключевыми суставами» с аннулированием цикла и повторной фиксацией. */
+/** Причины отказа, при которых движение всё же было повтором, только неполным. */
+const PARTIAL = new Set(['depth', 'height', 'range']);
+
 export class TrackingGate {
   constructor({ cycleInvalidateMs, relockMs, maxFrameGapMs }) { Object.assign(this, { cycleInvalidateMs, relockMs, maxFrameGapMs }); this.reset(); }
   reset() { this.lostSince = null; this.okSince = null; this.invalidated = false; this.lastT = null; this.relocking = false; }
@@ -40,7 +43,7 @@ export class TrackingGate {
 
 export class BaseAnalyzer {
   constructor(exerciseId, { mode = 'standard', variant = null, overrides = {}, tracking = {} } = {}) {
-    this.exerciseId = exerciseId; this.mode = mode; this.variant = variant; this.overrides = overrides;
+    this.exerciseId = exerciseId; this.mode = mode; this.partial = 0; this.variant = variant; this.overrides = overrides;
     this.tcfg = { ...TRACKING, ...tracking };
     this.cfg = this.buildConfig();
     this.smoother = new LandmarkSmoother(this.tcfg.smoothing);
@@ -125,6 +128,7 @@ export class BaseAnalyzer {
     this.quality = 'ok'; this.qualityUntil = t + 600;
   }
   fail(t, code, text, extra = {}) {
+    if (this.mode === 'free' && PARTIAL.has(code)) { this.partial++; this.count(t, { ...extra, partial: code }); this.say(code, text, LEVEL.warn, { cooldownMs: 6000, priority: 1 }); return; }
     this.attempts++;
     this.repLog.push({ n: null, failed: true, t, reason: code, ...extra });
     this.say(code, text, LEVEL.error, { cooldownMs: 1800, priority: 2 });

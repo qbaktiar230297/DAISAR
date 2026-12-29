@@ -142,7 +142,8 @@ export const EXERCISES = {
 export const EXTRA_EXERCISES = {
   balance: { title: 'Равновесие', icon: 'timer', unit: 'sec' },
 };
-export const MODES = { standard: 'Стандартный', strict: 'Строгий' };
+/** Свободный режим засчитывает каждый замеченный повтор и отмечает неполные; в рекорды, план и нормативы он не идёт. */
+export const MODES = { free: 'Свободный', standard: 'Стандартный', strict: 'Строгий' };
 export const GOAL_PRESETS = [5, 10, 15, 20, 30, 50, 100];
 
 /** Итоговая конфигурация упражнения для режима: base + overrides режима (глубокое слияние одного уровня вложенности). */
