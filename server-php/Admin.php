@@ -190,6 +190,17 @@ final class Admin
         return ['ok' => true];
     }
 
+    public function resetTwoFactor(array $actor, int $id): array
+    {
+        self::requireAdmin($actor);
+        $user = $this->db->one('SELECT * FROM users WHERE id = ?', [$id]);
+        if ($user === null) throw new DomainException('Пользователь не найден', 404);
+        require_once __DIR__ . '/TwoFactor.php';
+        $second = new TwoFactor($this->db);
+        if ($second->on($id)) $this->db->transaction(function () use ($actor, $user, $second, $id): void { $second->reset($id); $this->audit($actor, 'user.2fa_reset', $user['full_name'] ?: $user['login'], '', $id); });
+        return ['ok' => true];
+    }
+
     public function users(array $actor, mixed $query): array
     {
         self::requireAdmin($actor);

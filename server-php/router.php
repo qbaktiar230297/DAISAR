@@ -109,6 +109,11 @@ if ($path === '/api/auth/eds/challenge' || $path === '/api/auth/eds/login') {
 $authRoutes = [
     'GET /api/auth/me',
     'POST /api/auth/login',
+    'POST /api/auth/2fa',
+    'GET /api/me/2fa',
+    'POST /api/me/2fa/setup',
+    'POST /api/me/2fa/enable',
+    'POST /api/me/2fa/disable',
     'POST /api/auth/logout',
     'POST /api/setup',
     'POST /api/auth/register',
@@ -150,6 +155,10 @@ if (in_array($method . ' ' . $path, $authRoutes, true)) {
             $result = $auth->departments();
         } elseif ($path === '/api/auth/logout') {
             $result = $auth->logout();
+        } elseif ($path === '/api/me/2fa') {
+            $user = $auth->currentUser();
+            if ($user === null) throw new DomainException('Требуется вход в систему', 401);
+            $result = $auth->twoFactor()->status($user);
         } elseif ($path === '/api/me/sessions' || $path === '/api/me/sessions/revoke-others') {
             $user = $auth->currentUser();
             if ($user === null) throw new DomainException('Требуется вход в систему', 401);
@@ -172,6 +181,8 @@ if (in_array($method . ' ' . $path, $authRoutes, true)) {
             $result = match ($path) {
                 '/api/setup' => $auth->setup($body, $dataDir),
                 '/api/auth/register' => $auth->register($body),
+                '/api/auth/2fa' => $auth->loginSecond($body),
+                '/api/me/2fa/setup', '/api/me/2fa/enable', '/api/me/2fa/disable' => $auth->twoFactorAction($auth->currentUser() ?? throw new DomainException('Требуется вход в систему', 401), basename($path), $body),
                 '/api/auth/forgot' => $auth->forgot($body),
                 '/api/auth/reset' => $auth->reset($body),
                 '/api/me/email/send', '/api/me/email/confirm' => (function () use ($path, $auth, $body): array {
@@ -838,6 +849,7 @@ if (str_starts_with($path, '/api/admin/')) {
         elseif ($method === 'DELETE' && preg_match('#^/api/admin/departments/(\d+)$#', $path, $match)) $result = $admin->deleteDepartment($user, (int)$match[1]);
         elseif ($method === 'POST' && preg_match('#^/api/admin/verify/(\d+)$#', $path, $match)) $result = $admin->verify($user, (int)$match[1], $body);
         elseif ($method === 'POST' && preg_match('#^/api/admin/users/(\d+)/department$#', $path, $match)) $result = $admin->moveUser($user, (int)$match[1], $body);
+        elseif ($method === 'POST' && preg_match('#^/api/admin/users/(\d+)/2fa$#', $path, $match)) $result = $admin->resetTwoFactor($user, (int)$match[1]);
         elseif ($method === 'POST' && preg_match('#^/api/admin/users/(\d+)/block$#', $path, $match)) $result = $admin->blockUser($user, (int)$match[1], $body);
         elseif ($method === 'POST' && preg_match('#^/api/admin/users/(\d+)/role$#', $path, $match)) $result = $admin->changeRole($user, (int)$match[1], $body);
         elseif ($path === '/api/admin/users' && $method === 'GET') $result = $admin->users($user, $_GET['q'] ?? null);

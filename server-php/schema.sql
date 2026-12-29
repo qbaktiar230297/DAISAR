@@ -207,6 +207,21 @@ CREATE TABLE results (
   created_at TEXT NOT NULL
 , source TEXT NOT NULL DEFAULT 'manual', status TEXT NOT NULL DEFAULT 'accepted', workout_id INTEGER, reviewed_by INTEGER, reviewed_at TEXT, review_note TEXT NOT NULL DEFAULT '');
 
+CREATE TABLE two_factor (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  secret TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 0,
+  recovery TEXT NOT NULL DEFAULT '[]',
+  last_step INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE two_factor_tickets (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  remember INTEGER NOT NULL DEFAULT 0,
+  expires_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE sessions (
   token_hash TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -12,6 +12,7 @@ import { validateIin, birthFromIin } from '../iin.js';
 import { audit, findDepartment } from '../lib.js';
 import { demoMode, setupCode } from '../mode.js';
 import { aiEnabled } from '../ai.js';
+import { twoFactorDisable, twoFactorEnable, twoFactorOn, twoFactorRedeem, twoFactorSetup, twoFactorStatus, twoFactorTicket } from '../twofactor.js';
 import { edsEnabled, newChallenge, takeChallenge, verifyChallengeSignature, issueTicket, consumeTicket } from '../eds.js';
 
 const ROLES = ['employee', 'candidate', 'leader', 'veteran'];
@@ -139,11 +140,25 @@ export default function register(r) {
       throw new HttpError(403, `Этот аккаунт зарегистрирован со статусом «${ROLE_RU[u.role]}». Выберите этот статус на предыдущем экране.`);
     }
     rateReset(key);
-    run('UPDATE users SET last_login = ? WHERE id = ?', now(), u.id);
     const remember = !!ctx.body.remember;
+    if (twoFactorOn(u.id)) return { two_factor: true, ticket: twoFactorTicket(u.id, remember) };
+    run('UPDATE users SET last_login = ? WHERE id = ?', now(), u.id);
     signIn(ctx, u.id, remember);
     return { user: userView(u, u) };
   }, { auth: false });
+
+  // ---- Второй шаг входа: код из приложения ----
+  r('POST', '/api/auth/2fa', async (ctx) => {
+    rateLimit(`2fa-ip|${ctx.ip}`, 30, 10 * 60 * 1000);
+    const { userId, remember } = twoFactorRedeem(ctx.body), u = get('SELECT * FROM users WHERE id = ?', userId);
+    if (!u || u.blocked) throw new HttpError(403, 'Аккаунт заблокирован. Обратитесь в кадровую службу.');
+    run('UPDATE users SET last_login = ? WHERE id = ?', now(), u.id); signIn(ctx, u.id, remember);
+    return { user: userView(u, u) };
+  }, { auth: false });
+  r('GET', '/api/me/2fa', async (ctx) => twoFactorStatus(ctx.user));
+  r('POST', '/api/me/2fa/setup', async (ctx) => twoFactorSetup(ctx.user));
+  r('POST', '/api/me/2fa/enable', async (ctx) => twoFactorEnable(ctx.user, ctx.body));
+  r('POST', '/api/me/2fa/disable', async (ctx) => twoFactorDisable(ctx.user, ctx.body));
 
   // ---- Вход через ЭЦП (NCALayer) ----
   r('GET', '/api/auth/eds/status', async () => ({ enabled: edsEnabled() }), { auth: false });

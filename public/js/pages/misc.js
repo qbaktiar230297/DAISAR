@@ -61,6 +61,7 @@ export async function settings({ root, query }) {
         <p class="tiny muted mt8">Подтверждённые руководители видят служебные показатели своих подчинённых в разделе «Подразделение». Передать отдельный файл кадровой службе можно в <a href="#/profile/docs">«Документах»</a> во время проверки статуса.</p></section>
     </div><div class="col">
       <section class="card">${cardHead('key', 'Безопасность')}<div class="list mt8"><button class="li" data-act="pwd" style="background:none;border:0;border-bottom:1px solid var(--line);color:inherit;text-align:left;width:100%">${icon('key-round', 22)}<span class="grow">Сменить пароль</span>${icon('chevron-right', 18)}</button>
+        <button class="li" data-act="second" style="background:none;border:0;border-bottom:1px solid var(--line);color:inherit;text-align:left;width:100%">${icon('smartphone', 22)}<span class="grow">Двухфакторный вход<small class="muted" style="display:block" id="second-state">Код из приложения при каждом входе</small></span>${icon('chevron-right', 18)}</button>
         <button class="li" data-act="logout" style="background:none;border:0;color:inherit;text-align:left;width:100%">${icon('log-out', 22)}<span class="grow">Выйти из аккаунта</span>${icon('chevron-right', 18)}</button></div></section>
       <section class="card" id="session-settings" tabindex="-1" aria-labelledby="sessions-title"><div class="row between wrap"><h2 id="sessions-title">Устройства и сеансы</h2><button class="btn sm" data-act="logout-others">${icon('log-out', 14)} Завершить другие сеансы</button></div><div id="sess" class="mt8"><div class="skel" style="height:56px"></div></div></section>
       <section class="card">${cardHead('folder', 'Мои данные')}<p class="muted small mt8">Скачайте копию всех своих данных в формате JSON: профиль, награды, результаты, задачи, сообщения.</p><a class="btn sm mt12" href="/api/me/export" download>${icon('download', 16)} Скачать мои данные</a></section>
@@ -79,6 +80,8 @@ export async function settings({ root, query }) {
     } catch (e) { box.innerHTML = `<div class="small grade-bad">${esc(e.message)}</div>`; }
   };
   loadSessions();
+  const showSecond = async () => { try { const r = await get('/api/me/2fa'), line = root.querySelector('#second-state'); if (line) line.textContent = r.enabled ? `Включён, резервных кодов осталось: ${r.recovery_left}` : 'Выключен. Включите, чтобы одного пароля было мало для входа'; } catch { /* раздел работает и без строки состояния */ } };
+  showSecond();
   if (query?.section === 'sessions') {
     const section = root.querySelector('#session-settings');
     requestAnimationFrame(() => {
@@ -115,6 +118,7 @@ export async function settings({ root, query }) {
       } }],
       onMount: ({ body }) => bindClearOnInput(body),
     }),
+    second: () => openSecondFactor(showSecond),
     pwd: () => modal({
       title: 'Смена пароля',
       html: `<form class="form" novalidate>${field({ name: 'current', label: 'Текущий пароль', type: 'password', icon: 'lock', autocomplete: 'current-password' })}${field({ name: 'next', label: 'Новый пароль', type: 'password', icon: 'lock', autocomplete: 'new-password', hint: 'Не менее 8 символов, заглавная и строчная буквы, цифра' })}${field({ name: 'again', label: 'Повторите новый пароль', type: 'password', icon: 'lock', autocomplete: 'new-password' })}</form>`,
@@ -141,4 +145,21 @@ export async function settings({ root, query }) {
       } }],
     }),
   });
+}
+
+/** Подключение и отключение второго шага входа. */
+async function openSecondFactor(done) {
+  const now = await get('/api/me/2fa');
+  if (now.enabled) {
+    modal({ title: 'Двухфакторный вход включён', html: `<p>При входе сайт спрашивает код из приложения. Резервных кодов осталось: ${now.recovery_left}.</p><form class="form mt12" novalidate>${field({ name: 'password', label: 'Пароль', type: 'password', autocomplete: 'current-password' })}${field({ name: 'code', label: 'Код из приложения или резервный', autocomplete: 'one-time-code', maxlength: 14 })}</form>`,
+      buttons: [{ label: 'Оставить', cls: 'ghost' }, { label: 'Выключить', cls: 'danger', onClick: async ({ body }) => { await post('/api/me/2fa/disable', readForm(body)); toast('Двухфакторный вход выключен', 'ok'); done(); } }] });
+    return;
+  }
+  const { qrSvg } = await import('../qr.js'), { secret, uri } = await post('/api/me/2fa/setup');
+  modal({ title: 'Двухфакторный вход', html: `<div class="second-setup"><div class="qr">${qrSvg(uri, 'QR-код для приложения')}</div><ol><li>Установите на телефон приложение для кодов: Google Authenticator, Microsoft Authenticator или другое.</li><li>Отсканируйте QR-код. С телефона: <a href="${esc(uri)}">открыть в приложении</a> или введите ключ <code>${secret.match(/.{1,4}/g).join(' ')}</code></li><li>Введите шесть цифр из приложения.</li></ol></div><form class="form mt12" novalidate>${field({ name: 'code', label: 'Код из приложения', autocomplete: 'one-time-code', inputmode: 'numeric', maxlength: 6 })}</form>`,
+    buttons: [{ label: 'Отмена', cls: 'ghost' }, { label: 'Включить', cls: 'primary', onClick: async ({ body }) => {
+      const { recovery } = await post('/api/me/2fa/enable', readForm(body)); done();
+      modal({ title: 'Сохраните резервные коды', html: `<p>Каждый код сработает один раз, если телефона не будет под рукой. Больше они не появятся.</p><ul class="second-codes">${recovery.map(code => `<li>${code}</li>`).join('')}</ul>`,
+        buttons: [{ label: `${icon('copy', 16)} Скопировать`, cls: '', onClick: async () => { await navigator.clipboard.writeText(recovery.join('\n')); toast('Коды скопированы', 'ok'); return false; } }, { label: 'Я сохранил коды', cls: 'primary' }] });
+    } }] });
 }

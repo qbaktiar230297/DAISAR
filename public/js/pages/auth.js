@@ -184,13 +184,29 @@ export async function login({ root }) {
     await withLoading(btn, async () => {
       try {
         const r = await post('/api/auth/login', { login: v.login.trim(), password: v.password, remember: v.remember, role: getRole() });
-        state.me = r.user;
-        toast('Вход выполнен', 'ok');
-        const ret = sessionStorage.getItem('arlan_return'); sessionStorage.removeItem('arlan_return');
-        go(r.user.onboarded ? (ret && ret !== '/' ? '#' + ret : '#/') : '#/register');
+        if (r.two_factor) secondStep(root, r.ticket); else entered(r.user);
       } catch (err) { showErr(err.message); }
     });
   });
+}
+
+function entered(user) {
+  state.me = user; toast('Вход выполнен', 'ok');
+  const ret = sessionStorage.getItem('arlan_return'); sessionStorage.removeItem('arlan_return');
+  go(user.onboarded ? (ret && ret !== '/' ? '#' + ret : '#/') : '#/register');
+}
+
+/** Второй шаг: код из приложения. Пропуск живёт пять минут. */
+function secondStep(root, ticket) {
+  const panel = root.querySelector('.as-login-panel');
+  panel.innerHTML = `<h1>Код из приложения</h1><p class="lead">Откройте приложение для кодов на телефоне и введите шесть цифр. Нет телефона? Подойдёт резервный код.</p>
+    <form class="form" novalidate>${field({ name: 'code', label: 'Код', autocomplete: 'one-time-code', maxlength: 14, required: true })}<div class="alert err hidden" role="alert" data-code-error></div>
+      <button class="btn primary block" type="submit">Войти</button><button class="btn ghost block" type="button" data-again>Войти под другим именем</button></form>`;
+  const form = panel.querySelector('form'), input = form.elements.code, error = form.querySelector('[data-code-error]'); input.focus();
+  const send = () => withLoading(form.querySelector('[type=submit]'), async () => { try { const r = await post('/api/auth/2fa', { ticket, code: input.value }); entered(r.user); } catch (err) { error.textContent = err.message; error.classList.remove('hidden'); input.select(); } });
+  form.addEventListener('submit', event => { event.preventDefault(); if (input.value.trim()) send(); });
+  input.addEventListener('input', () => { error.classList.add('hidden'); if (/^\d{6}$/.test(input.value.trim())) send(); });
+  form.querySelector('[data-again]').addEventListener('click', () => location.reload());
 }
 
 // =============================================================================================

@@ -87,8 +87,37 @@ final class Auth
             throw new DomainException('Выберите статус этого аккаунта на предыдущем экране.', 403);
         }
         $this->clearLoginLimit($identifier);
+        $second = $this->twoFactor();
+        if ($second->on((int)$user['id'])) return ['two_factor' => true, 'ticket' => $second->ticket((int)$user['id'], !empty($body['remember']))];
 
         return $this->issueSession($user, !empty($body['remember']));
+    }
+
+    public function twoFactor(): TwoFactor
+    {
+        require_once __DIR__ . '/TwoFactor.php';
+        return new TwoFactor($this->database);
+    }
+
+    /** Второй шаг входа: код из приложения или резервный код. */
+    public function loginSecond(array $body): array
+    {
+        $key = '2fa|' . hash('sha256', is_string($body['ticket'] ?? null) ? $body['ticket'] : '');
+        $this->limitLogin($key, 6, 600);
+        [$id, $remember] = $this->twoFactor()->redeem($body);
+        $user = $this->database->one('SELECT * FROM users WHERE id = ?', [$id]);
+        if ($user === null || $user['blocked']) throw new DomainException('Аккаунт заблокирован. Обратитесь в кадровую службу.', 403);
+        $this->clearLoginLimit($key);
+        return $this->issueSession($user, $remember);
+    }
+
+    public function twoFactorAction(array $user, string $action, array $body): array
+    {
+        $key = '2fa-me|' . $user['id'];
+        if ($action !== 'setup') $this->limitLogin($key, 8, 600);
+        $result = $this->twoFactor()->{$action}($user, $body);
+        if ($action !== 'setup') $this->clearLoginLimit($key);
+        return $result;
     }
 
     public function loginEds(array $identity, array $body, string $dataDir): array

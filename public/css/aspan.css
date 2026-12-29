@@ -738,6 +738,9 @@ html:has(.as-shell) { scroll-padding-top: 88px; }
 /* подпись в шапке читается и на «солнечном» фоне */
 .phead .titles .sub { color: #fff; opacity: 1; }
 
+/* ---------- двухфакторный вход ---------- */
+.second-setup { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 22px; align-items: start; } .second-setup .qr-svg { display: block; width: 190px; border-radius: 12px; border: 1px solid var(--line); } .second-setup ol { display: grid; gap: 10px; margin: 0; padding-inline-start: 20px; line-height: 1.5; } .second-setup code, .second-codes { font-family: ui-monospace, Consolas, monospace; font-size: 15px; } .second-codes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 16px 0 0; padding: 16px; border-radius: 12px; background: var(--sky-50); list-style: none; text-align: center; } @media (max-width: 560px) { .second-setup { grid-template-columns: 1fr; justify-items: center; } }
+
 /* ---------- погоны ---------- */
 .board { display: block; width: auto; height: var(--bh, 180px); filter: drop-shadow(0 2px 2px rgb(6 14 34 / .35)); } .boards { --bh: 180px; display: inline-flex; gap: calc(var(--bh) * .07); perspective: 900px; } .boards > .board { filter: drop-shadow(0 1px 1px rgb(4 10 26 / .5)) drop-shadow(0 16px 16px rgb(4 10 26 / .38)); transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform .35s cubic-bezier(.2, .8, .2, 1); }
 .as-person-face { position: relative; } .as-person-face > .board { --bh: 76px; position: absolute; right: -22px; bottom: -10px; transition: transform .35s var(--ease); } .as-person:hover .as-person-face > .board { transform: translateY(-4px) rotate(4deg); } .staff-identity > .board { --bh: 58px; }

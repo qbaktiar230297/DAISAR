@@ -77,7 +77,7 @@ async function users(el, alive) {
       <div class="inp sel" style="min-height:38px;width:150px"><select data-uid="${it.user.id}" aria-label="Статус" ${it.user.id === state.me.id ? 'disabled' : ''}>${Object.entries(ROLE_RU).map(([k, l]) => `<option value="${k}" ${k === it.current_role ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
       <div class="row wrap mt8" style="gap:6px">${it.blocked ? '<span class="chip red">Заблокирован</span>' : ''}${it.is_admin ? '<span class="chip gold">Кадры</span>' : ''}${['employee', 'leader'].includes(it.current_role) ? (it.verified ? '<span class="chip green">Подтверждён</span>' : '<span class="chip red">Не подтверждён</span>') : ''}${it.requested_role && it.verified ? `<span class="chip gold">Запрос: ${ROLE_RU[it.requested_role]}</span>` : ''}</div>
       ${depList.length && (['employee', 'leader'].includes(it.current_role) || it.requested_role) ? `<div class="inp sel mt8" style="min-height:38px"><select data-dept="${it.user.id}" aria-label="Подразделение"><option value="">— подразделение —</option>${depList.map(d => `<option ${d === it.department ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></div>` : (it.department ? `<div class="tiny muted mt8">${esc(it.department)}</div>` : '')}
-      ${it.user.id !== state.me.id ? `<div class="row mt8"><button class="btn sm ${it.blocked ? '' : 'danger'}" data-act="block" data-id="${it.user.id}" data-b="${it.blocked ? 0 : 1}">${icon(it.blocked ? 'check' : 'lock', 14)} ${it.blocked ? 'Разблокировать' : 'Заблокировать'}</button></div>` : ''}</div>`).join('') : empty('users', 'Никого не найдено');
+      ${it.user.id !== state.me.id ? `<div class="row mt8"><button class="btn sm ${it.blocked ? '' : 'danger'}" data-act="block" data-id="${it.user.id}" data-b="${it.blocked ? 0 : 1}">${icon(it.blocked ? 'check' : 'lock', 14)} ${it.blocked ? 'Разблокировать' : 'Заблокировать'}</button>${it.two_factor ? `<button class="btn sm" data-act="second-reset" data-id="${it.user.id}">${icon('smartphone', 14)} Сбросить код входа</button>` : ''}</div>` : ''}</div>`).join('') : empty('users', 'Никого не найдено');
   };
   el.querySelector('#q').addEventListener('input', debounce((e) => load(e.target.value.trim()), 250));
   list.addEventListener('change', async (e) => {
@@ -87,7 +87,9 @@ async function users(el, alive) {
     try { await post(`/api/admin/users/${sel.dataset.uid}/role`, { role: sel.value }); toast('Статус обновлён', 'ok'); load(el.querySelector('#q').value.trim()); }
     catch (err) { toast(err.message, 'err'); load(el.querySelector('#q').value.trim()); }
   });
-  list.addEventListener('click', (e) => {
+  list.addEventListener('click', async (e) => {
+    const lost = e.target.closest('[data-act=second-reset]');
+    if (lost) { if (await confirmDialog('Человек потерял телефон и резервные коды? После сброса он войдёт по одному паролю и подключит код заново.', { okLabel: 'Сбросить' })) { await post(`/api/admin/users/${lost.dataset.id}/2fa`); toast('Код входа сброшен', 'ok'); lost.remove(); } return; }
     const b = e.target.closest('[data-act=block]'); if (!b) return;
     const block = b.dataset.b === '1';
     modal({
@@ -183,6 +185,7 @@ const ACTIONS = {
   'user.department': 'Смена подразделения',
   'user.block': 'Блокировка',
   'user.unblock': 'Разблокировка',
+  'user.2fa_reset': 'Сброс кода входа',
   'profile.update': 'Данные профиля изменены',
   'privacy.update': 'Настройки приватности изменены',
   'request.approve': 'Служебная заявка одобрена',
