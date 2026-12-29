@@ -2,7 +2,7 @@
 import { get } from './api.js';
 import { state } from './state.js';
 import { TOOLS, TOOL_ROLES, TRAINING_ROLES } from './work-tools.js';
-import { icon, esc, art, empty, avatar, debounce, keepDialogFocus, ROLE_RU, AWARD_ONE, EX_ART } from './ui.js';
+import { icon, esc, empty, avatar, debounce, keepDialogFocus, ROLE_RU, AWARD_ONE, EX_ART, glyph } from './ui.js';
 import { EXERCISES, ORDER } from './fitness/labels.js';
 
 const PAGES = [
@@ -50,7 +50,7 @@ export function openSearch() {
     document.removeEventListener('keydown', onKey, true);
     if (opener?.isConnected) opener.focus({ preventScroll: true });
   };
-  const row = (href, ic, title, sub = '', lead = '') => `<a class="sr-item" href="${esc(href)}">${lead || art(ic, 'sr-pic')}<span class="grow" style="min-width:0"><span class="ellipsis" style="display:block">${title}</span>${sub ? `<span class="tiny muted ellipsis" style="display:block">${sub}</span>` : ''}</span></a>`;
+  const row = (href, ic, title, sub = '', lead = '') => `<a class="sr-item" href="${esc(href)}">${lead || glyph(ic, 'sr-pic', 18)}<span class="grow" style="min-width:0"><span class="ellipsis" style="display:block">${title}</span>${sub ? `<span class="tiny muted ellipsis" style="display:block">${sub}</span>` : ''}</span></a>`;
   const group = (title, html) => (html ? `<div class="sr-group">${title}</div>${html}` : '');
   const paint = (html) => { res.innerHTML = html || empty('search', 'Ничего не найдено'); links = [...res.querySelectorAll('.sr-item')]; active = 0; mark(); };
   const mark = () => links.forEach((a, i) => a.classList.toggle('on', i === active));

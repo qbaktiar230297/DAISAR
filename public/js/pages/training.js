@@ -32,7 +32,7 @@ function planDay(day, index, plan) {
   return `<details class="as-plan-day ${now ? 'is-now' : ''} ${over ? 'is-over' : ''}" ${open ? 'open' : ''}>
     <summary><span class="as-plan-no">${over ? icon('check', 20) : index + 1}</span><h3>${day.title}</h3><small>${over ? 'Выполнено' : `${day.done} из ${day.total}`}</small>${icon('chevron-down', 18)}</summary>
     <ul>${day.items.map(item => `<li class="${item.done >= item.sets ? 'is-done' : ''}"><a href="${esc(item.href)}">
-      ${art(planPicture(item))}<span><b>${esc(planName(item))}</b><small>${esc(planLoad(item))}</small></span>${ticks(item)}<span class="sr">Выполнено подходов: ${item.done} из ${item.sets}</span></a></li>`).join('')}</ul>
+      ${art(planPicture(item), '', true)}<span><b>${esc(planName(item))}</b><small>${esc(planLoad(item))}</small></span>${ticks(item)}<span class="sr">Выполнено подходов: ${item.done} из ${item.sets}</span></a></li>`).join('')}</ul>
     ${next ? `<a class="btn" href="${esc(next.href)}">${icon('play', 18)} ${day.done || next.done ? 'Продолжить' : 'Начать'}: ${esc(planName(next).toLowerCase())}</a>` : ''}
   </details>`;
 }
@@ -102,7 +102,7 @@ export async function hub({ root, alive }) {
 // =====================================================================================
 const summaryTiles = st => `<div class="as-stats"><div class="as-stat as-fill-sky"><strong>${st.total.workouts}</strong><span>${plural(st.total.workouts, 'Тренировка', 'Тренировки', 'Тренировок')} за всё время</span></div>
   <div class="as-stat as-fill-sun"><strong>${st.total.reps}</strong><span>${plural(st.total.reps, 'Повторение', 'Повторения', 'Повторений')} за всё время</span></div>
-  <div class="as-stat as-fill-tulip"><strong>${st.week.reps}</strong><span>${plural(st.week.reps, 'Повторение', 'Повторения', 'Повторений')} за 7 дней<small class="as-stat-more">Занимались ${st.week.activeDays} ${plural(st.week.activeDays, 'день', 'дня', 'дней')}</small></span></div>
+  <div class="as-stat as-fill-kant"><strong>${st.week.reps}</strong><span>${plural(st.week.reps, 'Повторение', 'Повторения', 'Повторений')} за 7 дней<small class="as-stat-more">Занимались ${st.week.activeDays} ${plural(st.week.activeDays, 'день', 'дня', 'дней')}</small></span></div>
   <div class="as-stat as-fill-pale"><strong>${st.month.reps}</strong><span>${plural(st.month.reps, 'Повторение', 'Повторения', 'Повторений')} за 30 дней<small class="as-stat-more">Занимались ${st.month.activeDays} ${plural(st.month.activeDays, 'день', 'дня', 'дней')}</small></span></div></div>`;
 
 /** Лучший подход каждого дня: по нему видно, растёт ли результат. */
@@ -127,7 +127,7 @@ function sessionRow({ first: w, sets, reps }) {
   const many = sets.length > 1, seconds = sets.reduce((sum, set) => sum + (set.duration_sec || 0), 0), missed = sets.reduce((sum, set) => sum + (set.attempts || 0), 0), ids = sets.map(set => set.id).filter(Boolean);
   const facts = [fmtDay(w.started_at || w.created_at), duration(seconds), MODES[w.mode], w.origin === 'video' && 'по записи', !many && w.goal && `цель ${amount(w.exercise, w.goal)}`, w.pose_model && MODEL_LABELS[w.pose_model],
     sets.some(set => set.needs_attention) ? 'требуется внимание' : sets.some(set => set.pending) && 'не отправлено'].filter(Boolean);
-  return `<div class="row fit-row">${art(EX_ART[w.variant] ?? EX_ART[w.exercise], 'as-row-pic', 720)}<div class="grow"><b>${esc(exName(w))}</b>
+  return `<div class="row fit-row">${art(EX_ART[w.variant] ?? EX_ART[w.exercise], 'as-row-pic', true)}<div class="grow"><b>${esc(exName(w))}</b>
       <div class="muted small">${facts.map(esc).join(' · ')}</div>
       ${many ? `<div class="as-setline" aria-label="Подходы: ${sets.map(set => set.reps).join(', ')}">${sets.map(set => `<span aria-hidden="true">${set.reps}</span>`).join('')}</div>` : ''}
       ${w.vision_stats ? `<div class="muted small">${w.exercise === 'rope' ? `Лучшая серия: ${esc(w.vision_stats.longest)} · темп: ${esc(w.vision_stats.pace || '—')}` : `Левая: ${amount(w.exercise, esc(w.vision_stats.left))} · правая: ${amount(w.exercise, esc(w.vision_stats.right))}`}</div>` : ''}</div>

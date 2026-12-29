@@ -1,7 +1,8 @@
 import { get } from '../api.js';
+import { board } from '../insignia.js';
 import { icon, esc, avatar, pageHeader, empty, actions, debounce, ROLE_RU, toneAt } from '../ui.js';
 
-const ROLE_TONE = { candidate: 'sun', employee: 'sky', leader: 'tulip', veteran: 'sun' };
+const ROLE_TONE = { candidate: 'sun', employee: 'sky', leader: 'kant', veteran: 'sun' };
 
 export async function render({ root }) {
   let q = '', role = '';
@@ -14,7 +15,7 @@ export async function render({ root }) {
   const list = root.querySelector('#list');
   const load = async () => {
     const { users } = await get(`/api/users?q=${encodeURIComponent(q)}&role=${role}`);
-    list.innerHTML = users.length ? users.map(u => `<a class="as-person" href="#/u/${u.id}">${avatar(u, 'xl')}
+    list.innerHTML = users.length ? users.map(u => `<a class="as-person" href="#/u/${u.id}"><span class="as-person-face">${avatar(u, 'xl')}${board(u.rank, { small: true })}</span>
       <span class="as-person-text"><strong>${esc(u.full_name)}</strong>${u.rank || u.position ? `<small>${[u.rank, u.position].filter(Boolean).map(esc).join(' · ')}</small>` : ''}</span>
       <span class="as-id-tags"><span class="tone-${ROLE_TONE[u.role] ?? toneAt(0)}">${ROLE_RU[u.role]}</span>${['employee', 'leader'].includes(u.role) && u.verified ? `<span class="is-ok">${icon('badge-check', 15)} Подтверждён</span>` : ''}</span></a>`).join('') : `<div class="card">${empty('users', 'Никого не найдено')}</div>`;
   };

@@ -1,6 +1,6 @@
 import { get, post } from '../api.js';
 import { state, go, refreshCounters } from '../state.js';
-import { icon, esc, avatar, pageHeader, empty, actions, modal, timeAgo, fmtTime, fmtDate, debounce, toast, ROLE_RU, skeleton, art } from '../ui.js';
+import { icon, esc, avatar, pageHeader, empty, actions, modal, timeAgo, fmtTime, fmtDate, debounce, toast, ROLE_RU, skeleton, glyph } from '../ui.js';
 
 export async function render({ root, alive }) {
   const { threads } = await get('/api/messages/threads');
@@ -10,7 +10,7 @@ export async function render({ root, alive }) {
       <div class="grow" style="min-width:0"><div class="row between"><b class="ellipsis">${esc(t.peer.full_name)}</b><span class="tiny dim nowrap">${timeAgo(t.last.created_at)}</span></div>
       <div class="row between"><span class="ellipsis small ${t.unread ? '' : 'muted'}" style="${t.unread ? 'font-weight:600' : ''}">${t.last.mine ? 'Вы: ' : ''}${esc(t.last.body)}</span>${t.unread ? `<span class="badge-dot">${t.unread}</span>` : ''}</div></div></a>`).join('')
       : empty('message-square', 'Диалогов пока нет', `<button class="btn primary" data-act="new">${icon('plus', 16)} Начать диалог</button>`)}</div>
-    <aside class="as-card as-fill-sky as-invite">${art('chat')}<h2>Напишите коллеге</h2><p>Найдите человека по имени, должности или отделу и начните разговор.</p><button class="btn" data-act="new">Выбрать получателя</button></aside></div></div>`;
+    <aside class="as-card as-fill-sky as-invite">${glyph('chat', '', 30)}<h2>Напишите коллеге</h2><p>Найдите человека по имени, должности или отделу и начните разговор.</p><button class="btn" data-act="new">Выбрать получателя</button></aside></div></div>`;
   actions(root, { new: () => pickUser() });
 }
 

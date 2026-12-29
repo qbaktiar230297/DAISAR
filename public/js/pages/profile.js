@@ -1,13 +1,12 @@
 import { get, post, patch, del, uploadRaw } from '../api.js';
 import { state, go, loadMeta } from '../state.js';
-import {
-  icon, esc, avatar, progress, field, readForm, clearErrors, showFieldError, bindClearOnInput, toast, modal, confirmDialog, actions, withLoading, empty, pageHeader, prepareImage, fmtDate, timeAgo, today, ROLE_RU, AWARD_RU, AWARD_ONE, skeleton, art,
-} from '../ui.js';
+import { icon, esc, avatar, progress, field, readForm, clearErrors, showFieldError, bindClearOnInput, toast, modal, confirmDialog, actions, withLoading, empty, pageHeader, prepareImage, fmtDate, timeAgo, today, ROLE_RU, AWARD_RU, AWARD_ONE, skeleton, art, glyph } from '../ui.js';
 import {
   personalFormHTML, bindPersonalForm, validatePersonal, serviceFieldsHTML, openAwardForm, openAwardViewer, awardThumb,
 } from '../components.js';
 import { refreshShellUser } from '../app.js';
 import { awardArt } from '../fx.js';
+import { LAW, board, boards, nextRank, patchImg, patchOf, rankOf, rankTerm, termText } from '../insignia.js';
 import { mountDocs } from './activity.js';
 import { mountNpa, mountCourses } from './prep.js';
 
@@ -16,6 +15,7 @@ const RAIL = [
   ['courses', 'Курсы', 'course'], ['favs', 'Избранное', 'star'], ['docs', 'Документы', 'folder'],
 ];
 const PANEL_TITLE = { npa: 'Нормативные правовые акты', plan: 'Личный план', notes: 'Заметки', courses: 'Курсы', favs: 'Избранное', docs: 'Документы' };
+const iso = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 const decimal = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 const lockedCard = (what, mine) => `<div class="card locked">${icon('lock', 30)}<div>${mine ? `Раздел «${what}» скрыт от других пользователей` : `Пользователь скрыл раздел «${what}»`}</div></div>`;
@@ -43,14 +43,14 @@ async function drawProfile(ctx, id, panel, { preview = false } = {}) {
   const savedTab = sessionStorage.getItem('arlan_proftab');
   let tab = tabs.some(([key]) => key === savedTab) ? savedTab : 'education';
 
-  const rail = isMe ? `<nav class="as-quick" aria-label="Разделы профиля">${RAIL.map(([k, l, picture]) => `<a href="#/profile/${k}" ${panel === k ? 'aria-current="page"' : ''}>${art(picture)}<span>${l}</span></a>`).join('')}</nav>` : '';
+  const rail = isMe ? `<nav class="as-quick" aria-label="Разделы профиля">${RAIL.map(([k, l, picture]) => `<a href="#/profile/${k}" ${panel === k ? 'aria-current="page"' : ''}>${glyph(picture)}<span>${l}</span></a>`).join('')}</nav>` : '';
 
   const verified = ['employee', 'leader'].includes(u.role) ? `<span class="${u.verified ? 'is-ok' : 'is-wait'}">${icon(u.verified ? 'badge-check' : 'clock', 16)} ${u.verified ? 'Статус подтверждён' : 'Статус не подтверждён'}</span>` : '';
   const hero = `<div class="as-id">
     <div class="as-id-photo">${u.avatar_url ? `<img src="${esc(u.avatar_url)}" alt="">` : avatar(u, 'xl')}${isMe ? `<button class="iconbtn" data-act="avatar" aria-label="Сменить фото">${icon('camera', 20)}</button><input type="file" accept="image/*" class="sr" id="avf" aria-label="Выбрать фото профиля" tabindex="-1">` : ''}</div>
     <div class="as-id-text"><h1>${esc(u.full_name)}</h1>
       <p><strong>${esc(u.rank || ROLE_RU[u.role])}</strong>${u.position ? `, ${esc(u.position.charAt(0).toLowerCase() + u.position.slice(1))}` : ''}</p>
-      ${u.department ? `<p>${esc(u.department)}</p>` : ''}<div class="as-id-tags"><span>${ROLE_RU[u.role]}</span>${verified}</div></div>`;
+      ${u.department ? `<p>${esc(u.department)}</p>` : ''}<div class="as-id-tags"><span>${ROLE_RU[u.role]}</span>${verified}</div></div>${rankOf(u.rank) ? `<a class="as-id-rank" href="#/insignia/${rankOf(u.rank).id}" aria-label="${esc(u.rank)}: погоны и знаки различия">${boards(u.rank, { kind: 'parade' })}</a>` : ''}`;
 
   const visIcon = (k) => (isMe && !u.visibility[k] ? ` ${icon('lock', 11)}` : '');
   const segHTML = () => `<div class="seg mt12 profile-detail-tabs" role="tablist" aria-label="Сведения профиля">${tabs.map(([k, l]) => `<button type="button" role="tab" id="profile-tab-${k}" aria-controls="tabbody" aria-selected="${k === tab}" tabindex="${k === tab ? 0 : -1}" data-act="tab" data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}${visIcon(k)}</button>`).join('')}</div>`;
@@ -86,7 +86,7 @@ async function drawProfile(ctx, id, panel, { preview = false } = {}) {
   const sk = data.skills;
   const bar = (label, pct, color) => `<a class="as-profile-bar" href="#/skills?user=${u.id}"><span>${label}</span><b>${pct == null ? '—' : `${pct}%`}</b>${progress(pct ?? 0, color)}</a>`;
   const barsSection = !data.skills_visible ? lockedCard('Показатели', false) : `<div class="card as-profile-bars">
-    ${bar('Профессиональные навыки', sk.professional, '')}${bar('Служебные показатели', sk.service.pct, 'gold')}${bar('Доп. навыки', sk.extra.pct, 'red')}</div>`;
+    ${bar('Профессиональные навыки', sk.professional, '')}${bar('Служебные показатели', sk.service.pct, 'gold')}${bar('Доп. навыки', sk.extra.pct, 'kant')}</div>`;
 
   const tips = [];
   if (isMe && sk) {
@@ -105,20 +105,29 @@ async function drawProfile(ctx, id, panel, { preview = false } = {}) {
     <button class="btn icon" data-act="share" aria-label="Скопировать ссылку">${icon('share-2', 18)}</button></div>
     ${u.show_contacts && (u.email || u.phone) ? `<div class="card tight mt12"><div class="info-grid">${u.phone ? kv('Телефон', u.phone) : ''}${u.email ? kv('E-mail', u.email) : ''}</div></div>` : ''}`;
 
+  // Звание и выслуга: срок считается по статье 24 закона «О правоохранительной службе»
+  const rank = rankOf(u.rank), after = nextRank(rank), term = rank && !['veteran', 'candidate'].includes(u.role) ? rankTerm(rank, u.profile.rank_date) : null, region = patchOf(u.department);
+  const rankCard = !rank || u.role === 'veteran' ? '' : `<section class="card rank-card mt12" aria-labelledby="rank-title"><h2 id="rank-title">Звание и выслуга</h2>
+      <div class="rank-path"><span>${board(rank, { small: true })}<b>${esc(rank.name)}</b></span>${after ? `<i aria-hidden="true">${icon('arrow-right', 22)}</i><span class="is-next">${board(after, { small: true })}<b>${esc(after.name)}</b></span>` : ''}
+        <div class="rank-info">${term ? `<p class="rank-left">${term.ready ? 'Срок выслуги истёк' : `Осталось ${termText(term.left)}`}</p>${progress(term.pct, '', true, 'Выслуга в звании')}<p class="muted small">${term.ready ? 'Представление к следующему званию готовит кадровая служба.' : `Срок истекает ${fmtDate(iso(term.due))}.`} Полный срок в звании: ${termText(rank.months)}.</p>`
+          : after ? `<p>До звания «${esc(after.name.toLowerCase())}» нужно прослужить ${termText(rank.months)}.</p>${isMe ? '<a class="btn sm mt8" href="#/profile/edit">Указать дату присвоения</a>' : ''}` : `<p>Срок выслуги в этом звании законом не установлен.</p>`}</div></div>
+      ${region ? `<div class="rank-region">${patchImg(region.id, region.name)}<div><b>${esc(region.name)}</b><small>Нарукавный знак департамента полиции</small></div></div>` : ''}
+      <p class="muted small"><a href="#/insignia">Все звания, форма и награды</a> · <a href="${LAW.service.url}" target="_blank" rel="noopener">${esc(LAW.service.name)}</a></p></section>`;
+
   const awardsTotal = Object.values(counts).reduce((a, b) => a + b, 0);
   const statRow = (data.awards.visible || data.skills_visible) ? `<dl class="as-id-nums">
     <div class="as-fill-sky"><dt>Уровень</dt><dd>${data.skills_visible ? decimal.format(sk.level) : '—'}</dd></div>
     <div class="as-fill-sun"><dt>Награды</dt><dd>${data.awards.visible ? awardsTotal : '—'}</dd></div>
-    <div class="as-fill-tulip"><dt>Навыки</dt><dd>${data.skills_visible ? sk.professional + '%' : '—'}</dd></div></dl>` : '';
+    <div class="as-fill-kant"><dt>Навыки</dt><dd>${data.skills_visible ? sk.professional + '%' : '—'}</dd></div></dl>` : '';
   const compl = isMe && data.completeness < 100 ? `<div class="card compl mt12"><div class="row between"><b>Профиль заполнен на ${data.completeness}%</b><a class="small" href="#/profile/edit">Заполнить</a></div>${progress(data.completeness, data.completeness >= 80 ? 'green' : 'gold')}
     <div class="row wrap mt8" style="gap:6px">${(data.missing || []).slice(0, 8).map(m => `<a class="chip blue" href="${esc(m.link)}">${icon('plus', 12)} ${esc(m.label)}</a>`).join('')}</div></div>` : '';
-  const overview = `<div class="profile-detail-card"><h2>Сведения</h2>${segHTML()}<div id="tabbody" role="tabpanel" aria-labelledby="profile-tab-${tab}">${panelBody()}</div></div>${actionsRow}`;
+  const overview = `<div class="profile-detail-card"><h2>Сведения</h2>${segHTML()}<div id="tabbody" role="tabpanel" aria-labelledby="profile-tab-${tab}">${panelBody()}</div></div>${rankCard}${actionsRow}`;
   const right = `<div class="panel-title"><span>Награды и достижения</span>${isMe ? `<button class="btn sm" data-act="add-award" aria-label="Добавить награду">${icon('plus', 16)}<span class="hide-m">Добавить</span></button>` : ''}</div>${awardsSection}
     <div class="panel-title"><span>Показатели</span></div>${barsSection}`;
 
   const head = panel
     ? pageHeader({ title: PANEL_TITLE[panel], back: '#/profile', picture: RAIL.find(([key]) => key === panel)[2] })
-    : `<header class="as-cover" data-sky="day" data-living="steppe" data-crop-narrow="0.80 0.5"><img class="as-hero-scene" src="/img/scene/steppe.webp" alt="" width="2200" height="1100"><canvas aria-hidden="true"></canvas>
+    : `<header class="as-cover" data-sky="day" data-living="almaty" data-crop-narrow="0.50 0.4"><img class="as-hero-scene" src="/img/photo/almaty.webp" alt="" width="1920" height="1080"><canvas aria-hidden="true"></canvas>
       <div class="as-cover-tools"><a class="iconbtn" href="${isMe ? '#/' : preview ? '#/settings' : '#/people'}" aria-label="Назад">${icon('arrow-left', 20)}</a><span></span><button class="iconbtn" data-act="print" aria-label="Личное дело (печать / PDF)" title="Личное дело (печать / PDF)">${icon('printer', 20)}</button>${isMe ? `<a class="iconbtn" href="#/settings" aria-label="Настройки">${icon('settings', 22)}</a>` : ''}</div></header>`;
 
   root.innerHTML = `<div class="page work-page profile-page">${head}
@@ -206,7 +215,7 @@ async function printDossier(u, data) {
     .grid th,.grid td{border:1px solid #c9d3e6;padding:5px 7px;width:auto} .grid th{background:#eef2f9;font-weight:bold}
     footer{margin-top:22px;color:#666;font-size:11px;border-top:1px solid #c9d3e6;padding-top:8px;display:flex;justify-content:space-between}
     @page{size:A4;margin:14mm} @media print{body{padding:0}}</style></head><body>
-    <header><img src="${o}/img/award/badge.webp" alt="" width="58" height="58" style="object-fit:contain"><div><h1>Личное дело</h1><div class="org">${esc(state.config.org || 'DAISAR — цифровой кабинет')}</div></div></header>
+    <header>${rankOf(u.rank) ? `<img src="${o}/img/mvd/rank/${rankOf(u.rank).id}-parade.webp" alt="" width="30" height="78" style="object-fit:contain">` : ''}<div><h1>Личное дело</h1><div class="org">${esc(state.config.org || 'DAISAR — цифровой кабинет')}</div></div></header>
     <div class="top">${u.avatar_url ? `<img class="photo" src="${o}${esc(u.avatar_url)}" alt="">` : '<div class="nophoto">фото</div>'}
       <div style="flex:1"><div class="name">${esc(u.full_name)}</div><table>${row('Статус', ROLE_RU[u.role] + (['employee', 'leader'].includes(u.role) ? (u.verified ? ' (подтверждён)' : ' (не подтверждён)') : ''))}${row('Звание', u.rank)}${row('Должность', u.position)}${row('Подразделение', u.department)}
         ${row('Дата рождения', dt(p.birth_date))}${row('Место рождения', p.birth_place)}${row('На службе с', dt(p.service_start))}${row('Годы службы', p.service_years)}${u.show_contacts ? row('Телефон', u.phone) + row('E-mail', u.email) : ''}</table></div></div>
@@ -305,7 +314,7 @@ async function mountFavs(el) {
   const draw = async () => {
     const { items } = await get('/api/bookmarks');
     const picture = { user: 'idcard', npa: 'law', course: 'course' }, lab = { user: 'Профиль', npa: 'НПА', course: 'Курс' };
-    el.innerHTML = `<div class="card tight">${items.length ? items.map(b => `<div class="li">${art(picture[b.kind], 'as-row-pic')}
+    el.innerHTML = `<div class="card tight">${items.length ? items.map(b => `<div class="li">${glyph(picture[b.kind], 'as-row-pic')}
       <a class="grow" href="${esc(b.link)}" style="color:inherit"><div style="font-weight:600">${esc(b.title)}</div><div class="tiny muted">${lab[b.kind]}</div></a>
       <button class="btn sm icon" data-act="rm" data-kind="${b.kind}" data-ref="${esc(b.ref)}" aria-label="Убрать">${icon('x', 16)}</button></div>`).join('') : empty('star', 'Здесь появятся сохранённые профили, курсы и документы НПА')}</div>`;
   };

@@ -1,47 +1,20 @@
-# Фотографии и рисунки DAISAR
+# Знаки и фотографии DAISAR
 
-Всё в `public/img/art`, `public/img/award`, `public/img/scene`, а также `brand.webp`, `favicon.png`, `app-192.png` и `app-512.png` собирается отсюда.
+Всё в `public/img/mvd` и `public/img/photo` собирается отсюда. Знаки взяты из официальных документов, фотографии — со свободными лицензиями. Создавать картинки нейросетью здесь нельзя.
 
-| Файл | Что внутри |
+| Файл | Что делает |
 |---|---|
-| `kit.py` | студия для Blender: материалы, формы, свет, три фона |
-| `objects.py`, `objects2.py` | предметы разделов: гантели, документы, весы, мишень и другие |
-| `objects3.py` | служебные предметы (наручники, фуражка, рация, аптечка, молоток, штатив) и обложки кодексов |
-| `emblem.py` | служебный знак из металла и эмали, 24 кадра поворота |
-| `awards.py` | медаль и кубок, 24 кадра поворота с прозрачным фоном |
-| `photos/` | исходные фотографии ролей, упражнений и степи, маски для движения |
-| `masks.py` | маски: где небо, где трава или вода, что ближе к камере |
-| `joints.py` | суставы на снимках упражнений; из них составлен `public/js/photo-poses.js` |
-| `publish.py` | обрезает, уменьшает и кладёт готовые файлы в `public/img` |
+| `mvd/boards.py` | рисует погоны от рядового до полковника по чертежам приказа № 499 |
+| `mvd/build.py`, `mvd/cut.py` | вырезают награды, нашивки, генеральские погоны и форму из официальных рисунков |
+| `photos.json`, `photos.py` | список снимков с авторами и лицензиями, обрезка и сжатие, запись `sources.json` |
+| `living_masks.py` | маски живых снимков: где небо, где вода |
+| `joints.mjs` | суставы на снимках упражнений моделью MediaPipe, из них составлен `public/js/photo-poses.js` |
 
-Люди на фотографиях созданы нейросетью: таких сотрудников не существует. Предметы и награды построены в Blender. Снимки «Подтягивания», «Город» и здание взяты из прежних картинок проекта.
+## Исходники
 
-Нужны Blender 5.2, Python с пакетами `opencv-python`, `numpy`, `Pillow`, для `joints.py` ещё `mediapipe`. Команды выполняются из этой папки, папка `fin` в git не попадает.
+- Рисунки приказа: https://adilet.zan.kz/rus/docs/G26C0000499, указа: https://adilet.zan.kz/rus/docs/U1100000155. Сохраняются со страницы документа.
+- Мелкие рисунки увеличены моделью waifu2x (`swin_unet/art/noise1_scale4x.onnx`): она убирает следы сжатия и не меняет сам рисунок.
+- Эмблема МВД и фотографии медалей: Викисклад, общественное достояние.
+- Полиция: https://primeminister.kz, материалы под CC BY 4.0. Спорт и города: https://unsplash.com.
 
-```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b -P objects.py -- fin\objects 1200 96
-```
-
-```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b -P objects2.py -- fin\objects 1200 96
-```
-
-```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b -P objects3.py -- fin\objects 1200 96
-```
-
-```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b -P emblem.py -- fin\emblem\e 24 560 96
-```
-
-```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b -P awards.py -- fin\awards 520 64 24
-```
-
-```powershell
-python publish.py
-```
-
-Один предмет: добавьте его имя в конец, например `... objects.py -- fin\objects 1200 96 law`.
-
-Новое упражнение с человеком: положите снимок 3:2 в `photos`, добавьте его в `publish.py` и `joints.py`, затем внесите точки в `photo-poses.js` и имя в `EX_ART` (`public/js/ui.js`).
+Нужны Python с `opencv-python` и `numpy`.

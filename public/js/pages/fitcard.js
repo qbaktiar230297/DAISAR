@@ -49,7 +49,7 @@ export async function render({ root, params, alive }) {
     <div class="as-week"><div class="as-week-copy"><h2>Состояние нормативов</h2><p>Результаты «По камере» — предварительная оценка. Зачёт подтверждает руководитель или кадровая служба.${r.can_review ? ' Вы можете подтверждать результаты этого сотрудника в разделе «Зачёты».' : ''}</p></div>
       <div class="as-stat as-fill-sky"><strong class="is-word">${esc(gradeTxt || '—')}</strong><span>${hasResults ? `Спортивная оценка, ${c.sport_pct}% шкалы` : 'Нет зачтённых результатов'}</span></div>
       <div class="as-stat as-fill-sun"><strong>${c.passed} из ${c.total}</strong><span>Спортивных нормативов сдано</span></div>
-      <div class="as-stat as-fill-tulip"><strong>${c.valid_count}</strong><span>Действующих записей</span></div></div>
+      <div class="as-stat as-fill-kant"><strong>${c.valid_count}</strong><span>Действующих записей</span></div></div>
     <section aria-labelledby="fc-norms"><h2 class="as-h2" id="fc-norms">Нормативы</h2><div class="training-frame training-matrix training-fc-matrix">${c.items.map(itemHTML).join('')}</div></section></div>`;
   actions(root, {
     hist: (b) => {

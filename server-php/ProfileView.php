@@ -11,7 +11,7 @@ final class ProfileView
     private const GROUPS = [
         'about' => ['bio'], 'personal' => ['last_name', 'first_name', 'middle_name', 'birth_date', 'birth_place'],
         'education' => ['education', 'specialty', 'qualification', 'extra_education', 'experience', 'awards_text'],
-        'service' => ['service_start', 'badge_no', 'unit', 'prev_service', 'retire_date', 'service_years', 'desired_direction'],
+        'service' => ['service_start', 'rank_date', 'badge_no', 'unit', 'prev_service', 'retire_date', 'service_years', 'desired_direction'],
         'biometrics' => ['height', 'weight', 'blood', 'sport_rank'], 'medical' => ['med_status', 'med_date', 'med_notes', 'allergies'],
     ];
 
@@ -34,7 +34,7 @@ final class ProfileView
         $profile = [...self::pick($stored, self::GROUPS['about']), 'hobbies' => $stored['hobbies'] ?? ''];
         $hidden = [];
         foreach (['education', 'service', 'biometrics', 'medical'] as $section) {
-            $keys = $section === 'service' ? ['service_start', 'unit', 'prev_service', 'retire_date', 'service_years', 'desired_direction'] : self::GROUPS[$section];
+            $keys = $section === 'service' ? ['service_start', 'rank_date', 'unit', 'prev_service', 'retire_date', 'service_years', 'desired_direction'] : self::GROUPS[$section];
             if ($visibility[$section]) $profile += self::pick($stored, $keys);
             else $hidden[] = $section;
         }

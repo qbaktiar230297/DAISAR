@@ -1,14 +1,14 @@
 // Service worker: оболочка приложения доступна офлайн; API и файлы пользователей никогда не кэшируются.
-const CACHE = 'daisar-shell-v35';
+const CACHE = 'daisar-shell-v36';
 const SHELL_FILES = [
   '/', '/js/app.js', '/css/app.css', '/css/theme.css', '/css/fitness.css',
   '/css/vision.css', '/css/vacancies.css', '/css/minimal.css', '/css/midnight.css',
   '/css/workspace.css', '/css/entry-home.css', '/css/training-layout.css', '/css/work-area.css', '/css/aspan.css',
   '/fonts/onest-latin.woff2', '/fonts/onest-latin-ext.woff2', '/fonts/onest-cyrillic.woff2', '/fonts/onest-cyrillic-ext.woff2',
   '/fonts/geologica-latin.woff2', '/fonts/geologica-latin-ext.woff2', '/fonts/geologica-cyrillic.woff2', '/fonts/geologica-cyrillic-ext.woff2',
-  '/img/brand.webp', '/img/favicon.png', '/img/scene/steppe.webp', '/img/scene/steppe_mask.png', '/img/award/badge.webp', '/img/award/medal.webp', '/img/award/trophy.webp',
-  '/img/art/tasks.webp', '/img/art/bell.webp', '/img/art/chart.webp', '/img/art/course.webp', '/img/art/folder.webp', '/img/art/certificate.webp', '/img/art/chat.webp', '/img/art/trophy.webp', '/img/art/briefcase.webp', '/img/art/question.webp',
-  '/img/art/dumbbell.webp', '/img/art/pushup.webp', '/img/art/plank.webp', '/img/art/squat.webp', '/img/art/pullup.webp', '/img/art/loupe.webp',
+  '/img/favicon.png', '/img/mvd/cloth.webp', '/img/mvd/ministry.webp', '/img/photo/mountains.webp', '/img/photo/mountains_mask.png', '/img/photo/patch.webp', '/img/photo/medals.webp',
+  '/img/photo/reception.webp', '/img/photo/duty.webp', '/img/photo/operator.webp', '/img/photo/lesson.webp', '/img/photo/traffic.webp', '/img/photo/radio.webp', '/img/photo/station.webp',
+  '/img/photo/strength.webp', '/img/photo/plank.webp', '/img/photo/squat.webp', '/img/photo/pullup.webp', '/img/photo/circuit.webp',
 ];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL_FILES.map((url) => new Request(url, { cache: 'reload' })))).then(() => self.skipWaiting()));

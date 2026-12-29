@@ -1,6 +1,6 @@
 import { post } from '../api.js';
 import { state } from '../state.js';
-import { icon, esc, pageHeader, actions, toast, art } from '../ui.js';
+import { icon, esc, pageHeader, actions, toast, glyph } from '../ui.js';
 import { mdLite } from '../fx.js';
 
 const SUGG_AI = ['Составь план подготовки на неделю', 'Как лучше подготовиться к бегу на 1000 м?', 'Объясни принцип презумпции невиновности', 'Что такое конфликт интересов?', 'Как работает приватность профиля?', 'Покажи мой прогресс'];
@@ -57,7 +57,7 @@ export async function render({ root }) {
     ? `<div class="bubble me">${esc(m.text)}</div>`
     : `<div class="bubble they ai-md">${mdLite(m.text)}${m.links?.length ? `<div class="row wrap mt8">${m.links.map(l => `<a class="btn sm" href="${esc(l.href)}">${esc(l.label)} ${icon('arrow-right', 14)}</a>`).join('')}</div>` : ''}</div>`);
   const draw = (follow = false) => {
-    chat.innerHTML = log.length ? log.map(bubbleHTML).join('') : `<div class="assistant-empty">${art('loupe')}<p>Выберите вопрос из списка или напишите свой</p></div>`;
+    chat.innerHTML = log.length ? log.map(bubbleHTML).join('') : `<div class="assistant-empty">${glyph('chat', 'empty-art', 34)}<p>Выберите вопрос из списка или напишите свой</p></div>`;
     if (follow) scrollChat();
   };
   let busy = false;

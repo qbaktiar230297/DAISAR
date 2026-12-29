@@ -120,7 +120,7 @@ final class Profile
             ['last_name', 'first_name', 'middle_name', 'birth_date', 'birth_place'],
             ['address'],
             ['education', 'specialty', 'qualification', 'extra_education', 'experience', 'awards_text'],
-            ['service_start', 'badge_no', 'unit', 'prev_service', 'retire_date', 'service_years', 'desired_direction'],
+            ['service_start', 'rank_date', 'badge_no', 'unit', 'prev_service', 'retire_date', 'service_years', 'desired_direction'],
             ['height', 'weight', 'blood', 'sport_rank', 'hobbies'],
             ['med_status', 'med_date', 'med_notes', 'allergies'],
             ['bio'],
@@ -134,7 +134,7 @@ final class Profile
             if (mb_strlen($value) > $max) {
                 throw new DomainException('Слишком длинное значение', 400);
             }
-            if (in_array($key, ['birth_date', 'med_date', 'service_start', 'retire_date'], true) && $value !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) {
+            if (in_array($key, ['birth_date', 'med_date', 'service_start', 'rank_date', 'retire_date'], true) && $value !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) {
                 throw new DomainException('Неверный формат даты', 400);
             }
             if ($key === 'height' && $value !== '' && ((float)$value < 80 || (float)$value > 250)) {

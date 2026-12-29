@@ -1,8 +1,7 @@
+import { board } from '../insignia.js';
 import { get, post, put, del, patch } from '../api.js';
 import { state, go } from '../state.js';
-import {
-  icon, esc, avatar, pageHeader, progress, empty, actions, modal, field, readForm, clearErrors, showFieldError, bindClearOnInput, toast, confirmDialog, fmtDate, timeAgo, today, pctColor, debounce, art, picTabs,
-} from '../ui.js';
+import { icon, esc, avatar, pageHeader, progress, empty, actions, modal, field, readForm, clearErrors, showFieldError, bindClearOnInput, toast, confirmDialog, fmtDate, timeAgo, today, pctColor, debounce, picTabs, glyph } from '../ui.js';
 import { roleHeader, hero } from './home.js';
 
 const TABS = [['summary', 'Сводка', 'chart'], ['readiness', 'Готовность', 'badge'], ['staff', 'Сотрудники', 'people'], ['tasks', 'Задачи', 'tasks'], ['reports', 'Отчёты', 'folder']];
@@ -68,7 +67,7 @@ function chartSVG(series) {
   }).join('');
   return `<figure class="team-chart"><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Динамика раскрываемости и профилактики. Точные значения приведены в таблице ниже">${grid}${rt}
     <defs><linearGradient id="solve-rate" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--sky)" stop-opacity=".26"/><stop offset="1" stop-color="var(--sky)" stop-opacity=".02"/></linearGradient></defs>${a.length ? `<path d="${path(a, ya)} L${x(a.at(-1).ym).toFixed(1)},${T + h} L${x(a[0].ym).toFixed(1)},${T + h} Z" fill="url(#solve-rate)"/><path d="${path(a, ya)}" fill="none" stroke="var(--sky)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>${dots(a, ya, 'var(--sky)')}` : ''}
-    ${b.length ? `<path d="${path(b, yb)}" fill="none" stroke="var(--tulip)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1 7"/>${dots(b, yb, 'var(--tulip)')}` : ''}${labels}</svg>
+    ${b.length ? `<path d="${path(b, yb)}" fill="none" stroke="var(--kant)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1 7"/>${dots(b, yb, 'var(--kant)')}` : ''}${labels}</svg>
     <figcaption class="legend mt8">${a.length ? '<span><i></i>Раскрываемость, %</span>' : ''}${b.length ? '<span><i class="secondary"></i>Профилактика, шт.</span>' : ''}</figcaption>
     <details class="chart-values mt12"><summary>Значения по месяцам</summary><div class="scroll-x"><table class="tbl"><thead><tr><th scope="col">Месяц</th><th scope="col">Раскрываемость</th><th scope="col">Профилактика, шт.</th></tr></thead><tbody>${rows}</tbody></table></div></details></figure>`;
 }
@@ -83,11 +82,11 @@ function summary(el, d, reload) {
     </div></div>
     <div class="as-stats as-stats-six">
       ${stat('sky', 'Раскрываемость', m.solve_rate.value, '%', deltaHTML(m.solve_rate.delta))}${stat('sun', 'Профилактика', m.prevention.value, '', deltaHTML(m.prevention.delta))}
-      ${stat('tulip', 'Рассмотрение обращений', m.appeals.value, '%', deltaHTML(m.appeals.delta))}${stat('pale', 'Дисциплина', m.discipline.value, '', deltaHTML(m.discipline.delta, true))}
+      ${stat('kant', 'Рассмотрение обращений', m.appeals.value, '%', deltaHTML(m.appeals.delta))}${stat('pale', 'Дисциплина', m.discipline.value, '', deltaHTML(m.discipline.delta, true))}
       ${stat('white', 'Штатная численность', m.staff_plan.value)}${stat('white', 'Фактическая численность', m.staff_actual.value, '', `<span class="delta flat">${pct}% от штата</span>`)}
     </div>
     <div class="work-columns-main"><section class="as-card" aria-labelledby="team-chart"><h2 id="team-chart">Динамика по месяцам</h2>${chartSVG(d.series)}</section>
-      <section class="as-card as-fill-sun as-best" aria-labelledby="team-best"><header class="as-card-head">${art('trophy')}<h2 id="team-best">Лучшие по подготовке</h2><a class="as-more" href="#/team/staff">Все</a></header><div class="as-rows">${top.length ? top.map((s, i) => `<a class="as-row" href="#/u/${s.user.id}"><b class="as-place">${i + 1}</b>${avatar(s.user)}<span class="as-row-text">${esc(s.user.full_name)}<small>${esc(s.user.rank)}</small></span><b class="as-score-num">${s.pct.professional}%</b></a>`).join('') : empty('users', 'Сотрудников пока нет')}</div></section></div>`;
+      <section class="as-card as-fill-sun as-best" aria-labelledby="team-best"><header class="as-card-head">${glyph('trophy')}<h2 id="team-best">Лучшие по подготовке</h2><a class="as-more" href="#/team/staff">Все</a></header><div class="as-rows">${top.length ? top.map((s, i) => `<a class="as-row" href="#/u/${s.user.id}"><b class="as-place">${i + 1}</b>${avatar(s.user)}<span class="as-row-text">${esc(s.user.full_name)}<small>${esc(s.user.rank)}</small></span><b class="as-score-num">${s.pct.professional}%</b></a>`).join('') : empty('users', 'Сотрудников пока нет')}</div></section></div>`;
   el.querySelector('#per').addEventListener('change', (e) => { period = e.target.value; reload(); });
   actions(el, {
     edit: () => {
@@ -114,7 +113,7 @@ function staff(el, d, reload) {
   const draw = () => {
     const list = d.members.filter(s => (!dept || s.user.department === dept) && (!q || s.user.full_name.toLowerCase().includes(q) || (s.user.position || '').toLowerCase().includes(q) || (s.user.department || '').toLowerCase().includes(q)));
     el.querySelector('#sl').innerHTML = list.length ? `<div role="list" aria-label="Сотрудники">${list.map(s => `<div class="as-card staff-entry" role="listitem">
-      <a class="staff-identity registry-identity" href="#/u/${s.user.id}">${avatar(s.user, 'lg')}<span><strong>${esc(s.user.full_name)}</strong>${s.user.role === 'leader' ? '<span class="staff-role">Руководитель</span>' : ''}<span>${[s.user.rank, s.user.position].filter(Boolean).map(esc).join(' · ')}</span>${s.user.department ? `<span>${esc(s.user.department)}</span>` : ''}</span></a>
+      <a class="staff-identity registry-identity" href="#/u/${s.user.id}">${avatar(s.user, 'lg')}${board(s.user.rank, { small: true })}<span><strong>${esc(s.user.full_name)}</strong>${s.user.role === 'leader' ? '<span class="staff-role">Руководитель</span>' : ''}<span>${[s.user.rank, s.user.position].filter(Boolean).map(esc).join(' · ')}</span>${s.user.department ? `<span>${esc(s.user.department)}</span>` : ''}</span></a>
       <dl class="registry-values staff-values" aria-label="Показатели сотрудника">
         <div><dt>Уровень</dt><dd>${decimal.format(s.level)}</dd></div><div><dt>Спорт</dt><dd>${s.pct.sport}%</dd></div><div><dt>Тесты</dt><dd>${s.pct.tests}%</dd></div><div><dt>Стрельба</dt><dd>${s.pct.shooting}%</dd></div><div><dt>Собеседование</dt><dd>${s.pct.interview == null ? '—' : s.pct.interview + '%'}</dd></div><div><dt>Открытые задачи</dt><dd>${s.tasks.open}</dd></div>
       </dl>
@@ -245,7 +244,7 @@ async function readiness(el, alive) {
   el.innerHTML = `<div class="work-panel-head"><h2>Готовность сотрудников</h2></div>
     <div class="as-stats"><div class="as-stat as-fill-sky"><strong>${t.ready}<small> из ${t.people}</small></strong><span>Сотрудников готовы</span></div>
       <div class="as-stat as-fill-sun"><strong>${t.norms_valid_pct}<small>%</small></strong><span>Нормативы действуют. Устарело ${t.norms_expired}, нет ${t.norms_missing}, скоро истекут ${t.norms_soon}</span></div>
-      <div class="as-stat as-fill-tulip"><strong>${t.docs_expired}</strong><span>Документов просрочено. За 30 дней истекут ${t.docs_soon}</span></div>
+      <div class="as-stat as-fill-alert"><strong>${t.docs_expired}</strong><span>Документов просрочено. За 30 дней истекут ${t.docs_soon}</span></div>
       <div class="as-stat as-fill-pale"><strong>${t.sport_avg}<small>%</small></strong><span>Средний балл по спорту</span></div></div>
     <p class="work-readiness-note muted small mb12"><strong>Критерии готовности.</strong> Нормативы сданы не ниже «удовлетворительно» и действуют ${r.valid_days} дн. Просроченных документов нет. Ожидающие зачёта результаты в расчёт не входят.</p>
     ${r.departments.length > 1 ? `<div class="sect-title"><span>По подразделениям</span></div><div class="card"><div class="col gap14">${r.departments.map(d => `<div><div class="row between small mb8"><span>${esc(d.department)} <span class="muted">(${d.ready} из ${d.total})</span></span><b>${d.ready_pct}%</b></div>${progress(d.ready_pct, pctColor(d.ready_pct))}</div>`).join('')}</div></div>` : ''}

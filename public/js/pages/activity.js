@@ -1,10 +1,7 @@
 import { toolCard } from '../work-tools.js';
 import { get, post, patch, del } from '../api.js';
 import { state, loadMeta } from '../state.js';
-import {
-  icon, esc, pageHeader, progress, empty, actions, modal, field, readForm, clearErrors, showFieldError, bindClearOnInput, toast, confirmDialog,
-  fmtDate, timeAgo, skeleton, art, picTabs, picTile, dateTile, pause, plural,
-} from '../ui.js';
+import { icon, esc, pageHeader, progress, empty, actions, modal, field, readForm, clearErrors, showFieldError, bindClearOnInput, toast, confirmDialog, fmtDate, timeAgo, skeleton, picTabs, picTile, dateTile, pause, plural, glyph } from '../ui.js';
 import { openDocForm, docRowHTML, changeDocumentSharing } from '../components.js';
 
 const ALL_TABS = [['tasks', 'Задачи', 'tasks'], ['kpi', 'Показатели', 'chart'], ['services', 'Заявки', 'certificate'], ['docs', 'Документы', 'folder']];
@@ -70,8 +67,8 @@ async function tasksTab(el, alive) {
     const open = data.mine.filter(t => t.status !== 'done'), done = data.mine.filter(t => t.status === 'done');
     el.innerHTML = `<div class="work-panel-head"><h2>Мои задачи</h2><button class="btn primary" data-act="add">${icon('plus', 16)} Новая задача</button></div>
       <div class="as-board">
-        <section class="as-lane"><h3>${art('tasks')} Открытые <span class="as-count">${open.length}</span></h3>${open.length ? open.map(taskHTML).join('') : empty('circle-check', 'Открытых задач нет')}</section>
-        <section class="as-lane is-done"><h3>${art('badge')} Выполненные <span class="as-count">${done.length}</span></h3>${done.length ? done.slice(0, 8).map(taskHTML).join('') : empty('circle-check', 'Выполненных задач пока нет')}</section>
+        <section class="as-lane"><h3>${glyph('tasks')} Открытые <span class="as-count">${open.length}</span></h3>${open.length ? open.map(taskHTML).join('') : empty('circle-check', 'Открытых задач нет')}</section>
+        <section class="as-lane is-done"><h3>${glyph('badge')} Выполненные <span class="as-count">${done.length}</span></h3>${done.length ? done.slice(0, 8).map(taskHTML).join('') : empty('circle-check', 'Выполненных задач пока нет')}</section>
       </div>`;
   };
   const form = (t) => {
@@ -118,7 +115,7 @@ async function kpiTab(el, alive) {
     <div class="as-stats"><div class="as-stat as-fill-sky"><strong>${decimal.format(s.level)}</strong><span>Уровень профессионализма из 10</span></div>
       <div class="as-stat as-fill-sun"><strong>${open}</strong><span>Задач открыто</span></div>
       <div class="as-stat as-fill-pale"><strong>${done}</strong><span>Задач выполнено</span></div>
-      <div class="as-stat as-fill-tulip"><strong>${overdue}</strong><span>Задач просрочено</span></div></div>
+      <div class="as-stat as-fill-alert"><strong>${overdue}</strong><span>Задач просрочено</span></div></div>
     <h3 class="as-h2">Результаты по разделам</h3>
     <div class="as-pics">${item('Спорт', s.sport.pct, '#/prep/sport', 'dumbbell', `Сдано ${s.sport.passed} из ${s.sport.total}`)}${item('Тесты', s.tests.pct, '#/prep/tests', 'test', `Пройдено ${s.tests.passed} из ${s.tests.total}`)}
       ${item('Стрельба', s.shooting.pct, '#/prep/shooting', 'target')}${item('Собеседование', s.interview.pct, '#/skills', 'chat', s.interview.grade || 'Ожидает оценки')}
@@ -132,7 +129,7 @@ async function servicesTab(el, alive) {
   const load = async () => { reqs = (await get('/api/requests')).requests; if (alive()) draw(); };
   const chip = (s) => ({ pending: '<span class="chip gold">На рассмотрении</span>', approved: '<span class="chip green">Одобрено</span>', rejected: '<span class="chip red">Отклонено</span>' }[s]);
   const draw = () => {
-    el.innerHTML = `${['employee', 'leader'].includes(state.me.role) && !state.me.verified ? `<div class="alert info mb12">${icon('shield-check', 18)}<span>Служебные заявки откроются после подтверждения статуса кадровой службой.</span></div>` : ''}<div class="as-tiles" data-count="${meta.request_types.length}">${meta.request_types.map(t => `<button type="button" class="as-tile" data-act="new" data-t="${t.id}">${art(REQUEST_ART[t.id] ?? 'certificate')}<span>${esc(t.title)}</span></button>`).join('')}</div>
+    el.innerHTML = `${['employee', 'leader'].includes(state.me.role) && !state.me.verified ? `<div class="alert info mb12">${icon('shield-check', 18)}<span>Служебные заявки откроются после подтверждения статуса кадровой службой.</span></div>` : ''}<div class="as-tiles" data-count="${meta.request_types.length}">${meta.request_types.map(t => `<button type="button" class="as-tile" data-act="new" data-t="${t.id}">${glyph(REQUEST_ART[t.id] ?? 'certificate')}<span>${esc(t.title)}</span></button>`).join('')}</div>
       <div class="sect-title"><span>Мои заявки</span></div>
       <div class="card tight">${reqs.length ? reqs.map(r => `<div class="li" style="align-items:flex-start"><div class="grow"><div style="font-weight:600">${esc(r.title)}</div><div class="small muted mt8" style="white-space:pre-wrap">${esc(r.text)}</div>${r.comment ? `<div class="small mt8">Комментарий: ${esc(r.comment)}</div>` : ''}<div class="tiny dim mt8">${timeAgo(r.created_at)}</div></div><div class="right">${chip(r.status)}${r.status === 'pending' ? `<br><button class="linkbtn tiny" data-act="cancel" data-id="${r.id}">Отозвать</button>` : ''}</div></div>`).join('') : empty('file-text', 'Заявок пока нет')}</div>`;
   };

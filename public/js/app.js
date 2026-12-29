@@ -3,6 +3,7 @@ import { state, accountKey, go, paintCounters, refreshCounters } from './state.j
 import { enliven, pageTransition } from './motion.js';
 import { icon, esc, avatar, ROLE_RU, toast, skeleton, empty } from './ui.js';
 import { bindSearchShortcuts } from './search.js';
+import { board } from './insignia.js';
 import { mountPhoneButton } from './phone.js';
 import { TOOLS, TOOL_ROLES, TRAINING_ROLES } from './work-tools.js';
 
@@ -37,6 +38,8 @@ add('/assistant', 'assistant', 'render', { nav: 'assistant' });
 add('/profile', 'profile', 'renderMe', { nav: 'profile' }); add('/profile/edit', 'profile', 'edit', { nav: 'profile' }); add('/profile/:panel', 'profile', 'renderMe', { nav: 'profile' });
 add('/u/:id', 'profile', 'renderOther', { nav: 'people' });
 add('/awards', 'awards', 'render', { nav: 'profile' });
+add('/sources', 'insignia', 'sources', { nav: 'insignia' });
+add('/insignia', 'insignia', 'render', { nav: 'insignia' }); add('/insignia/quiz', 'insignia', 'quiz', { nav: 'insignia' }); add('/insignia/:view', 'insignia', 'render', { nav: 'insignia' });
 add('/skills', 'skills', 'render', { nav: 'profile' });
 add('/people', 'people', 'render', { nav: 'people', roles: ['employee', 'leader', 'veteran'] });
 add('/messages', 'messages', 'render', { nav: 'messages' }); add('/messages/:id', 'messages', 'chat', { nav: 'messages' });
@@ -57,13 +60,13 @@ import { NAV } from './nav.js';
 
 const NAV_GROUPS = [
   { label: 'Кабинет', keys: ['home', 'team', 'activity', 'docs', 'calendar', 'prep', 'fitcard'] },
-  { label: 'Служба', keys: ['vacancies', 'equipment', 'credits', 'admin'] },
+  { label: 'Служба', keys: ['insignia', 'vacancies', 'equipment', 'credits', 'admin'] },
   { label: 'Общение', keys: ['messages', 'notifications', 'community', 'people', 'assistant'] },
   { label: 'Личное', keys: ['profile', 'settings'] },
 ];
 
 function profileLabel(user) {
-  return `${avatar(user)}<span class="account-copy"><strong>${esc(user.full_name)}</strong><small>${ROLE_RU[user.role]}</small></span>`;
+  return `${avatar(user)}<span class="account-copy"><strong>${esc(user.full_name)}</strong><small>${esc(user.rank || ROLE_RU[user.role])}</small></span>${board(user.rank, { small: true, eager: true })}`;
 }
 
 function buildShell() {
@@ -77,7 +80,7 @@ function buildShell() {
     const items = keys.map(key => byKey.get(key)).filter(item => item && !hidden.includes(item.key));
     return items.length ? `<div class="as-group"><div class="as-group-title">${label}</div>${items.map(link).join('')}</div>` : '';
   }).join('');
-  const brand = `<img src="/img/brand.webp" alt="" width="42" height="42"><span>DAISAR</span>`;
+  const brand = '<span>DAISAR</span>';
   const profile = `<a class="as-me" href="#/profile" data-me aria-label="Мой профиль">${profileLabel(me)}</a>`;
   const foot = `<div class="as-rail-foot"><div data-phone-slot></div><button type="button" class="rail-logout" data-logout>${icon('log-out', 18)}<span>Выйти</span></button></div>`;
   appEl.innerHTML = `<div class="shell as-shell">

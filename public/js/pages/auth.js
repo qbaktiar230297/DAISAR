@@ -1,12 +1,10 @@
 import { get, post, patch, uploadRaw, del } from '../api.js';
 import { state, go, loadMeta } from '../state.js';
-import {
-  icon, esc, field, chk, toggleRow, readForm, clearErrors, showFieldError, bindClearOnInput, toast, modal, actions, withLoading,
-  ROLE_RU, avatar, progress, fmtDate, uploadZone, maskPhone, confirmDialog, art, scan, empty,
-} from '../ui.js';
+import { icon, esc, field, chk, toggleRow, readForm, clearErrors, showFieldError, bindClearOnInput, toast, modal, actions, withLoading, ROLE_RU, avatar, progress, fmtDate, uploadZone, maskPhone, confirmDialog, art, scan, empty } from '../ui.js';
 import { STORAGES, KEY_TYPES, connect, signCms, NcaError, edsOriginOk, localUrl } from '../nca.js';
 import { openPrivacy } from '../components.js';
 import { mountPhoneButton } from '../phone.js';
+import { uniform, boards } from '../insignia.js';
 import { personalFormHTML, bindPersonalForm, validatePersonal, openAwardForm, openDocForm, awardThumb, docRowHTML, changeDocumentSharing, serviceFieldsHTML } from '../components.js';
 
 const ROLES = [
@@ -26,7 +24,7 @@ const DEMO = [
 
 function authMasthead(action = '') {
   return `<header class="as-gate-top">
-    <a class="as-brand" href="#/start" aria-label="DAISAR, выбор статуса"><img src="/img/brand.webp" alt="" width="42" height="42"><span>DAISAR</span></a>
+    <a class="as-brand" href="#/start" aria-label="DAISAR, выбор статуса"><span>DAISAR</span></a>
     ${action}
   </header>`;
 }
@@ -35,8 +33,6 @@ function authUtilityLink(href, label) {
   return `<a class="as-gate-link" href="${href}">${icon('briefcase', 20)}<span>${label}</span></a>`;
 }
 
-/** Служебный знак: медленно поворачивается, при уменьшенном движении стоит. */
-const emblem = () => `<picture><source srcset="/img/award/badge.webp" media="(prefers-reduced-motion: reduce)"><img class="as-emblem" src="/img/award/badge-turn.webp" alt="" width="400" height="400"></picture>`;
 // =============================================================================================
 // 1. Выбор статуса
 // =============================================================================================
@@ -45,8 +41,8 @@ export async function start({ root }) {
     <a class="skip-view" href="#access-main">К содержимому</a>
     ${authMasthead(authUtilityLink('#/vacancies', 'Вакансии'))}
     <main id="access-main" tabindex="-1">
-      <section class="as-city" data-living="city" data-crop-narrow="0.86 0.3" aria-labelledby="access-title">
-        <img class="as-hero-scene" src="/img/scene/city.webp" alt="" width="1440" height="810" fetchpriority="high"><canvas aria-hidden="true"></canvas>
+      <section class="as-city" data-living="astana" data-crop-narrow="0.52 0.4" aria-labelledby="access-title">
+        <img class="as-hero-scene" src="/img/photo/astana.webp" alt="" width="1920" height="1080" fetchpriority="high"><canvas aria-hidden="true"></canvas>
         <div class="as-city-copy"><h1 id="access-title">Цифровой кабинет МВД РК</h1>
           <p>Задачи, документы, обучение и тренировки по камере в одном месте.</p>
           <div data-entry-phone></div></div>
@@ -55,7 +51,7 @@ export async function start({ root }) {
         <h2 class="as-h2" id="entry-role-title">Кто вы?</h2>
         <div class="as-role-list">${ROLES.map(role => `<button type="button" class="as-role" data-act="pick" data-id="${role.id}">
           <span class="as-role-text"><strong>${role.title}</strong><small>${role.desc}</small></span>
-          ${art(role.id)}
+          ${uniform(role.id)}
         </button>`).join('')}</div>
       </section>
       <section class="as-showcase" data-showcase aria-labelledby="showcase-title">
@@ -140,7 +136,7 @@ export async function login({ root }) {
   root.innerHTML = `<div class="as-gate as-gate-login"><div class="as-gate-in">
     ${authMasthead(authUtilityLink('#/vacancies', 'Вакансии'))}
     <main class="as-login">
-      <aside class="as-login-art" aria-hidden="true">${art(role)}${emblem()}</aside>
+      <aside class="as-login-art" aria-hidden="true">${art({ candidate: 'course', leader: 'megaphone', veteran: 'medal' }[role] ?? 'certificate')}</aside>
       <section class="as-login-panel access-auth-panel" aria-labelledby="access-login-title">
         <div class="access-login-role"><span>Статус <strong data-current-role>${ROLE_RU[role]}</strong></span><a href="#/start">Изменить</a></div>
         <h1 id="access-login-title">Вход в DAISAR</h1>
@@ -206,7 +202,7 @@ export async function forgot({ root }) {
     root.innerHTML = `<div class="as-gate as-gate-login"><div class="as-gate-in">
       ${authMasthead()}
       <main class="as-login">
-      <aside class="as-login-art" aria-hidden="true">${art('key')}${emblem()}</aside>
+      <aside class="as-login-art" aria-hidden="true">${art('patrol')}</aside>
       <section class="as-login-panel access-auth-panel">
       <a class="access-back" href="#/login">${icon('arrow-left', 18)} Вернуться ко входу</a>
       <h1>Восстановление пароля</h1>
@@ -266,7 +262,7 @@ export async function register({ root }) {
     root.innerHTML = `<div class="as-gate as-gate-login"><div class="as-gate-in">
     ${authMasthead()}
     <main class="as-login as-register"><aside class="access-register-side">
-      ${art(SHARE.role, 'as-register-art')}
+      ${uniform(SHARE.role, 'as-register-art')}
       <h2>Регистрация</h2>
       <p>${ROLE_RU[SHARE.role]}</p>
       <ol class="access-step-list">${stageNames.map((label, i) => `<li ${i + 1 === step ? 'aria-current="step"' : ''} class="${i + 1 < step ? 'is-done' : ''}"><span>${i + 1 < step ? icon('check', 14) : i + 1}</span>${label}</li>`).join('')}</ol>
@@ -343,7 +339,7 @@ export async function register({ root }) {
     const errBox = form.querySelector('[data-err]');
     form.password.addEventListener('input', () => {
       const s = strength(form.password.value);
-      root.querySelectorAll('#meter .progress').forEach((b, i) => { const bar = b.firstElementChild; bar.style.width = i < s ? '100%' : '0'; bar.style.background = ['var(--tulip)', 'var(--sun-deep)', 'var(--sky)', '#17b07a'][Math.max(0, s - 1)]; });
+      root.querySelectorAll('#meter .progress').forEach((b, i) => { const bar = b.firstElementChild; bar.style.width = i < s ? '100%' : '0'; bar.style.background = ['var(--alert)', 'var(--sun-deep)', 'var(--sky)', '#17b07a'][Math.max(0, s - 1)]; });
       root.querySelector('#meterlbl').textContent = ['Слишком простой', 'Слабый', 'Средний', 'Хороший', 'Надёжный'][s];
     });
     form.addEventListener('submit', async (e) => {
@@ -417,7 +413,7 @@ export async function register({ root }) {
     const pct = r.completeness;
     shell('Регистрация завершена', 'Профиль создан', `
       <div class="card center" style="padding:26px 16px">
-        <img class="as-done-art" src="/img/award/badge.webp" alt="" width="400" height="400">
+        ${boards(state.me.rank, { kind: 'parade' }) || uniform(state.me.role, 'as-done-art')}
         <h2>${esc(state.me.full_name)}</h2><p class="muted mt8">${ROLE_RU[state.me.role]}</p>
         ${['employee', 'leader'].includes(state.me.role) ? `<div class="alert info mt12" style="text-align:left">${icon('shield-check', 18)}<span>Статус «${ROLE_RU[state.me.role]}» подтверждает кадровая служба. До подтверждения служебные сервисы${state.me.role === 'leader' ? ' и аналитика подразделения' : ''} недоступны. Вы получите уведомление о решении.</span></div>` : ''}
         <div class="mt16 left" style="text-align:left"><div class="row between small muted mb8"><span>Заполненность профиля</span><b style="color:var(--text)">${pct}%</b></div>${progress(pct, pct >= 80 ? 'green' : '', true)}</div>
@@ -472,7 +468,7 @@ export async function setup({ root }) {
       : 'Код настройки напечатан в консоли сервера при запуске.';
   root.innerHTML = `<div class="as-gate as-gate-login"><div class="as-gate-in">
     ${authMasthead()}
-    <main class="as-login"><aside class="as-login-art" aria-hidden="true">${art('gear')}${emblem()}</aside><section class="as-login-panel access-auth-panel">
+    <main class="as-login"><aside class="as-login-art" aria-hidden="true">${art('duty')}</aside><section class="as-login-panel access-auth-panel">
     <h1>Первичная настройка</h1><p class="lead">Создайте аккаунт администратора (кадровой службы). ${codeHint}</p>
     <form class="form" id="sf" novalidate>
       <div class="alert err hidden" data-err role="alert"></div>

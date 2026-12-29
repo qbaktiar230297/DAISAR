@@ -1,4 +1,4 @@
-import { dropzones, esc, icon, pageHeader, toneOf } from '../ui.js';
+import { dropzones, esc, icon, pageHeader, photoOf } from '../ui.js';
 import { state } from '../state.js';
 import { EXERCISES } from '../fitness/config.js';
 import { TOOLS, TOOL_ROLES, TRAINING_ROLES, toolSection } from '../work-tools.js';
@@ -22,7 +22,7 @@ export async function render({ root, path, query, alive }) {
   const workoutQuery = exercise ? `&exercise=${exercise.id}${variant ? `&variant=${encodeURIComponent(variant)}` : ''}` : '';
   if (exercise) back = `#/fitness/${exercise.id}${variant ? `?variant=${encodeURIComponent(variant)}` : ''}`;
   if (id === 'photo' && query.code) back = `#/equipment?code=${encodeURIComponent(query.code)}`;
-  root.innerHTML = `<div class="page wide workspace-secondary vision-page workflow-page" style="--art:url('/img/art/${tool.art}.webp');--deep:var(--deep-${toneOf(tool.art)})">
+  root.innerHTML = `<div class="page wide workspace-secondary vision-page workflow-page" style="--art:url('/img/photo/${photoOf(tool.art)}.webp')">
     ${pageHeader({ title: tool.title, sub: tool.description, back: back || '#/', picture: tool.art })}
     ${id === 'face' && canTrain ? `<p class="mb12"><a class="btn" href="#/fitness/face?from=camera${workoutQuery}">${icon('scan-face', 16)} Сверить со своим шаблоном</a></p>` : ''}
     <div class="as-tool"><div class="workflow-body"><p class="muted" role="status">Загрузка…</p></div>

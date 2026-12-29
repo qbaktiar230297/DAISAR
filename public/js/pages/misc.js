@@ -1,8 +1,6 @@
 import { get, post, patch } from '../api.js';
 import { state, go, refreshCounters } from '../state.js';
-import {
-  icon, esc, pageHeader, empty, actions, modal, field, readForm, clearErrors, showFieldError, bindClearOnInput, toast, confirmDialog, toggleRow, timeAgo, fmtDate, ROLE_RU, avatar, art, cardHead,
-} from '../ui.js';
+import { icon, esc, pageHeader, empty, actions, modal, field, readForm, clearErrors, showFieldError, bindClearOnInput, toast, confirmDialog, toggleRow, timeAgo, fmtDate, ROLE_RU, avatar, cardHead, glyph } from '../ui.js';
 import { logout } from '../app.js';
 import { openEmailVerify, openPrivacy } from '../components.js';
 
@@ -54,7 +52,7 @@ export async function settings({ root, query }) {
     <div class="settings-columns work-columns"><div class="col">
       <section class="card"><div class="row">${avatar(me, 'lg')}<div class="grow"><b>${esc(me.full_name)}</b><div class="small muted">${ROLE_RU[me.role]} · @${esc(me.login)}</div></div></div>
         <div class="row mt12"><a class="btn sm grow" href="#/profile/edit">${icon('pencil', 15)} Редактировать профиль</a><a class="btn sm grow" href="#/u/${me.id}?preview=1">${icon('eye', 15)} Как видят другие</a></div></section>
-      ${me.is_admin ? `<a class="card link row" href="#/admin">${art('people', 'as-row-pic')}<div class="grow"><b>Кадровая служба</b><div class="small muted">Подтверждение статусов и пользователи</div></div>${icon('chevron-right', 18)}</a>` : ''}
+      ${me.is_admin ? `<a class="card link row" href="#/admin">${glyph('people', 'as-row-pic')}<div class="grow"><b>Кадровая служба</b><div class="small muted">Подтверждение статусов и пользователи</div></div>${icon('chevron-right', 18)}</a>` : ''}
       <section class="card">${cardHead('badge', 'Статус аккаунта')}<div class="work-meta mt8"><span>${ROLE_RU[me.role]}</span>${['employee', 'leader'].includes(me.role) ? `<span class="work-meta-separator" aria-hidden="true">·</span><span>${me.verified ? 'Подтверждён' : 'Ожидает подтверждения'}</span>` : ''}</div>
         ${me.pending_role ? `<div class="alert info mt12">${icon('clock', 18)}<span class="grow">Запрос на статус «${ROLE_RU[me.pending_role]}» ожидает подтверждения кадровой службой.</span></div><button class="btn sm mt12" data-act="cancel-role">Отозвать запрос</button>` : `<button class="btn sm mt12" data-act="role">${icon('user-cog', 16)} Изменить статус</button>`}
         <p class="muted tiny mt8">Статусы «Сотрудник» и «Руководитель» подтверждает кадровая служба. «Кандидат» и «Пенсионер» устанавливаются сразу.</p></section>

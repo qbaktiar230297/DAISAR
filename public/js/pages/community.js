@@ -2,10 +2,7 @@ import { get, post, del, uploadRaw } from '../api.js';
 import { state } from '../state.js';
 import { communityTabs } from '../nav.js';
 import { toolCard } from '../work-tools.js';
-import {
-  icon, esc, avatar, pageHeader, empty, actions, modal, field, readForm, clearErrors, showFieldError, bindClearOnInput, toast, confirmDialog, uploadZone,
-  fmtDate, timeAgo, today, AWARD_ONE, art, artFor, dateTile, picTabs,
-} from '../ui.js';
+import { icon, esc, avatar, pageHeader, empty, actions, modal, field, readForm, clearErrors, showFieldError, bindClearOnInput, toast, confirmDialog, uploadZone, fmtDate, timeAgo, today, AWARD_ONE, art, artFor, dateTile, picTabs, glyph } from '../ui.js';
 import { awardThumb, openAwardViewer } from '../components.js';
 
 const tabs = current => picTabs(communityTabs(current, state.me.role), 'Сообщество');
@@ -100,7 +97,7 @@ export async function archive({ root, alive }) {
   ].sort((a, b) => (a.date < b.date ? 1 : -1));
   root.innerHTML = `<div class="page workspace-secondary community-page">${pageHeader({ title: 'Архив достижений', sub: me.full_name })}${tabs('/archive')}
     ${items.length ? `<div class="timeline">${items.map((it, i) => `<div class="tl-item"><div class="small muted">${fmtDate(it.date)}</div>
-      <button class="card tight mt8" ${it.award ? `data-act="open" data-i="${i}"` : ''} style="width:100%;text-align:left;cursor:${it.award ? 'pointer' : 'default'}"><div class="row">${it.award ? awardThumb(it.award) : `<div class="thumb">${art(it.picture, 'is-full')}</div>`}
+      <button class="card tight mt8" ${it.award ? `data-act="open" data-i="${i}"` : ''} style="width:100%;text-align:left;cursor:${it.award ? 'pointer' : 'default'}"><div class="row">${it.award ? awardThumb(it.award) : `<div class="thumb">${glyph(it.picture, 'award-glyph', 40)}</div>`}
         <div class="grow"><b>${esc(it.title)}</b><div class="small muted">${esc(it.text)}</div></div></div></button></div>`).join('')}</div>` : `<div class="card">${empty('scroll-text', 'Архив пуст. Добавьте награды и данные о службе в профиле.')}<div class="center"><a class="btn primary" href="#/awards">Добавить награду</a></div></div>`}</div>`;
   actions(root, { open: (b) => { const it = items[Number(b.dataset.i)]; openAwardViewer(it.award, { canEdit: true, onChange: () => archive({ root, alive }) }); } });
 }

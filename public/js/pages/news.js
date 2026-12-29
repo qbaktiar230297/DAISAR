@@ -1,12 +1,10 @@
 import { get, post, del } from '../api.js';
 import { state } from '../state.js';
 import { communityTabs } from '../nav.js';
-import {
-  icon, esc, avatar, pageHeader, empty, actions, modal, field, chk, readForm, clearErrors, showFieldError, bindClearOnInput, toast, confirmDialog, timeAgo, art, picTabs,
-} from '../ui.js';
+import { icon, esc, avatar, pageHeader, empty, actions, modal, field, chk, readForm, clearErrors, showFieldError, bindClearOnInput, toast, confirmDialog, timeAgo, picTabs, glyph } from '../ui.js';
 
 export const announcementHTML = (a, canDelete) => `<article class="card news ${a.pinned ? 'pinned' : ''}">
-  <div class="row" style="align-items:flex-start">${art(a.pinned ? 'megaphone' : 'chat', 'as-row-pic')}
+  <div class="row" style="align-items:flex-start">${glyph(a.pinned ? 'megaphone' : 'chat', 'as-row-pic')}
     <div class="grow" style="min-width:0"><div class="row between" style="align-items:flex-start"><b style="line-height:1.3">${esc(a.title)}</b>${canDelete ? `<button class="btn sm icon ghost" data-act="rm" data-id="${a.id}" aria-label="Удалить объявление" style="min-height:30px;width:30px">${icon('trash-2', 15)}</button>` : ''}</div>
       ${a.body ? `<p class="small mt8 muted" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(a.body)}</p>` : ''}
       <div class="work-meta mt8">${a.pinned ? '<span>Закреплено</span><span class="work-meta-separator" aria-hidden="true">·</span>' : ''}<span>${a.department ? esc(a.department) : 'Для всех'}</span><span class="work-meta-separator" aria-hidden="true">·</span><span>${a.author ? esc(a.author.full_name) + ' · ' : ''}${timeAgo(a.created_at)}</span></div></div></div></article>`;

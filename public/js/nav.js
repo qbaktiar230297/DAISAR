@@ -9,6 +9,7 @@ export const NAV = [
   { key: 'prep', href: '#/prep', label: 'Подготовка', bottomLabel: 'Занятия', icon: 'target', roles: ['candidate', 'employee', 'leader'], bottom: ['candidate', 'employee'] },
   { key: 'equipment', href: '#/equipment', label: 'Оборудование', icon: 'package', roles: ALL },
   { key: 'vacancies', href: '#/vacancies', label: 'Вакансии', icon: 'briefcase', roles: ALL, bottom: ALL },
+  { key: 'insignia', href: '#/insignia', label: 'Форма и знаки', icon: 'shield', roles: ALL },
   { key: 'community', href: '#/community', label: 'Сообщество', bottomLabel: 'Лента', icon: 'users-round', roles: ['employee', 'leader', 'veteran'], bottom: ['veteran'] },
   { key: 'fitcard', href: '#/fitcard', label: 'Физкарта', icon: 'heart-pulse', roles: ['candidate', 'employee', 'leader'] },
   { key: 'credits', href: '#/credits', label: 'Зачёты', icon: 'badge-check', roles: ['leader'], reviewer: true },

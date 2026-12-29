@@ -1,9 +1,8 @@
 import { get, post, patch, del } from '../api.js';
 import { state } from '../state.js';
 import { ring, mdLite } from '../fx.js';
-import {
-  icon, esc, pageHeader, progress, empty, actions, modal, field, readForm, bindClearOnInput, toast, debounce, gradeClass, art, award,
-} from '../ui.js';
+import { boards } from '../insignia.js';
+import { icon, esc, pageHeader, progress, empty, actions, modal, field, readForm, bindClearOnInput, toast, debounce, gradeClass, art } from '../ui.js';
 
 const LOOK = { sport: 'dumbbell', tests: 'test', shooting: 'target', interview: 'chat' };
 
@@ -43,7 +42,7 @@ export async function render({ root, query, alive }) {
         <div class="as-bar"><dt>Профессиональные навыки</dt><dd>${s.professional}%</dd><i><b style="width:${s.professional}%"></b></i></div>
         <div class="as-bar"><dt>Служебные показатели</dt><dd>${s.service.pct == null ? '—' : `${s.service.pct}%`}</dd><i><b style="width:${s.service.pct ?? 0}%"></b></i></div>
         <div class="as-bar"><dt>Дополнительные навыки</dt><dd>${s.extra.pct}%</dd><i><b style="width:${s.extra.pct}%"></b></i></div></dl></div>
-      ${award('trophy', 'as-score-art')}</section>
+      ${boards(isMe ? state.me.rank : r.owner.rank, { kind: 'parade' })}</section>
     <div class="desk-2"><div class="col gap14">
       ${card('sport', 'Спорт', s.sport.pct, sportRows, foot('#/prep/sport', `${icon('dumbbell', 16)} Сдать норматив`))}
       ${card('tests', 'Тесты', s.tests.pct, testRows, foot('#/prep/tests', `${icon('file-check', 16)} Пройти тест`))}

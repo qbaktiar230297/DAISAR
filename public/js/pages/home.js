@@ -1,9 +1,10 @@
 import { get } from '../api.js';
 import { state } from '../state.js';
-import { icon, esc, art, award, scan, picTile, progress, ROLE_RU, fmtDate, timeAgo, empty, actions, plural } from '../ui.js';
+import { icon, esc, art, scan, picTile, progress, ROLE_RU, fmtDate, timeAgo, empty, actions, plural, glyph } from '../ui.js';
 import { newsStrip } from './news.js';
 import { openEmailVerify } from '../components.js';
 import { planCard, workouts } from './training.js';
+import { boards, awardImg } from '../insignia.js';
 
 export const roleHeader = (title, sub) => `<div class="phead"><div class="titles"><h1>${esc(title)}</h1><div class="sub">${esc(sub)}</div></div></div>`;
 
@@ -39,7 +40,7 @@ function shortcutGrid(keys) {
 
 function panel(title, id, content, { controls = '', cls = '', picture = '' } = {}) {
   return `<section class="as-card ${cls}" aria-labelledby="${id}">
-    <header class="as-card-head">${picture ? art(picture) : ''}<h2 id="${id}">${title}</h2>${controls}</header>
+    <header class="as-card-head">${picture ? glyph(picture) : ''}<h2 id="${id}">${title}</h2>${controls}</header>
     ${content}
   </section>`;
 }
@@ -83,7 +84,7 @@ function notificationsPanel(items, cls = 'as-span-7') {
 function trainingCard(history, cls = 'as-span-5') {
   const planned = planCard(history, cls);
   if (planned) return planned;
-  const [picture, name, href] = [['squat', 'Приседания', 'squats'], ['pushup', 'Отжимания', 'pushups'], ['pullup', 'Подтягивания', 'pullups'], ['plank', 'Планка', 'plank']][new Date().getDate() % 4];
+  const [picture, name, href] = [['squat', 'Приседания', 'squats'], ['strength', 'Отжимания', 'pushups'], ['pullup', 'Подтягивания', 'pullups'], ['plank', 'Планка', 'plank']][new Date().getDate() % 4];
   return `<section class="as-card as-photo is-stacked ${cls}" aria-labelledby="home-train">
     <div><h2 id="home-train">${name}</h2><p>План недели выполнен. Если есть силы, вот упражнение дня.</p>
     <a class="btn primary" href="#/fitness/${href}">${icon('camera', 18)} Начать</a></div>
@@ -108,8 +109,8 @@ const SKIES = [[5, 'night', 'Доброй ночи'], [11, 'morning', 'Добр�
 export function hero(me, { text = '', links = '' } = {}) {
   const now = new Date(), [, sky, hello] = SKIES.find(([until]) => now.getHours() < until), name = me.first_name || me.full_name.split(' ')[1] || me.full_name;
   const date = now.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
-  return `<section class="as-hero" data-sky="${sky}" data-living="steppe" data-crop-narrow="0.80 0.5" aria-labelledby="home-title">
-    <img class="as-hero-scene" src="/img/scene/steppe.webp" alt="" width="2200" height="1100" fetchpriority="high"><canvas aria-hidden="true"></canvas>
+  return `<section class="as-hero" data-sky="${sky}" data-living="mountains" data-crop-narrow="0.70 0.5" aria-labelledby="home-title">
+    <img class="as-hero-scene" src="/img/photo/mountains.webp" alt="" width="1920" height="1080" fetchpriority="high"><canvas aria-hidden="true"></canvas>
     <div class="as-hero-copy"><h1 id="home-title">${hello}, ${esc(name)}!</h1>
       <p>${date[0].toUpperCase()}${date.slice(1)}${text ? `. ${text}` : ''}</p>
       <div class="as-hero-links">${links}</div></div>
@@ -141,7 +142,7 @@ function employeeView(ctx, me, skills, tasks, notifications, news, history) {
   const level = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(skills.level);
   const open = tasks.filter(task => task.status !== 'done').length;
   const performance = `<section class="as-card as-fill-sky as-level as-span-5" aria-labelledby="home-professional">
-    ${award('medal', 'as-corner')}
+    ${boards(me.rank, { kind: 'parade' })}
     <h2 id="home-professional">Уровень профессионализма</h2>
     <p class="as-big"><strong>${level}</strong> из 10</p>
     <dl>${bar('Профессиональные навыки', skills.professional)}${bar('Служебные показатели', skills.service.pct)}${bar('Дополнительные навыки', skills.extra.pct)}</dl>
@@ -176,7 +177,7 @@ function candidateView(ctx, me, readiness, notifications, news, history) {
   const details = panel('Пять шагов подготовки', 'home-readiness',
     `<div class="as-rows">${steps.map(([label, value, href, picture]) => `
       <a href="${href}" class="as-row as-step">
-        ${art(picture)}<span class="as-row-text">${label}</span><span class="as-step-bar" aria-hidden="true">${progress(value)}</span>
+        ${glyph(picture)}<span class="as-row-text">${label}</span><span class="as-step-bar" aria-hidden="true">${progress(value)}</span>
         <strong>${value}%</strong>${icon('chevron-right', 18)}
       </a>`).join('')}</div>`, { cls: 'as-span-7' });
   dashboard(ctx, me, hero(me, {
@@ -195,7 +196,7 @@ function veteranView(ctx, me, counts, notifications, news) {
     ${art('veteran')}
   </section>`;
   const awards = `<section class="as-card as-fill-sky as-level as-span-5" aria-labelledby="home-awards">
-    ${award('trophy', 'as-corner')}
+    ${awardImg('police-20', 'as-corner')}
     <h2 id="home-awards">Награды и достижения</h2>
     <p class="as-big"><strong>${total}</strong> в коллекции</p>
     ${me.profile.service_years ? `<p>Годы службы: ${esc(me.profile.service_years)}</p>` : ''}

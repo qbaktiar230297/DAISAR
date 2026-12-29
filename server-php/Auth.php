@@ -19,7 +19,7 @@ final class Auth
         'personal' => ['last_name', 'first_name', 'middle_name', 'birth_date', 'birth_place'],
         'contacts' => ['address'],
         'education' => ['education', 'specialty', 'qualification', 'extra_education', 'experience', 'awards_text'],
-        'service' => ['service_start', 'badge_no', 'unit', 'prev_service', 'retire_date', 'service_years', 'desired_direction'],
+        'service' => ['service_start', 'rank_date', 'badge_no', 'unit', 'prev_service', 'retire_date', 'service_years', 'desired_direction'],
         'biometrics' => ['height', 'weight', 'blood', 'sport_rank'],
         'medical' => ['med_status', 'med_date', 'med_notes', 'allergies'],
     ];

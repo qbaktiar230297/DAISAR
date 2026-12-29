@@ -1,10 +1,11 @@
 // Визуальные компоненты: иконки наград, индикаторы и графики.
-import { esc, award, art } from './ui.js';
+import { esc, glyph } from './ui.js';
+import { awardImg, awardOf } from './insignia.js';
 
-const AWARD_ART = { medal: 'medal', prize: 'trophy', badge: 'badge', certificate: 'certificate' };
+const AWARD_GLYPH = { medal: 'medal', prize: 'trophy', badge: 'badge', certificate: 'certificate' };
 
-/** Снимок награды. */
-export const awardArt = type => (type === 'certificate' ? art('certificate', 'is-full') : award(AWARD_ART[type] || 'medal'));
+/** Награда из справочника показывается настоящим рисунком, остальные — значком своего вида: чужую медаль не подставляем. */
+export const awardArt = (type, title = '') => { const known = awardOf(title); return known ? awardImg(known.id) : glyph(AWARD_GLYPH[type] ?? 'medal', 'award-glyph', 40); };
 
 /** Кольцевой индикатор. pct 0..100; value/sub — подписи в центре. */
 export function ring({ pct = 0, size = 120, stroke = 8, value = null, sub = '' }) {
