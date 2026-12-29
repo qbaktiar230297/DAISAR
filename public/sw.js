@@ -1,7 +1,7 @@
 // Service worker: оболочка приложения доступна офлайн; API и файлы пользователей никогда не кэшируются.
-const CACHE = 'daisar-shell-v36';
+const CACHE = 'daisar-shell-v37';
 const SHELL_FILES = [
-  '/', '/js/app.js', '/css/app.css', '/css/theme.css', '/css/fitness.css',
+  '/', '/js/boot.js', '/js/app.js', '/css/app.css', '/css/theme.css', '/css/fitness.css',
   '/css/vision.css', '/css/vacancies.css', '/css/minimal.css', '/css/midnight.css',
   '/css/workspace.css', '/css/entry-home.css', '/css/training-layout.css', '/css/work-area.css', '/css/aspan.css',
   '/fonts/onest-latin.woff2', '/fonts/onest-latin-ext.woff2', '/fonts/onest-cyrillic.woff2', '/fonts/onest-cyrillic-ext.woff2',
@@ -23,6 +23,6 @@ self.addEventListener('fetch', (e) => {
     fetch(e.request, { cache: 'no-cache' }).then((res) => {
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
       return res;
-    }).catch(() => caches.match(e.request).then((r) => r || caches.match('/')))
+    }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('/')))
   );
 });

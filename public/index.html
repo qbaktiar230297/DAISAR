@@ -13,24 +13,24 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <!-- Прежние стили лежат в слое base: он держит раскладку, а вид задаёт aspan.css и всегда побеждает. -->
   <style>
-    @import url("/css/app.css") layer(base);
-    @import url("/css/theme.css") layer(base);
-    @import url("/css/fitness.css") layer(base);
-    @import url("/css/vision.css") layer(base);
-    @import url("/css/vacancies.css") layer(base);
-    @import url("/css/minimal.css") layer(base);
-    @import url("/css/midnight.css") layer(base);
-    @import url("/css/workspace.css") layer(base);
-    @import url("/css/entry-home.css") layer(base);
-    @import url("/css/training-layout.css") layer(base);
-    @import url("/css/work-area.css") layer(base);
+    @import url("/css/app.css?v=37") layer(base);
+    @import url("/css/theme.css?v=37") layer(base);
+    @import url("/css/fitness.css?v=37") layer(base);
+    @import url("/css/vision.css?v=37") layer(base);
+    @import url("/css/vacancies.css?v=37") layer(base);
+    @import url("/css/minimal.css?v=37") layer(base);
+    @import url("/css/midnight.css?v=37") layer(base);
+    @import url("/css/workspace.css?v=37") layer(base);
+    @import url("/css/entry-home.css?v=37") layer(base);
+    @import url("/css/training-layout.css?v=37") layer(base);
+    @import url("/css/work-area.css?v=37") layer(base);
   </style>
-  <link rel="stylesheet" href="/css/aspan.css">
+  <link rel="stylesheet" href="/css/aspan.css?v=37">
 </head>
 <body>
   <div id="app"></div>
   <div id="toasts" aria-live="polite"></div>
   <noscript><p style="padding:24px">Для работы приложения включите JavaScript.</p></noscript>
-  <script type="module" src="/js/app.js"></script>
+  <script type="module" src="/js/boot.js?v=37"></script>
 </body>
 </html>

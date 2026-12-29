@@ -1,6 +1,8 @@
 // Учебные материалы: у каждого вопроса и урока всё на месте, а рабочий PHP-сервер получает те же тексты.
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import { ASSISTANT, COURSES, FAQ, QUIZ } from '../server/content.js';
+import { appFiles, versions } from '../scripts/build-files.mjs';
 
 let fails = 0;
 const ok = (condition, message) => { console.log((condition ? 'PASS ' : 'FAIL ') + message); if (!condition) fails++; };
@@ -13,5 +15,8 @@ ok(ASSISTANT.every(([pattern, text, links]) => new RegExp(pattern) && text && li
 let same = true; try { execFileSync(process.execPath, ['scripts/export-content.mjs', '--check'], { stdio: 'pipe' }); } catch { same = false; }
 ok(same, 'server-php/content.json совпадает с server/content.js (иначе: node scripts/export-content.mjs)');
 
+const { worker, page } = versions(), listed = JSON.parse(fs.readFileSync(new URL('../public/js/files.json', import.meta.url), 'utf8'));
+ok(page.length === 1 && page[0] === worker, `версия страницы и service worker одна (${page.join(', ')} и ${worker}): node scripts/build-files.mjs НОМЕР`);
+ok(JSON.stringify(listed) === JSON.stringify(appFiles()), `список файлов для обновления полный (${listed.length})`);
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);
